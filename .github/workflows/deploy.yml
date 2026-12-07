@@ -1,0 +1,61 @@
+# Выпуск после слияния в main (ADR-0003): сначала все проверки CI, затем wrangler deploy и проверка живого адреса.
+# Секреты Cloudflare доступны только job deploy (TM-004). Откат: npx wrangler rollback или revert pull request.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  deploy:
+    name: deploy
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Deploy worker simplegram
+        id: publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx wrangler deploy --config src/workers/simplegram/wrangler.toml | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -n 1)
+          if [ -z "$url" ]; then
+            echo "::error::Wrangler did not report a workers.dev address"
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Smoke test of the live address
+        env:
+          URL: ${{ steps.publish.outputs.url }}
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$URL/" > /dev/null
+          reply=$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors \
+            -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' -d '{"text":"smoke test"}')
+          echo "API reply: $reply"
+          [ "$reply" = '{"reply":"Received"}' ]
