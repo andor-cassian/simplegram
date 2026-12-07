@@ -1,8 +1,8 @@
 # 0001. Стек и структура проекта
 
-- Статус: Proposed
+- Статус: Accepted
 - Дата: 2026-12-08
-- Решение принял:
+- Решение принял: инженер (andor-cassian), 2026-12-08
 - Связано с: `docs/specs/web-chat.md`, `src/contracts/http/simplegram.openapi.yaml`, CODE-01, CODE-03, ARCH-01, UI-01, UI-03
 
 ## Контекст
