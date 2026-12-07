@@ -1,0 +1,30 @@
+{
+  "plugins": ["stylelint-declaration-strict-value"],
+  "rules": {
+    "scale-unlimited/declaration-strict-value": [
+      [
+        "/color$/",
+        "fill",
+        "stroke",
+        "background",
+        "/^margin/",
+        "/^padding/",
+        "gap",
+        "font-size",
+        "font-family",
+        "border-radius",
+        "box-shadow"
+      ],
+      {
+        "ignoreValues": ["inherit", "transparent", "currentColor", "none", "0", "auto", "unset"],
+        "ignoreFunctions": false
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/tokens.css"],
+      "rules": { "scale-unlimited/declaration-strict-value": null }
+    }
+  ]
+}
