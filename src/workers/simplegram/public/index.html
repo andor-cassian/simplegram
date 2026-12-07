@@ -2,7 +2,72 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>simplegram</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>simplegram — simple web chat</title>
+    <meta
+      name="description"
+      content="simplegram is a simple public web chat running on Cloudflare Workers."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Тема выставляется до отрисовки, чтобы не было вспышки светлой темы (AC-09). -->
+    <script src="/scripts/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/styles/chat.css" />
+    <script type="module" src="/scripts/main.js"></script>
   </head>
-  <body></body>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <h1 class="app-title">simplegram</h1>
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <svg
+            class="theme-toggle__icon theme-toggle__icon--moon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+          <svg
+            class="theme-toggle__icon theme-toggle__icon--sun"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="4.5" />
+            <path
+              d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
+            />
+          </svg>
+        </button>
+      </header>
+
+      <main class="chat">
+        <section class="feed" id="feed" role="log" aria-live="polite" data-i18n-label="feedLabel">
+          <p class="feed__empty" id="feed-empty" data-i18n="emptyFeed"></p>
+          <ol class="feed__list" id="feed-list"></ol>
+        </section>
+
+        <form class="composer" id="composer" novalidate>
+          <label class="visually-hidden" for="message-input" data-i18n="inputLabel"></label>
+          <textarea
+            class="composer__input"
+            id="message-input"
+            name="text"
+            rows="1"
+            autocomplete="off"
+            inputmode="text"
+            enterkeyhint="send"
+            aria-describedby="message-counter message-hint"
+            autofocus
+          ></textarea>
+          <button type="submit" class="composer__send" id="send-button" data-i18n="send"></button>
+          <p class="composer__meta">
+            <span class="composer__hint" id="message-hint" aria-live="polite"></span>
+            <span class="composer__counter" id="message-counter"></span>
+          </p>
+        </form>
+      </main>
+    </div>
+  </body>
 </html>
