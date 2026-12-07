@@ -171,7 +171,7 @@ Feature: Веб-чат с подтверждением
 Доля успешно обработанных сообщений: ответы 200 к допустимым запросам `POST /api/v1/messages`, не менее 99 % за 7 дней. Считается по журналам воркера.
 
 ## Контракт
-`src/contracts/openapi.yaml`, операция `POST /api/v1/messages` (создаётся по skill contract-first).
+`src/contracts/http/simplegram.openapi.yaml`, операция `POST /api/v1/messages`.
 
 ## Решения инженера
 - Текст ответа системы: «Received».

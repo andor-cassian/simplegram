@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: simplegram API
+  version: 1.0.0
+  description: |
+    API веб-чата simplegram, этап 1. Спецификация: docs/specs/web-chat.md.
+    Аутентификации нет: чат публичный (решение инженера в спецификации).
+    Переписка не хранится; текст сообщения не журналируется (NFR-04).
+servers:
+  - url: /
+    description: Тот же воркер, что отдаёт страницу.
+paths:
+  /api/v1/messages:
+    post:
+      operationId: sendMessage
+      summary: Отправить сообщение и получить ответ системы
+      description: |
+        Принимает одно сообщение и возвращает фиксированный ответ «Received».
+        Операция не изменяет состояние сервера и ничего не сохраняет, поэтому
+        повтор запроса безопасен и `Idempotency-Key` не требуется (CON-07).
+
+        Проверка текста: перед проверкой длины удаляются пробельные символы по краям,
+        после этого длина от 1 до 1000 символов Unicode (FR-03).
+
+        Лимиты (CON-08):
+        - размер тела запроса не более 8192 байт;
+        - тайм-аут обработки на сервере 2 с, рекомендуемый тайм-аут клиента 10 с;
+        - ограничения частоты на этапе 1 нет (исключение из границ спецификации).
+      x-side-effects: none
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+            examples:
+              hello:
+                value:
+                  text: Hello
+      responses:
+        '200':
+          description: Сообщение принято.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+              examples:
+                received:
+                  value:
+                    reply: Received
+        '400':
+          description: |
+            Ошибка во входных данных.
+            - `INVALID_JSON`: тело не является корректным JSON;
+            - `VALIDATION_ERROR`: тело не соответствует схеме (нет `text`, пусто после обрезки пробелов, длиннее 1000 символов, лишние поля).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                empty:
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid message
+                    status: 400
+                    detail: Message must contain 1 to 1000 characters.
+                    code: VALIDATION_ERROR
+        '413':
+          description: Тело запроса больше 8192 байт. Код `PAYLOAD_TOO_LARGE`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: Заголовок `Content-Type` не `application/json`. Код `UNSUPPORTED_MEDIA_TYPE`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Непредвиденная ошибка сервера. Код `INTERNAL_ERROR`. Детали в ответ не попадают, только в журнал.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  headers:
+    X-Request-Id:
+      description: Идентификатор запроса для поиска в журналах и трассировках.
+      schema:
+        type: string
+  schemas:
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: Текст сообщения. Пробелы по краям удаляются сервером до проверки длины.
+          minLength: 1
+          maxLength: 1000
+          pattern: '\S'
+    SendMessageResponse:
+      type: object
+      additionalProperties: false
+      required: [reply]
+      properties:
+        reply:
+          type: string
+          const: Received
+          description: Фиксированный ответ системы (FR-04).
+    Problem:
+      type: object
+      description: Ошибка в формате RFC 9457 (CON-05).
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: Относительная ссылка вида /problems/<code-in-kebab-case>.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+          enum:
+            - INVALID_JSON
+            - VALIDATION_ERROR
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - INTERNAL_ERROR
