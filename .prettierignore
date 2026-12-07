@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
+docs/
+.claude/
+*.md

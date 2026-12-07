@@ -15,10 +15,18 @@ const INDEX = join(DOCS, 'README.md');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.wrangler', 'coverage']);
 
 const ORDER = [
-  'PROCESS.md', 'REQUIREMENTS.md', 'ARCHITECTURE.md', 'AI.md',
-  'FRONTEND.md', 'QUALITY.md', 'SECURITY.md', 'OPERATIONS.md', 'AUDIT.md',
+  'PROCESS.md',
+  'REQUIREMENTS.md',
+  'ARCHITECTURE.md',
+  'AI.md',
+  'FRONTEND.md',
+  'QUALITY.md',
+  'SECURITY.md',
+  'OPERATIONS.md',
+  'AUDIT.md',
 ];
-const PREFIXES = 'P|REQ|CON|ARCH|CODE|BE|AI|UI|UX|A11Y|PERF|SEO|TEST|EVAL|SEC|OBS|DEL|DOC|DOR|DOD|DEV|TOK|AUD';
+const PREFIXES =
+  'P|REQ|CON|ARCH|CODE|BE|AI|UI|UX|A11Y|PERF|SEO|TEST|EVAL|SEC|OBS|DEL|DOC|DOR|DOD|DEV|TOK|AUD';
 const RULE = new RegExp(`^(?:###|- \\[ \\])\\s+((?:${PREFIXES})-\\d{2})\\.\\s+(.+?)\\s*$`);
 const THRESHOLD = /^\|\s*(T-[A-Z0-9-]+)\s*\|\s*([^|]+?)\s*\|/;
 const RULE_REF = new RegExp(`\\b((?:${PREFIXES})-\\d{2})\\b`, 'g');

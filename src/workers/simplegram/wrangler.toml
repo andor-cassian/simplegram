@@ -1,0 +1,15 @@
+# Изменение bindings, маршрутов и compatibility_date утверждает инженер (SEC-15).
+name = "simplegram"
+main = "index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "none"
+# Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём.
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true

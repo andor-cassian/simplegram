@@ -1,0 +1,59 @@
+/* Design tokens: единственный источник цветов, отступов, шрифтов и радиусов (UI-01).
+   Дневная тема мятная, ночная тёмная в той же гамме (FR-08). Белый фон страницы не используется. */
+
+:root {
+  --font-family-base: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-size-s: 0.8125rem;
+  --font-size-m: 1rem;
+  --font-size-l: 1.25rem;
+  --line-height-base: 1.45;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+
+  --radius-s: 8px;
+  --radius-m: 16px;
+  --radius-round: 999px;
+  --border-width: 1px;
+
+  --size-target: 44px;
+  --size-icon: 22px;
+  --width-content: 760px;
+  --height-input-max: 160px;
+}
+
+:root,
+:root[data-theme='light'] {
+  --color-bg: #e6efe9;
+  --color-surface: #f4f8f5;
+  --color-text: #17261f;
+  --color-text-muted: #45594f;
+  --color-border: #b9cdc1;
+  --color-accent: #0f7356;
+  --color-accent-hover: #0b5c45;
+  --color-on-accent: #f4f8f5;
+  --color-bubble-user: #0f7356;
+  --color-bubble-system: #f4f8f5;
+  --color-danger: #a8231b;
+  --color-focus: #0b5c45;
+  --shadow-bubble: 0 1px 2px rgb(23 38 31 / 12%);
+}
+
+:root[data-theme='dark'] {
+  --color-bg: #0e1814;
+  --color-surface: #18261f;
+  --color-text: #e2eee7;
+  --color-text-muted: #a3b9ad;
+  --color-border: #2f4439;
+  --color-accent: #45d09f;
+  --color-accent-hover: #6fdcb5;
+  --color-on-accent: #06231a;
+  --color-bubble-user: #45d09f;
+  --color-bubble-system: #18261f;
+  --color-danger: #ff9a8f;
+  --color-focus: #6fdcb5;
+  --shadow-bubble: 0 1px 2px rgb(0 0 0 / 40%);
+}
