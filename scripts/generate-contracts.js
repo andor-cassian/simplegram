@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Генерирует схемы Zod из OpenAPI-контрактов (CON-02): src/contracts/http/<name>.openapi.yaml
-// → src/contracts/generated/<name>.js. Сгенерированные файлы вручную не изменяются.
+// Генерирует схемы Zod из контрактов (CON-02). Сгенерированные файлы вручную не изменяются.
+//   src/contracts/http/<name>.openapi.yaml → src/contracts/generated/<name>.js (все components.schemas)
+//   src/contracts/llm/<name>.schema.json   → src/contracts/generated/<name>.js (одна схема, имя из title)
 //
 // Запуск:
 //   node scripts/generate-contracts.js          перегенерировать
@@ -14,9 +15,29 @@ import { jsonSchemaToZod } from 'json-schema-to-zod';
 import { format, resolveConfig } from 'prettier';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CONTRACTS = join(ROOT, 'src', 'contracts', 'http');
-const GENERATED = join(ROOT, 'src', 'contracts', 'generated');
-const SUFFIX = '.openapi.yaml';
+const CONTRACTS = join(ROOT, 'src', 'contracts');
+const GENERATED = join(CONTRACTS, 'generated');
+
+// Источник контрактов: папка, окончание имени файла, извлечение именованных схем из документа.
+const SOURCES = [
+  {
+    folder: 'http',
+    suffix: '.openapi.yaml',
+    schemasOf: (text) => Object.entries(load(text)?.components?.schemas ?? {}),
+  },
+  {
+    folder: 'llm',
+    suffix: '.schema.json',
+    schemasOf: (text) => {
+      const schema = JSON.parse(text);
+      if (!schema.title) throw new Error('У схемы structured output должно быть поле title');
+      const { title } = schema;
+      delete schema.$schema;
+      delete schema.title;
+      return [[title, schema]];
+    },
+  },
+];
 
 const toCamelCase = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -28,15 +49,12 @@ function renderSchema(name, schema) {
   return `export const ${toCamelCase(name)}Schema = ${zod};`;
 }
 
-async function renderContract(fileName) {
-  const source = join(CONTRACTS, fileName);
-  const document = load(readFileSync(source, 'utf8'));
-  const schemas = document?.components?.schemas ?? {};
-  const body = Object.entries(schemas)
-    .map(([name, schema]) => renderSchema(name, schema))
-    .join('\n\n');
+async function renderContract(source, fileName) {
+  const relativePath = `src/contracts/${source.folder}/${fileName}`;
+  const schemas = source.schemasOf(readFileSync(join(CONTRACTS, source.folder, fileName), 'utf8'));
+  const body = schemas.map(([name, schema]) => renderSchema(name, schema)).join('\n\n');
   const text = [
-    `// Сгенерировано scripts/generate-contracts.js из src/contracts/http/${fileName}.`,
+    `// Сгенерировано scripts/generate-contracts.js из ${relativePath}.`,
     '// Не изменять вручную: изменить контракт и запустить npm run generate:contracts.',
     '',
     "import { z } from 'zod';",
@@ -44,17 +62,26 @@ async function renderContract(fileName) {
     body,
     '',
   ].join('\n');
-  const target = join(GENERATED, fileName.replace(SUFFIX, '.js'));
+  const target = join(GENERATED, fileName.replace(source.suffix, '.js'));
   const options = await resolveConfig(target);
   return { target, text: await format(text, { ...options, filepath: target }) };
 }
 
+async function renderAll() {
+  const rendered = [];
+  for (const source of SOURCES) {
+    const folder = join(CONTRACTS, source.folder);
+    if (!existsSync(folder)) continue;
+    const files = readdirSync(folder).filter((name) => name.endsWith(source.suffix));
+    for (const fileName of files) rendered.push(await renderContract(source, fileName));
+  }
+  return rendered;
+}
+
 async function main() {
   const isCheck = process.argv.includes('--check');
-  const files = readdirSync(CONTRACTS).filter((name) => name.endsWith(SUFFIX));
   const outdated = [];
-  for (const fileName of files) {
-    const { target, text } = await renderContract(fileName);
+  for (const { target, text } of await renderAll()) {
     const current = existsSync(target) ? readFileSync(target, 'utf8') : null;
     if (current === text) continue;
     if (isCheck) {

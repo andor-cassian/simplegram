@@ -15,7 +15,15 @@ export const sendMessageRequestSchema = z
   .strict();
 
 export const sendMessageResponseSchema = z
-  .object({ reply: z.literal('Received').describe('Фиксированный ответ системы (FR-04).') })
+  .object({
+    reply: z
+      .string()
+      .min(1)
+      .max(4000)
+      .describe(
+        'Ответ модели простым текстом (FR-04, FR-11). Клиент выводит его только как текст (FR-05).',
+      ),
+  })
   .strict();
 
 export const problemSchema = z
@@ -29,7 +37,10 @@ export const problemSchema = z
       'VALIDATION_ERROR',
       'PAYLOAD_TOO_LARGE',
       'UNSUPPORTED_MEDIA_TYPE',
+      'RATE_LIMITED',
       'INTERNAL_ERROR',
+      'MODEL_BAD_OUTPUT',
+      'MODEL_UNAVAILABLE',
     ]),
   })
   .describe('Ошибка в формате RFC 9457 (CON-05).');
