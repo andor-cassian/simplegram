@@ -52,12 +52,19 @@ jobs:
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      # Единственная проверка настоящей модели (eval нет, ADR-0004): один ответ, около 50 нейронов.
+      # Сбой здесь значит, что новая версия уже выпущена, но модель не отвечает по схеме:
+      # откат — npx wrangler rollback или revert pull request.
       - name: Smoke test of the live address
         env:
           URL: ${{ steps.publish.outputs.url }}
         run: |
           curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$URL/" > /dev/null
-          reply=$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors \
-            -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' -d '{"text":"smoke test"}')
-          echo "API reply: $reply"
-          [ "$reply" = '{"reply":"Received"}' ]
+          curl --fail --silent --show-error --retry 2 --retry-delay 5 --max-time 40 \
+            -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' \
+            -d '{"text":"Reply with one short greeting."}' > reply.json
+          node -e '
+            const { reply } = JSON.parse(require("fs").readFileSync("reply.json", "utf8"));
+            if (typeof reply !== "string" || reply.trim() === "") throw new Error("Empty model reply");
+            console.log(`Model reply (${reply.length} characters): ${reply.slice(0, 200)}`);
+          '

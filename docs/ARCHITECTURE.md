@@ -1,6 +1,6 @@
 # Архитектура simplegram
 
-Состояние: этап 1 (чат с ответом «Received»). Решения: `docs/adr/`. Спецификация: `docs/specs/web-chat.md`.
+Состояние: этап 2 (ответ модели Llama 4 Scout через Workers AI). Решения: `docs/adr/`. Спецификация: `docs/specs/web-chat.md`. Модель, промпт и лимиты: `docs/AI.md`.
 
 ## C4. Уровень 1: контекст
 
@@ -12,16 +12,16 @@ C4Context
   Person(visitor, "Посетитель", "Открывает чат по ссылке, пишет сообщения")
   Person(engineer, "Инженер", "Утверждает изменения, выпускает новые версии")
   System(simplegram, "simplegram", "Публичный веб-чат на Cloudflare Workers")
+  System_Ext(workersai, "Workers AI", "Модель Llama 4 Scout, 10 000 нейронов в сутки на бесплатном тарифе")
   System_Ext(github, "GitHub", "Репозиторий, pull request, GitHub Actions")
-  System_Ext(cloudflare, "Cloudflare", "Выполнение воркера, адрес workers.dev")
+  System_Ext(cloudflare, "Cloudflare", "Выполнение воркера, адрес workers.dev, Rate Limiting")
 
-  Rel(visitor, simplegram, "Отправляет сообщения, получает ответ", "HTTPS")
-  Rel(engineer, github, "Сливает pull request")
+  Rel(visitor, simplegram, "Отправляет сообщения, получает ответ ИИ", "HTTPS")
+  Rel(simplegram, workersai, "Системный промпт и одно сообщение → ответ JSON", "привязка AI")
+  Rel(engineer, github, "Мержит pull request")
   Rel(github, cloudflare, "Выпускает новую версию воркера", "Wrangler, API-токен")
   Rel(cloudflare, simplegram, "Выполняет")
 ```
-
-На этапе 2 добавится внешняя система Workers AI (модель Llama 4 Scout).
 
 ## C4. Уровень 2: контейнеры
 
@@ -31,14 +31,18 @@ C4Context
 C4Container
   title simplegram: контейнеры
   Person(visitor, "Посетитель")
+  System_Ext(workersai, "Workers AI", "@cf/meta/llama-4-scout-17b-16e-instruct")
   System_Boundary(sg, "simplegram") {
-    Container(page, "Страница чата", "HTML, CSS, JavaScript", "Лента, поле ввода, переключатель темы. Переписка только в памяти вкладки")
+    Container(page, "Страница чата", "HTML, CSS, JavaScript", "Лента, метка AI, индикатор ожидания, переключатель темы. Переписка только в памяти вкладки")
     Container(worker, "Воркер simplegram", "Cloudflare Worker, Hono, Zod", "Отдаёт статические файлы и обслуживает POST /api/v1/messages")
+    ContainerDb(limiter, "Счётчик частоты", "Workers Rate Limiting", "10 запросов за 60 с на IP-адрес, живёт около минуты")
     ContainerDb(theme, "Настройка темы", "localStorage браузера", "Только выбранная тема, без сообщений")
   }
 
   Rel(visitor, page, "Пишет и читает сообщения")
   Rel(page, worker, "Загружает страницу; отправляет сообщение", "HTTPS, JSON")
+  Rel(worker, limiter, "Проверяет частоту по IP до вызова модели")
+  Rel(worker, workersai, "Запрашивает ответ, тайм-аут 20 с", "привязка AI")
   Rel(page, theme, "Читает и сохраняет тему")
 ```
 
@@ -46,19 +50,28 @@ C4Container
 
 ```text
 src/workers/simplegram/
-  wrangler.toml          имя simplegram, assets = ./public
-  index.js               Hono: маршруты и middleware (журнал, X-Request-Id, ошибки)
+  wrangler.toml          имя simplegram, assets, привязки AI и MESSAGE_RATE_LIMITER, промпты как текст
+  index.js               Hono: маршруты и middleware (журнал, X-Request-Id, частота, ошибки)
   README.md
   public/                интерфейс: index.html, styles/, scripts/, i18n/
   features/web-chat/
-    api/                 обработчик POST /api/v1/messages: проверка ввода, ответ
-    application/         сценарий «принять сообщение»
+    api/                 обработчик POST /api/v1/messages: проверка ввода, коды ошибок, журнал
+    application/         сценарий «ответить на сообщение»: вызов модели, проверка схемой, повтор
+    adapters/            Workers AI: модель и параметры, системный промпт, тайм-аут
     domain/              правило: текст 1–1000 символов после обрезки пробелов
-src/platform/            журнал JSON, ошибки RFC 9457, X-Request-Id
+src/platform/            журнал JSON, ошибки RFC 9457, X-Request-Id, ограничение частоты
+src/prompts/web-chat/    system.md — системный промпт
 src/contracts/http/      simplegram.openapi.yaml
+src/contracts/llm/       chat-reply.schema.json — structured output модели
 ```
 
-Запрос `POST /api/v1/messages` проходит: middleware → обработчик (Zod-схема из контракта) → сценарий → доменное правило → ответ `{ "reply": "Received" }`.
+Запрос `POST /api/v1/messages` проходит:
+
+1. `requestContext` — `X-Request-Id`, журнал запроса.
+2. `rateLimit` — 10 запросов за 60 с с одного IP, иначе 429 RATE_LIMITED (ADR-0002).
+3. Обработчик — размер и тип тела, Zod-схема из контракта.
+4. Сценарий `replyToMessage` — доменное правило, вызов модели через адаптер, проверка ответа схемой `chat-reply`, один повтор.
+5. Ответ `{ "reply": "<ответ модели>" }`, либо 503 MODEL_UNAVAILABLE, либо 502 MODEL_BAD_OUTPUT.
 
 ## DFD с границами доверия
 
@@ -68,17 +81,24 @@ flowchart LR
     V((Посетитель)) --> P[Страница чата]
     P <--> LS[(localStorage: тема)]
   end
-  subgraph B2[Граница 2: Cloudflare]
+  subgraph B2[Граница 2: воркер на Cloudflare]
     W[Воркер simplegram]
-    L[(Журналы Workers: без текста сообщений)]
+    L[(Журналы Workers: без текста, ответа и IP)]
+    RL[(Rate Limiting: IP около минуты)]
     W --> L
+    W --> RL
   end
-  subgraph B3[Граница 3: поставка]
+  subgraph B3[Граница 3: Workers AI]
+    AI[Llama 4 Scout]
+  end
+  subgraph B4[Граница 4: поставка]
     GH[GitHub Actions] -- API-токен из секретов --> CF[Cloudflare API]
   end
   P -- "HTTPS: текст сообщения" --> W
-  W -- "HTTPS: Received или ошибка RFC 9457" --> P
+  W -- "системный промпт + текст" --> AI
+  AI -- "JSON reply: недоверенные данные" --> W
+  W -- "HTTPS: ответ или ошибка RFC 9457" --> P
   CF -- новая версия --> W
 ```
 
-Персональные данные: только текст сообщения в потоке P → W. Он не сохраняется и не журналируется (NFR-04).
+Персональные данные: текст сообщения в потоках P → W → AI и IP-адрес в потоке W → RL. Текст и ответ не сохраняются и не журналируются (NFR-04), IP-адрес не журналируется (PRV-001). Ответ модели считается недоверенным: проверяется схемой и выводится только как текст (AI-12, TM-008).
