@@ -24,6 +24,13 @@ describe('buildModelInput', () => {
     expect(input.response_format.json_schema.required).toEqual(['reply']);
     expect(input.response_format.json_schema).not.toHaveProperty('$schema');
   });
+
+  it('sends no regex pattern to the model: Workers AI matches it against the whole string', () => {
+    // Регрессия этапа 2: pattern "\S" заставил модель отвечать одним символом.
+    const schemaText = JSON.stringify(buildModelInput('Hi').response_format.json_schema);
+
+    expect(schemaText).not.toContain('"pattern"');
+  });
 });
 
 describe('createWorkersAiModel', () => {
