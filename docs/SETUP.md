@@ -14,6 +14,8 @@ npx playwright install chromium # браузер для приёмочных т�
 npm run dev                     # чат на http://localhost:8787
 ```
 
+Workers AI не работает локально без аккаунта. После `npx wrangler login` `npm run dev` вызывает настоящую модель и тратит квоту аккаунта (около 50 нейронов на сообщение). Без входа чат отвечает «The AI assistant is unavailable right now». Тесты к аккаунту не обращаются: в Vitest модель подменяется заглушкой (`remoteBindings: false`), Playwright запускает `wrangler dev --local` и подменяет ответы сервера.
+
 npm 11 спрашивает разрешение на установочные скрипты. Для `esbuild` и `workerd` (движок Cloudflare, на котором wrangler запускает воркер) разрешение уже записано в `package.json`, раздел `allowScripts`.
 
 ## Проверки перед коммитом
