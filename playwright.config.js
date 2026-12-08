@@ -16,7 +16,7 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `npx wrangler dev --config src/workers/simplegram/wrangler.toml --port ${PORT}`,
+    command: `npx wrangler dev --config src/workers/simplegram/wrangler.toml --local --port ${PORT}`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

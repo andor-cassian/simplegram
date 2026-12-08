@@ -2,10 +2,14 @@
 // Контракт: src/contracts/http/simplegram.openapi.yaml.
 
 const MESSAGES_URL = '/api/v1/messages';
-const TIMEOUT_MS = 10_000;
+// Сервер ждёт модель до 20 с, браузер — до 30 с (NFR-11).
+const TIMEOUT_MS = 30_000;
+
+const REASON_BY_STATUS = { 429: 'rateLimited', 503: 'unavailable' };
 
 function failureFromStatus(status) {
-  return { isSent: false, reason: status >= 500 ? 'server' : 'rejected' };
+  const reason = REASON_BY_STATUS[status] ?? (status >= 500 ? 'server' : 'rejected');
+  return { isSent: false, reason };
 }
 
 function failureFromNetworkError(error) {

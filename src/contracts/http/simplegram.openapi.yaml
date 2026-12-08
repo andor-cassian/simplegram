@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 1.0.0
+  version: 2.0.0
   description: |
-    API веб-чата simplegram, этап 1. Спецификация: docs/specs/web-chat.md.
-    Аутентификации нет: чат публичный (решение инженера в спецификации).
+    API веб-чата simplegram, этап 2: ответ модели Llama 4 Scout (ADR-0004).
+    Спецификация: docs/specs/web-chat.md.
+    Аутентификации нет: чат публичный, частота ограничена по IP-адресу (ADR-0002).
     Переписка не хранится; текст сообщения не журналируется (NFR-04).
 servers:
   - url: /
@@ -13,19 +14,22 @@ paths:
   /api/v1/messages:
     post:
       operationId: sendMessage
-      summary: Отправить сообщение и получить ответ системы
+      summary: Отправить сообщение и получить ответ модели
       description: |
-        Принимает одно сообщение и возвращает фиксированный ответ «Received».
+        Принимает одно сообщение и возвращает ответ модели Llama 4 Scout (FR-04).
+        Чат без памяти: модель получает только системный промпт и это сообщение (FR-10).
         Операция не изменяет состояние сервера и ничего не сохраняет, поэтому
         повтор запроса безопасен и `Idempotency-Key` не требуется (CON-07).
+        Повтор тратит квоту модели и учитывается в ограничении частоты.
 
         Проверка текста: перед проверкой длины удаляются пробельные символы по краям,
         после этого длина от 1 до 1000 символов Unicode (FR-03).
 
         Лимиты (CON-08):
         - размер тела запроса не более 8192 байт;
-        - тайм-аут обработки на сервере 2 с, рекомендуемый тайм-аут клиента 10 с;
-        - ограничения частоты на этапе 1 нет (исключение из границ спецификации).
+        - не более 10 запросов за 60 с с одного IP-адреса, проверка до разбора тела (FR-13);
+        - сервер ждёт модель не дольше 20 с, рекомендуемый тайм-аут клиента 30 с (NFR-11);
+        - ответ модели не длиннее 400 токенов, поле `reply` не длиннее 4000 символов.
       x-side-effects: none
       security: []
       requestBody:
@@ -40,7 +44,7 @@ paths:
                   text: Hello
       responses:
         '200':
-          description: Сообщение принято.
+          description: Ответ модели получен.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -49,9 +53,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/SendMessageResponse'
               examples:
-                received:
+                reply:
                   value:
-                    reply: Received
+                    reply: Hi! How can I help you today?
         '400':
           description: |
             Ошибка во входных данных.
@@ -90,8 +94,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '429':
+          description: |
+            Больше 10 запросов за 60 с с этого IP-адреса. Код `RATE_LIMITED`. Модель не вызывается.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              description: Через сколько секунд можно повторить запрос.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Непредвиденная ошибка сервера. Код `INTERNAL_ERROR`. Детали в ответ не попадают, только в журнал.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '502':
+          description: |
+            Модель дважды подряд вернула ответ не по схеме src/contracts/llm/chat-reply.schema.json. Код `MODEL_BAD_OUTPUT`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: |
+            Модель недоступна: ошибка Workers AI, исчерпана суточная квота или нет ответа за 20 с.
+            Также отказ проверки частоты. Код `MODEL_UNAVAILABLE`. Текст ошибки модели в ответ не попадает.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -124,8 +164,9 @@ components:
       properties:
         reply:
           type: string
-          const: Received
-          description: Фиксированный ответ системы (FR-04).
+          minLength: 1
+          maxLength: 4000
+          description: Ответ модели простым текстом (FR-04, FR-11). Клиент выводит его только как текст (FR-05).
     Problem:
       type: object
       description: Ошибка в формате RFC 9457 (CON-05).
@@ -148,4 +189,7 @@ components:
             - VALIDATION_ERROR
             - PAYLOAD_TOO_LARGE
             - UNSUPPORTED_MEDIA_TYPE
+            - RATE_LIMITED
             - INTERNAL_ERROR
+            - MODEL_BAD_OUTPUT
+            - MODEL_UNAVAILABLE

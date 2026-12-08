@@ -2,7 +2,11 @@
 
 import { sendMessageRequestSchema } from '../../../../../contracts/generated/simplegram.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
-import { acceptMessage } from '../application/accept-message.js';
+import { logEvent } from '../../../../../platform/logger.js';
+import { MODEL_CONFIG } from '../adapters/model-config.js';
+import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
+import { ModelBadOutputError, ModelUnavailableError } from '../application/model-errors.js';
+import { replyToMessage } from '../application/reply-to-message.js';
 import { InvalidMessageTextError, MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 
 export const MAX_BODY_BYTES = 8192;
@@ -35,6 +39,44 @@ function trimText(body) {
   return { ...body, text: body.text.trim() };
 }
 
+// Поля журнала о вызове модели (OBS-06). Текст сообщения и ответа сюда не попадает (NFR-04).
+function modelLogFields(startedAt, { attempts, usage, outcome }) {
+  return {
+    model: MODEL_CONFIG.model,
+    modelMs: Date.now() - startedAt,
+    attempts,
+    inputTokens: usage?.inputTokens,
+    outputTokens: usage?.outputTokens,
+    outcome,
+  };
+}
+
+// Ошибки модели превращаются в ответы контракта; подробности остаются только в журнале.
+function problemFromModelError(c, error, startedAt) {
+  if (error instanceof ModelUnavailableError) {
+    c.set('logFields', {
+      ...c.get('logFields'),
+      ...modelLogFields(startedAt, { outcome: error.reason }),
+    });
+    logEvent('error', 'model.failed', {
+      requestId: c.get('requestId'),
+      reason: error.reason,
+      errorName: error.cause?.name,
+      errorMessage: error.cause?.message,
+    });
+    return createProblemResponse(503, 'MODEL_UNAVAILABLE');
+  }
+  if (error instanceof ModelBadOutputError) {
+    const fields = { attempts: error.attempts, usage: error.usage, outcome: 'bad_output' };
+    c.set('logFields', { ...c.get('logFields'), ...modelLogFields(startedAt, fields) });
+    return createProblemResponse(502, 'MODEL_BAD_OUTPUT');
+  }
+  if (error instanceof InvalidMessageTextError) {
+    return createProblemResponse(400, 'VALIDATION_ERROR', LENGTH_DETAIL);
+  }
+  throw error;
+}
+
 export async function sendMessage(c) {
   const { body, problem } = await readJsonBody(c);
   if (problem) return problem;
@@ -44,14 +86,19 @@ export async function sendMessage(c) {
     return createProblemResponse(400, 'VALIDATION_ERROR', LENGTH_DETAIL);
   }
 
+  c.set('logFields', { ...c.get('logFields'), textLength: parsed.data.text.length });
+  const startedAt = Date.now();
   try {
-    const { reply, textLength } = acceptMessage(parsed.data.text);
-    c.set('logFields', { textLength });
-    return c.json({ reply });
+    const result = await replyToMessage(parsed.data.text, {
+      askModel: createWorkersAiModel(c.env?.AI),
+      attempts: MODEL_CONFIG.attempts,
+    });
+    c.set('logFields', {
+      ...c.get('logFields'),
+      ...modelLogFields(startedAt, { ...result, outcome: 'ok' }),
+    });
+    return c.json({ reply: result.reply });
   } catch (error) {
-    if (error instanceof InvalidMessageTextError) {
-      return createProblemResponse(400, 'VALIDATION_ERROR', LENGTH_DETAIL);
-    }
-    throw error;
+    return problemFromModelError(c, error, startedAt);
   }
 }

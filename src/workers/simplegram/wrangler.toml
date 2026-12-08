@@ -13,3 +13,23 @@ run_worker_first = ["/api/*"]
 
 [observability]
 enabled = true
+
+# Этап 2 (ADR-0004): Llama 4 Scout через Workers AI. Модель и параметры — features/web-chat/adapters/model-config.js.
+[ai]
+binding = "AI"
+
+# Этап 2 (ADR-0002): не более 10 сообщений за 60 с с одного IP-адреса.
+# namespace_id — номер счётчика внутри аккаунта Cloudflare, не секрет.
+[[ratelimits]]
+name = "MESSAGE_RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Промпты из src/prompts/ подключаются как текстовые модули (AI-03).
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = false
