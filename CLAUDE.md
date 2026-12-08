@@ -30,6 +30,7 @@ JavaScript (ES modules), Hono, Cloudflare Workers, D1, Zod, Vitest, Playwright.
 17. Описание pull request и коммитов понятно человеку: что изменилось и зачем. В pull request всегда раздел «Ручная проверка» с шагами и ожидаемым результатом. (DEV-10, DEV-11)
 18. При неясной задаче задать вопрос, а не предполагать.
 19. Перед созданием или изменением файла прочитать `CLAUDE.md` его папки и родительских папок до корня: `src/`, `src/workers/`, `src/contracts/`, `src/prompts/`, `src/tests/`, `infra/`. (CODE-11)
+20. Личный адрес почты владельца репозитория не попадает в git и на GitHub: ни в автора или коммиттера, ни в тексты коммитов и pull request, ни в файлы. Автор и коммиттер — только адрес вида `<id>+<логин>@users.noreply.github.com`. В коммитах и pull request нет `Co-Authored-By` с Claude, адресов Anthropic, пометки «Generated with Claude Code» и идентификаторов сессий. Перед push проверить `git log <base>..HEAD --format="%an <%ae> | %cn <%ce>%n%B"`. Мерж через сайт GitHub выполнять только при включённой настройке «Keep my email addresses private». (SEC-09)
 
 ## Маршрутизация
 
