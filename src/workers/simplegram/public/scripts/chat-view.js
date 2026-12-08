@@ -4,6 +4,8 @@ const FAILURE_TEXT_KEYS = {
   offline: 'errorOffline',
   server: 'errorServer',
   rejected: 'errorRejected',
+  rateLimited: 'errorRateLimited',
+  unavailable: 'errorUnavailable',
 };
 
 function createElement(tag, className, text) {
@@ -17,9 +19,6 @@ function renderUserMessage(message, texts, onRetry) {
   const item = createElement('li', 'message', message.text);
   item.dataset.author = 'user';
   item.dataset.status = message.status;
-  if (message.status === 'sending') {
-    item.append(createElement('span', 'message__status', texts.statusSending));
-  }
   if (message.status === 'failed') {
     item.append(createElement('span', 'message__status', texts.statusFailed));
     item.append(createElement('span', 'message__error', texts[FAILURE_TEXT_KEYS[message.failure]]));
@@ -31,17 +30,36 @@ function renderUserMessage(message, texts, onRetry) {
   return item;
 }
 
-function renderSystemMessage(reply) {
-  const item = createElement('li', 'message', reply);
+// Ответ модели помечен меткой «AI» (FR-12, AI-14). Экранный диктор читает «AI reply», а не «AI».
+function renderSystemMessage(reply, texts) {
+  const item = createElement('li', 'message');
   item.dataset.author = 'system';
+  const label = createElement('span', 'message__label', texts.aiLabel);
+  label.setAttribute('aria-hidden', 'true');
+  item.append(
+    createElement('span', 'visually-hidden', texts.aiReplyLabel),
+    label,
+    createElement('span', 'message__text', reply),
+  );
   return item;
 }
 
+// Индикатор ожидания ответа модели (FR-15, AC-15).
+function renderTyping(texts) {
+  const item = createElement('li', 'message message--typing', texts.typing);
+  item.dataset.status = 'typing';
+  return item;
+}
+
+function renderExchange(message, texts, onRetry) {
+  const items = [renderUserMessage(message, texts, onRetry)];
+  if (message.reply) items.push(renderSystemMessage(message.reply, texts));
+  if (message.status === 'sending') items.push(renderTyping(texts));
+  return items;
+}
+
 export function renderFeed({ feed, list, messages, texts, onRetry }) {
-  const items = messages.flatMap((message) => {
-    const userItem = renderUserMessage(message, texts, onRetry);
-    return message.reply ? [userItem, renderSystemMessage(message.reply)] : [userItem];
-  });
+  const items = messages.flatMap((message) => renderExchange(message, texts, onRetry));
   list.replaceChildren(...items);
   feed.scrollTop = feed.scrollHeight;
 }
