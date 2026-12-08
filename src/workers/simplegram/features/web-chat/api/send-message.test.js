@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../../index.js';
 import { MAX_BODY_BYTES } from './send-message.js';
@@ -7,9 +8,28 @@ import {
 } from '../../../../../contracts/generated/simplegram.js';
 
 const URL = 'http://localhost/api/v1/messages';
+const MODEL_REPLY = 'Hello from the model';
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+let ipCounter = 0;
 
-const post = (body, headers = { 'Content-Type': 'application/json' }) =>
-  app.request(URL, { method: 'POST', headers, body });
+// Workers AI подменяется заглушкой (TEST-05); у каждого запроса свой IP, чтобы не упираться в лимит.
+const fakeAi = () => ({
+  run: vi.fn(async () => ({
+    response: { reply: MODEL_REPLY },
+    usage: { prompt_tokens: 120, completion_tokens: 9 },
+  })),
+});
+
+const post = (body, headers = JSON_HEADERS, ai = fakeAi()) =>
+  app.request(
+    URL,
+    {
+      method: 'POST',
+      headers: { ...headers, 'CF-Connecting-IP': `198.51.100.${(ipCounter += 1)}` },
+      body,
+    },
+    { ...env, AI: ai },
+  );
 
 const postJson = (value) => post(JSON.stringify(value));
 
@@ -24,16 +44,34 @@ async function expectProblem(response, status, code) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('POST /api/v1/messages', () => {
-  it('replies Received to a valid message, matching the contract', async () => {
+  it('replies with the model answer, matching the contract', async () => {
     const response = await postJson({ text: 'Hello' });
     expect(response.status).toBe(200);
-    expect(sendMessageResponseSchema.parse(await response.json())).toEqual({ reply: 'Received' });
+    expect(sendMessageResponseSchema.parse(await response.json())).toEqual({ reply: MODEL_REPLY });
     expect(response.headers.get('X-Request-Id')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('accepts 1000 characters surrounded by spaces', async () => {
-    const response = await postJson({ text: `  ${'a'.repeat(1000)}  ` });
+  it('sends the trimmed text of 1000 characters to the model', async () => {
+    const ai = fakeAi();
+    const body = JSON.stringify({ text: `  ${'a'.repeat(1000)}  ` });
+    const response = await post(body, JSON_HEADERS, ai);
     expect(response.status).toBe(200);
+    expect(ai.run.mock.calls[0][1].messages[1].content).toBe('a'.repeat(1000));
+  });
+
+  it('does not call the model for an invalid message', async () => {
+    const ai = fakeAi();
+    await post(JSON.stringify({ text: '' }), JSON_HEADERS, ai);
+    expect(ai.run).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 when the AI binding is missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expectProblem(
+      await post(JSON.stringify({ text: 'Hi' }), JSON_HEADERS, null),
+      503,
+      'MODEL_UNAVAILABLE',
+    );
   });
 
   it.each([
@@ -75,18 +113,26 @@ describe('POST /api/v1/messages', () => {
   });
 });
 
-describe('logging (NFR-04, TM-003)', () => {
-  it('logs the request without the message text', async () => {
+describe('logging (NFR-04, TM-003, OBS-06, PRV-001)', () => {
+  it('logs model usage without the message text, the reply or the IP address', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await postJson({ text: 'my secret phrase' });
 
     const lines = log.mock.calls.map(([line]) => line);
-    expect(lines.join('\n')).not.toContain('my secret phrase');
+    const output = lines.join('\n');
+    expect(output).not.toContain('my secret phrase');
+    expect(output).not.toContain(MODEL_REPLY);
+    expect(output).not.toContain('198.51.100.');
     const entry = JSON.parse(lines.at(-1));
     expect(entry).toMatchObject({
       event: 'request.completed',
       status: 200,
       textLength: 'my secret phrase'.length,
+      model: '@cf/meta/llama-4-scout-17b-16e-instruct',
+      attempts: 1,
+      inputTokens: 120,
+      outputTokens: 9,
+      outcome: 'ok',
     });
     expect(entry.requestId).toBeTruthy();
   });

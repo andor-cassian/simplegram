@@ -5,12 +5,15 @@ const TITLES = {
   VALIDATION_ERROR: 'Invalid message',
   PAYLOAD_TOO_LARGE: 'Payload too large',
   UNSUPPORTED_MEDIA_TYPE: 'Unsupported media type',
+  RATE_LIMITED: 'Too many requests',
   INTERNAL_ERROR: 'Internal error',
+  MODEL_BAD_OUTPUT: 'Invalid model output',
+  MODEL_UNAVAILABLE: 'Model unavailable',
 };
 
 const toKebabCase = (code) => code.toLowerCase().replaceAll('_', '-');
 
-export function createProblemResponse(status, code, detail) {
+export function createProblemResponse(status, code, detail, headers = {}) {
   const problem = {
     type: `/problems/${toKebabCase(code)}`,
     title: TITLES[code] ?? code,
@@ -20,6 +23,6 @@ export function createProblemResponse(status, code, detail) {
   };
   return new Response(JSON.stringify(problem), {
     status,
-    headers: { 'Content-Type': 'application/problem+json' },
+    headers: { ...headers, 'Content-Type': 'application/problem+json' },
   });
 }
