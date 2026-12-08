@@ -65,6 +65,9 @@ jobs:
             -d '{"text":"Reply with one short greeting."}' > reply.json
           node -e '
             const { reply } = JSON.parse(require("fs").readFileSync("reply.json", "utf8"));
-            if (typeof reply !== "string" || reply.trim() === "") throw new Error("Empty model reply");
+            // Приветствие короче 10 символов значит, что модель обрезана схемой или промптом.
+            if (typeof reply !== "string" || reply.trim().length < 10) {
+              throw new Error(`Model reply is too short: "${reply}"`);
+            }
             console.log(`Model reply (${reply.length} characters): ${reply.slice(0, 200)}`);
           '

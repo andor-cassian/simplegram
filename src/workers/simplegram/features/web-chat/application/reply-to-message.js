@@ -16,7 +16,8 @@ function parseModelOutput(output) {
     }
   }
   const parsed = chatReplySchema.safeParse(value);
-  return parsed.success ? parsed.data.reply.trim() : null;
+  // Ответ из одних пробелов считается ответом не по схеме (FR-14).
+  return parsed.success ? parsed.data.reply.trim() || null : null;
 }
 
 export async function replyToMessage(text, { askModel, attempts }) {
