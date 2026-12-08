@@ -53,6 +53,28 @@
   opacity: 0.75;
 }
 
+.message__label {
+  display: inline-block;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-round);
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-s);
+  font-weight: 600;
+}
+
+.message__text {
+  display: block;
+}
+
+.message--typing {
+  align-self: flex-start;
+  background-color: var(--color-bubble-system);
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
 .message[data-status='failed'] {
   border: 2px solid var(--color-danger);
 }
@@ -135,6 +157,13 @@
   grid-column: 1 / -1;
   justify-content: space-between;
   gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}
+
+.composer__notice {
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-s);
