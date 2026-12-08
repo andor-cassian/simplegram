@@ -43,6 +43,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
+          # Без pipefail ошибка wrangler терялась бы за tee, и в журнале было бы видно только следствие.
+          set -o pipefail
           npx wrangler deploy --config src/workers/simplegram/wrangler.toml | tee deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -n 1)
           if [ -z "$url" ]; then
