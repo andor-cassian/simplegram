@@ -52,22 +52,33 @@ jobs:
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      # Единственная проверка настоящей модели (eval нет, ADR-0004): один ответ, около 50 нейронов.
-      # Сбой здесь значит, что новая версия уже выпущена, но модель не отвечает по схеме:
+      # Единственная проверка настоящей модели (eval нет, ADR-0004): обычно один ответ, ~50 нейронов.
+      # Новая версия расходится по дата-центрам Cloudflare несколько секунд, поэтому проверка
+      # сначала ждёт, а при коротком ответе повторяет запрос (не больше 3 раз, ~150 нейронов).
+      # Сбой после всех попыток значит, что модель не отвечает по схеме:
       # откат — npx wrangler rollback или revert pull request.
       - name: Smoke test of the live address
         env:
           URL: ${{ steps.publish.outputs.url }}
         run: |
           curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$URL/" > /dev/null
-          curl --fail --silent --show-error --retry 2 --retry-delay 5 --max-time 40 \
-            -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' \
-            -d '{"text":"Reply with one short greeting."}' > reply.json
-          node -e '
-            const { reply } = JSON.parse(require("fs").readFileSync("reply.json", "utf8"));
-            // Приветствие короче 10 символов значит, что модель обрезана схемой или промптом.
-            if (typeof reply !== "string" || reply.trim().length < 10) {
-              throw new Error(`Model reply is too short: "${reply}"`);
-            }
-            console.log(`Model reply (${reply.length} characters): ${reply.slice(0, 200)}`);
-          '
+          sleep 15
+          for attempt in 1 2 3; do
+            curl --fail --silent --show-error --retry 2 --retry-delay 5 --max-time 40 \
+              -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' \
+              -d '{"text":"In one sentence, what is Cloudflare?"}' > reply.json
+            # Ответ на вопрос короче 10 символов значит, что ответ модели обрезан схемой или промптом.
+            if node -e '
+              const { reply } = JSON.parse(require("fs").readFileSync("reply.json", "utf8"));
+              if (typeof reply !== "string" || reply.trim().length < 10) {
+                console.log(`Attempt '"$attempt"': model reply is too short: "${reply}"`);
+                process.exit(1);
+              }
+              console.log(`Model reply (${reply.length} characters): ${reply.slice(0, 200)}`);
+            '; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Model reply stayed too short after 3 attempts"
+          exit 1
