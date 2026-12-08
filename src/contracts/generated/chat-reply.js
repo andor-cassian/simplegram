@@ -7,7 +7,6 @@ export const chatReplySchema = z
   .object({
     reply: z
       .string()
-      .regex(new RegExp('\\S'))
       .min(1)
       .max(4000)
       .describe(
@@ -16,5 +15,5 @@ export const chatReplySchema = z
   })
   .strict()
   .describe(
-    'Structured output модели для ответа в чате (ADR-0004, AI-12). Передаётся в Workers AI как response_format json_schema и проверяется сервером.',
+    'Structured output модели для ответа в чате (ADR-0004, AI-12). Передаётся в Workers AI как response_format json_schema и проверяется сервером. Без pattern: Workers AI понимает шаблон как всю строку целиком, и \\S дал бы ответ из одного символа. Ответ из одних пробелов отсеивает сервер.',
   );
