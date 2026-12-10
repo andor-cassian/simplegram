@@ -1,6 +1,6 @@
 # Воркер simplegram
 
-Единственный воркер проекта (ADR-0001). Отдаёт страницу чата и обслуживает API.
+Единственный воркер проекта (ADR-0001). Отдаёт страницы чата и админки и обслуживает API.
 
 - Адрес: `https://simplegram.<аккаунт>.workers.dev`
 - Конфигурация: [wrangler.toml](wrangler.toml)
@@ -10,11 +10,15 @@
 | Маршрут | Кто обслуживает | Что |
 | --- | --- | --- |
 | `GET /`, `/styles/*`, `/scripts/*`, `/i18n/*` | Static Assets из `public/` | страница чата |
+| `GET /admin` | Static Assets (`public/admin.html`) | страница админки, `noindex` |
 | `POST /api/v1/messages` | `platform/rate-limit.js`, затем `features/web-chat/api/send-message.js` | ответ модели в разговоре; без `conversationId` создаёт разговор |
 | `GET /api/v1/conversations/{id}/messages` | `features/web-chat/api/conversations.js` | история разговора, до 100 пар |
 | `DELETE /api/v1/conversations/{id}` | `features/web-chat/api/conversations.js` | New chat: удаление разговора |
+| `GET /api/v1/settings` | `features/settings/api/admin-settings.js` | длина сообщения и срок хранения для страницы чата |
+| `GET /api/v1/admin/settings` | `features/settings/api/admin-settings.js` | настройки, границы, значения по умолчанию, журнал; без входа до ДЗ 3, раздел 3 |
+| `PUT /api/v1/admin/settings` | `platform/rate-limit.js` (`SETTINGS_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | сохранение с проверкой версии, 409 при конфликте |
 
-Контракт: [src/contracts/http/simplegram.openapi.yaml](../../contracts/http/simplegram.openapi.yaml). Заголовки безопасности страницы (CSP и др.) заданы в `public/_headers`.
+Контракт: [src/contracts/http/simplegram.openapi.yaml](../../contracts/http/simplegram.openapi.yaml). Заголовки безопасности страниц (CSP и др.) и `X-Robots-Tag` для `/admin` заданы в `public/_headers`.
 
 ## Bindings
 
@@ -24,12 +28,14 @@
 | `AI` | Workers AI | ответ модели (ADR-0004) |
 | `MESSAGE_RATE_LIMITER` | Rate Limiting, 10 за 60 с | ограничение частоты по IP (ADR-0002) |
 | `CONVERSATIONS` | Durable Object `Conversation` (SQLite), миграция `v1` | разговор: сводка, окно, история, будильник удаления (ADR-0005) |
+| `SETTINGS` | Durable Object `Settings` (SQLite), миграция `v2` | настройки и промпты, журнал изменений; один объект `global` (ADR-0006) |
+| `SETTINGS_RATE_LIMITER` | Rate Limiting, 10 за 60 с | частота сохранений настроек по IP (FR-39) |
 
-Промпты из `src/prompts/` подключаются как текстовые модули правилом `[[rules]]`.
+Промпты из `src/prompts/` подключаются как текстовые модули правилом `[[rules]]` и служат значениями по умолчанию.
 
 ## Данные
 
-Воркер владеет хранилищем Durable Objects `Conversation` (ADR-0005): по объекту на разговор, ключи `meta` (время последнего сообщения, сводка, счётчики), `window` (до 10 пар), `pair:<номер>` (до 100 пар с ключом идемпотентности). Разговор удаляется через 7 дней после последнего сообщения или по New chat (`docs/PRIVACY.md`). D1, KV, R2 нет. Текст, ответы, сводка и идентификатор разговора не журналируются, IP-адрес только передаётся в Rate Limiting. В журнал попадают `requestId`, путь (идентификатор заменён на `:id`), код ответа, время, длины, шаг памяти, модель, токены, число попыток и исход (`docs/AI.md`).
+Воркер владеет хранилищем Durable Objects `Conversation` (ADR-0005): по объекту на разговор, ключи `meta` (время последнего сообщения, сводка, счётчики), `window` (до 10 пар), `pair:<номер>` (до 100 пар с ключом идемпотентности). Разговор удаляется через срок хранения из настроек (1–7 дней, по умолчанию 7) после последнего сообщения или по New chat (`docs/PRIVACY.md`). Объект `Settings` хранит ключи `state` (версия, время, значения, промпты) и `changes` (20 последних изменений с прежними и новыми значениями, без IP). D1, KV, R2 нет. Текст, ответы, сводка и идентификатор разговора не журналируются, IP-адрес только передаётся в Rate Limiting. В журнал попадают `requestId`, путь (идентификатор заменён на `:id`), код ответа, время, длины, шаг памяти, модель, токены, число попыток и исход (`docs/AI.md`).
 
 ## Устройство интерфейса
 
@@ -44,6 +50,13 @@
 | `public/scripts/send-queue.js` | очередь отправки: по одному сообщению |
 | `public/scripts/chat-view.js` | отрисовка: сообщения, метка «AI», индикатор «AI is typing…», ошибки, строки состояния истории, New chat |
 | `public/scripts/api-client.js` | запросы к API (сообщение, история, удаление), тайм-аут 45 с, причины отказа |
-| `public/scripts/main.js` | связывает части |
+| `public/scripts/main.js` | связывает части; длина сообщения и срок хранения из `GET /api/v1/settings` |
+| `public/admin.html`, `public/styles/admin.css` | страница админки |
+| `public/i18n/admin-en.js` | тексты админки |
+| `public/scripts/admin/admin-api.js` | загрузка и сохранение настроек, причины отказа |
+| `public/scripts/admin/admin-form.js` | поля параметров и промптов, ошибки у полей |
+| `public/scripts/admin/admin-view.js` | параметры только для чтения, журнал изменений, оценка стоимости |
+| `public/scripts/admin/cost-estimate.js` | верхняя оценка нейронов на сообщение |
+| `public/scripts/admin/admin-main.js` | связывает части админки, подтверждение при уходе с несохранёнными правками |
 
 Модульные тесты страницы (`*.test.js`) лежат рядом со скриптами и не выкладываются на сайт: `public/.assetsignore`.
