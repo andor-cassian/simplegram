@@ -84,7 +84,7 @@ async function compressMemory(step, { summary, window }, deps, usage) {
 export async function replyInConversation(conversation, rawQuestion, dependencies) {
   const deps = { policy: MEMORY_POLICY, ...dependencies };
   const question = normalizeMessageText(rawQuestion);
-  assertValidMessageText(question);
+  assertValidMessageText(question, deps.policy.maxMessageLength);
 
   const usage = { inputTokens: 0, outputTokens: 0 };
   const step = chooseStep({ ...conversation, question }, deps.prompts, deps.policy);

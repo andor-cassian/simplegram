@@ -1,0 +1,129 @@
+// Форма админки: поля параметров и промптов, заполнение, чтение, ошибки у полей (FR-29…FR-32).
+// Тексты промптов выводятся только как значение поля ввода, без разбора HTML (TM-021).
+
+export const FIELD_GROUPS = Object.freeze({
+  memory: ['windowMaxPairs', 'foldPairs', 'promptBudgetChars', 'summaryMaxChars'],
+  limits: ['maxMessageLength', 'retentionDays'],
+  model: ['replyMaxTokens', 'replyTemperature', 'summaryMaxTokens', 'summaryTemperature'],
+});
+export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
+const VALUE_NAMES = Object.values(FIELD_GROUPS).flat();
+const PROMPT_MAX_LENGTH = 3000;
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function createError(id) {
+  const error = createElement('p', 'field__error');
+  error.id = id;
+  error.hidden = true;
+  return error;
+}
+
+function createValueField(name, texts) {
+  const wrapper = createElement('div', 'field');
+  const label = createElement('label', 'field__label', texts.fields[name]);
+  const input = createElement('input', 'field__input');
+  input.type = 'number';
+  input.id = `field-${name}`;
+  input.name = name;
+  input.inputMode = name.endsWith('Temperature') ? 'decimal' : 'numeric';
+  input.setAttribute('aria-describedby', `${name}-range ${name}-error`);
+  label.htmlFor = input.id;
+  const range = createElement('span', 'field__range');
+  range.id = `${name}-range`;
+  wrapper.append(label, input, range, createError(`${name}-error`));
+  return wrapper;
+}
+
+function createPromptField(name, texts, onReset) {
+  const group = createElement('fieldset', 'admin__group admin__prompt');
+  const textarea = createElement('textarea', 'field__textarea');
+  textarea.id = `prompt-${name}`;
+  textarea.name = name;
+  textarea.rows = 8;
+  textarea.maxLength = PROMPT_MAX_LENGTH;
+  textarea.setAttribute('aria-describedby', `${name}-hint ${name}-error`);
+  const label = createElement('label', 'visually-hidden', texts.prompts[name]);
+  label.htmlFor = textarea.id;
+  const hint = createElement('p', 'field__range', texts.promptHints[name]);
+  hint.id = `${name}-hint`;
+  const reset = createElement('button', 'admin__button', texts.resetToDefault);
+  reset.type = 'button';
+  reset.addEventListener('click', () => onReset(name));
+  group.append(createElement('legend', '', texts.prompts[name]), label, textarea, hint);
+  group.append(createError(`${name}-error`), reset);
+  return group;
+}
+
+// Строит поля один раз при загрузке страницы.
+export function buildForm(root, texts, { onReset }) {
+  for (const [group, names] of Object.entries(FIELD_GROUPS)) {
+    const fieldset = root.querySelector(`#group-${group}`);
+    names.forEach((name) => fieldset.append(createValueField(name, texts)));
+  }
+  const prompts = root.querySelector('#prompt-fields');
+  PROMPT_NAMES.forEach((name) => prompts.append(createPromptField(name, texts, onReset)));
+}
+
+const valueInput = (root, name) => root.querySelector(`#field-${name}`);
+const promptInput = (root, name) => root.querySelector(`#prompt-${name}`);
+
+export function fillForm(root, { values, prompts, bounds }, texts) {
+  for (const name of VALUE_NAMES) {
+    const input = valueInput(root, name);
+    const { min, max, step } = bounds[name];
+    Object.assign(input, { min, max, step, value: String(values[name]) });
+    root.querySelector(`#${name}-range`).textContent = texts.range(min, max);
+  }
+  PROMPT_NAMES.forEach((name) => setPrompt(root, name, prompts[name]));
+}
+
+export function setPrompt(root, name, text) {
+  promptInput(root, name).value = text;
+}
+
+export function fillValues(root, values) {
+  VALUE_NAMES.forEach((name) => {
+    valueInput(root, name).value = String(values[name]);
+  });
+}
+
+// Пустое поле даёт null: сервер отклонит его с названием поля (FR-30).
+const toNumber = (text) => (text.trim() === '' ? null : Number(text));
+
+export function readForm(root) {
+  return {
+    values: Object.fromEntries(
+      VALUE_NAMES.map((name) => [name, toNumber(valueInput(root, name).value)]),
+    ),
+    prompts: Object.fromEntries(PROMPT_NAMES.map((name) => [name, promptInput(root, name).value])),
+  };
+}
+
+// field из ответа API: values.windowMaxPairs или prompts.system. Возвращает true, если поле найдено.
+export function showFieldError(root, field, detail) {
+  const [kind, name] = (field ?? '').split('.');
+  const input = kind === 'prompts' ? promptInput(root, name) : valueInput(root, name);
+  const error = root.querySelector(`#${name}-error`);
+  if (!input || !error) return false;
+  input.setAttribute('aria-invalid', 'true');
+  error.textContent = detail ?? '';
+  error.hidden = false;
+  input.focus();
+  return true;
+}
+
+export function clearFieldErrors(root) {
+  root.querySelectorAll('[aria-invalid="true"]').forEach((input) => {
+    input.removeAttribute('aria-invalid');
+  });
+  root.querySelectorAll('.field__error').forEach((error) => {
+    error.textContent = '';
+    error.hidden = true;
+  });
+}

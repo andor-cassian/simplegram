@@ -48,12 +48,19 @@ export function chooseMemoryStep(
   return overBudget(foldedPromptLength) ? MEMORY_STEP.compact : MEMORY_STEP.fold;
 }
 
+// После фолда в окне остаётся «окно − порция фолда» самых новых пар. Если окно в админке
+// уменьшили ниже размера окна разговора, фолд сворачивает все лишние пары сразу (FR-37, FM-018).
+function foldSplitIndex(window, policy) {
+  const kept = policy.windowMaxPairs - policy.foldPairs;
+  return Math.max(window.length - kept, 0);
+}
+
 // Промпт ответа после фолда в худшем случае — для chooseMemoryStep.
 export function worstCaseFoldedPrompt({ systemPrompt, window, question }, policy = MEMORY_POLICY) {
   return buildReplyMessages({
     systemPrompt,
     summary: 'x'.repeat(policy.summaryMaxChars),
-    window: window.slice(policy.foldPairs),
+    window: window.slice(foldSplitIndex(window, policy)),
     question,
   });
 }
@@ -62,7 +69,8 @@ export function worstCaseFoldedPrompt({ systemPrompt, window, question }, policy
 export function splitForStep(step, window, policy = MEMORY_POLICY) {
   if (step === MEMORY_STEP.compact) return { toSummarize: window, kept: [] };
   if (step === MEMORY_STEP.fold) {
-    return { toSummarize: window.slice(0, policy.foldPairs), kept: window.slice(policy.foldPairs) };
+    const index = foldSplitIndex(window, policy);
+    return { toSummarize: window.slice(0, index), kept: window.slice(index) };
   }
   return { toSummarize: [], kept: window };
 }

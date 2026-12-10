@@ -1,8 +1,8 @@
 // Связывает состояние, отрисовку, хранилище разговора и клиент API.
 
 import { en as texts } from '../i18n/en.js';
-import { deleteConversation, loadHistory, postMessage } from './api-client.js';
-import { MAX_MESSAGE_LENGTH, createChatState, isSendable } from './chat-state.js';
+import { deleteConversation, loadHistory, loadPublicSettings, postMessage } from './api-client.js';
+import { DEFAULT_LIMITS, createChatState, isSendable } from './chat-state.js';
 import { applyTexts, renderComposer, renderFeed, renderNewChat } from './chat-view.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { createSendQueue } from './send-queue.js';
@@ -19,7 +19,12 @@ const elements = {
   hint: document.getElementById('message-hint'),
   themeToggle: document.getElementById('theme-toggle'),
   newChat: document.getElementById('new-chat'),
+  aiNotice: document.getElementById('ai-notice'),
+  privacyNote: document.getElementById('privacy-note'),
 };
+
+// Действующие лимит длины и срок хранения; до ответа сервера — значения по умолчанию (FR-40).
+let limits = DEFAULT_LIMITS;
 
 const conversation = createConversationStorage(() => window.localStorage);
 const queue = createSendQueue();
@@ -35,7 +40,21 @@ function render(view) {
 
 const state = createChatState(render);
 
-const updateComposer = () => renderComposer({ ...elements, texts, max: MAX_MESSAGE_LENGTH });
+const updateComposer = () => renderComposer({ ...elements, texts, max: limits.maxMessageLength });
+
+function renderLimits() {
+  elements.aiNotice.textContent = texts.aiNotice(limits.retentionDays);
+  elements.privacyNote.textContent = texts.privacyNote(limits.retentionDays);
+  updateComposer();
+}
+
+// Если настройки недоступны, остаются значения по умолчанию, ошибка не показывается (AC-51).
+async function applyPublicSettings() {
+  const settings = await loadPublicSettings();
+  if (!settings) return;
+  limits = settings;
+  renderLimits();
+}
 
 // Отправка в очереди (FR-25). Если до отправки или во время неё нажали New chat, сообщения
 // в ленте уже нет: оно не уходит, а пришедший ответ не попадает в новый разговор.
@@ -75,7 +94,7 @@ function deliver(id) {
 
 function submitMessage() {
   const text = elements.input.value;
-  if (!isSendable(text)) return;
+  if (!isSendable(text, limits.maxMessageLength)) return;
   elements.input.value = '';
   updateComposer();
   elements.input.focus();
@@ -119,7 +138,8 @@ async function startNewChat() {
 
 applyTexts(document, texts);
 setupThemeToggle(elements.themeToggle, texts);
-updateComposer();
+renderLimits();
+applyPublicSettings();
 conversation.load();
 state.reset();
 restoreConversation();

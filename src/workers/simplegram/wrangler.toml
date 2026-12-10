@@ -28,6 +28,16 @@ namespace_id = "1001"
   limit = 10
   period = 60
 
+# Этап 4 (ADR-0006): не более 10 сохранений настроек за 60 с с одного IP-адреса — отдельный
+# счётчик, чтобы сохранения в админке не расходовали лимит сообщений чата.
+[[ratelimits]]
+name = "SETTINGS_RATE_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
 # Промпты из src/prompts/ подключаются как текстовые модули (AI-03).
 [[rules]]
 type = "Text"
@@ -43,3 +53,12 @@ class_name = "Conversation"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Conversation"]
+
+# Этап 4 (ADR-0006): настройки чата и промпты — один Durable Object на весь чат.
+[[durable_objects.bindings]]
+name = "SETTINGS"
+class_name = "Settings"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Settings"]

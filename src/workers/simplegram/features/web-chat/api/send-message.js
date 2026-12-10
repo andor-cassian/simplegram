@@ -1,41 +1,23 @@
 // Обработчик POST /api/v1/messages. Контракт: src/contracts/http/simplegram.openapi.yaml.
-// Проверяет ввод, открывает или создаёт разговор и передаёт сообщение в его Durable Object
-// вместе с функцией «спросить модель» (ADR-0005). Ответ модели собирается внутри разговора.
+// Проверяет ввод, читает действующие настройки (ADR-0006), открывает или создаёт разговор и передаёт
+// сообщение в его Durable Object вместе с настройками и функцией «спросить модель» (ADR-0005).
 
 import {
   idempotencyKeySchema,
   sendMessageRequestSchema,
 } from '../../../../../contracts/generated/simplegram.js';
+import { readJsonBody } from '../../../../../platform/json-body.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
+import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
 import { MODEL_CONFIG } from '../adapters/model-config.js';
 import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
-import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 import { withModelCallLog } from './model-call-log.js';
 
 export const MAX_BODY_BYTES = 8192;
-const LENGTH_DETAIL = `Message must contain 1 to ${MAX_MESSAGE_LENGTH} characters.`;
-const REQUEST_DETAIL = `${LENGTH_DETAIL} Conversation id and Idempotency-Key must match the API contract.`;
-
-const isJsonContentType = (value) => /^application\/json\b/i.test(value ?? '');
-
-async function readJsonBody(c) {
-  if (!isJsonContentType(c.req.header('Content-Type'))) {
-    return { problem: createProblemResponse(415, 'UNSUPPORTED_MEDIA_TYPE') };
-  }
-  if (Number(c.req.header('Content-Length') ?? 0) > MAX_BODY_BYTES) {
-    return { problem: createProblemResponse(413, 'PAYLOAD_TOO_LARGE') };
-  }
-  const raw = await c.req.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-    return { problem: createProblemResponse(413, 'PAYLOAD_TOO_LARGE') };
-  }
-  try {
-    return { body: JSON.parse(raw) };
-  } catch {
-    return { problem: createProblemResponse(400, 'INVALID_JSON') };
-  }
-}
+const lengthDetail = (max) => `Message must contain 1 to ${max} characters.`;
+const CONTRACT_DETAIL =
+  'Message text, conversation id and Idempotency-Key must match the API contract.';
 
 // Пробелы по краям удаляются до проверки длины (FR-03), поэтому схема проверяет уже обрезанный текст.
 function trimText(body) {
@@ -72,23 +54,23 @@ const OUTCOME_BY_STATUS = {
   bad_output: 'bad_output',
 };
 
-function responseFor(c, result, conversationId) {
+function responseFor(c, result, conversationId, maxLength) {
   if (result.status === 'ok') return c.json({ reply: result.reply, conversationId });
   if (result.status === 'not_found') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
   if (result.status === 'invalid')
-    return createProblemResponse(400, 'VALIDATION_ERROR', LENGTH_DETAIL);
+    return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(maxLength));
   if (result.status === 'bad_output') return createProblemResponse(502, 'MODEL_BAD_OUTPUT');
   return createProblemResponse(503, 'MODEL_UNAVAILABLE');
 }
 
 export async function sendMessage(c) {
-  const { body, problem } = await readJsonBody(c);
+  const { body, problem } = await readJsonBody(c, MAX_BODY_BYTES);
   if (problem) return problem;
 
   const parsed = sendMessageRequestSchema.safeParse(trimText(body));
   const idempotency = readIdempotencyKey(c);
   if (!parsed.success || idempotency.invalid) {
-    return createProblemResponse(400, 'VALIDATION_ERROR', REQUEST_DETAIL);
+    return createProblemResponse(400, 'VALIDATION_ERROR', CONTRACT_DETAIL);
   }
 
   const { text, conversationId } = parsed.data;
@@ -98,10 +80,15 @@ export async function sendMessage(c) {
     : createConversation(namespace);
   if (!conversation) return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
 
+  const settings = await readChatSettings(c.env, c.get('requestId'));
+  const { policy, prompts, modelConfig } = settings.chat;
   const startedAt = Date.now();
-  const askModel = withModelCallLog(createWorkersAiModel(c.env?.AI), c.get('requestId'));
+  const askModel = withModelCallLog(
+    createWorkersAiModel(c.env?.AI, modelConfig),
+    c.get('requestId'),
+  );
   const result = await conversation.stub.sendMessage(
-    { text, idempotencyKey: idempotency.key, isNew: conversation.isNew },
+    { text, idempotencyKey: idempotency.key, isNew: conversation.isNew, policy, prompts },
     askModel,
   );
 
@@ -111,7 +98,9 @@ export async function sendMessage(c) {
     textLength: text.length,
     model: MODEL_CONFIG.model,
     modelMs: Date.now() - startedAt,
+    settingsVersion: settings.version,
+    settingsMs: settings.settingsMs,
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
-  return responseFor(c, result, conversation.conversationId);
+  return responseFor(c, result, conversation.conversationId, policy.maxMessageLength);
 }
