@@ -1,6 +1,7 @@
 // Приёмочные тесты API админки, этап 4. Спецификация: docs/specs/admin.md.
 // Изменять только по явному запросу инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-10.
 
+import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import compactPrompt from '../../prompts/web-chat/compact.md';
 import summarizePrompt from '../../prompts/web-chat/summarize.md';
@@ -31,9 +32,12 @@ import {
   saveSettings,
 } from './support/admin.js';
 
-afterEach(() => {
+// Настройки — один общий объект: после каждого теста хранилище очищается, чтобы сохранённое
+// в одном тесте не попадало в другой (изменение разрешено инженером, DEV-03).
+afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  await reset();
 });
 
 const replyInputs = (ai) => inputsOf(ai).filter((input) => !isSummaryCall(input));
