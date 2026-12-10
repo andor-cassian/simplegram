@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Админка не публикуется: ссылки из чата нет, поисковикам закрыта (FR-29). -->
+    <meta name="robots" content="noindex, nofollow" />
+    <title>simplegram admin</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/scripts/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/styles/admin.css" />
+    <script type="module" src="/scripts/admin/admin-main.js"></script>
+  </head>
+  <body>
+    <div class="admin">
+      <header class="app-header">
+        <h1 class="app-title" data-i18n="title"></h1>
+        <div class="app-header__actions">
+          <a class="admin__link" href="/" data-i18n="backToChat"></a>
+          <button type="button" class="theme-toggle" id="theme-toggle">
+            <svg
+              class="theme-toggle__icon theme-toggle__icon--moon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+            <svg
+              class="theme-toggle__icon theme-toggle__icon--sun"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4.5" />
+              <path
+                d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="admin__main">
+        <p class="admin__warning" data-i18n="openWarning"></p>
+        <p class="admin__loading" id="loading" data-i18n="loading"></p>
+        <div class="admin__load-error" id="load-error" hidden>
+          <p id="load-error-text"></p>
+          <button type="button" class="admin__button" id="load-retry" data-i18n="retry"></button>
+        </div>
+
+        <form class="admin__form" id="settings-form" novalidate hidden>
+          <fieldset class="admin__group" id="group-memory">
+            <legend data-i18n="groupMemory"></legend>
+          </fieldset>
+          <fieldset class="admin__group" id="group-limits">
+            <legend data-i18n="groupLimits"></legend>
+          </fieldset>
+          <fieldset class="admin__group" id="group-model">
+            <legend data-i18n="groupModel"></legend>
+          </fieldset>
+          <p class="admin__cost" id="cost-estimate" aria-live="polite"></p>
+
+          <section class="admin__prompts" aria-labelledby="prompts-title">
+            <h2 class="admin__title" id="prompts-title" data-i18n="groupPrompts"></h2>
+            <div id="prompt-fields"></div>
+          </section>
+
+          <div class="admin__actions">
+            <button type="submit" class="admin__button admin__button--primary" id="save"></button>
+            <button
+              type="button"
+              class="admin__button"
+              id="restore-defaults"
+              data-i18n="restoreDefaults"
+            ></button>
+          </div>
+          <div class="admin__status" id="save-status" role="status">
+            <span id="save-status-text"></span>
+            <button
+              type="button"
+              class="admin__button"
+              id="reload"
+              data-i18n="reload"
+              hidden
+            ></button>
+          </div>
+        </form>
+
+        <section class="admin__read-only" id="read-only" aria-labelledby="read-only-title" hidden>
+          <h2 class="admin__title" id="read-only-title" data-i18n="groupReadOnly"></h2>
+          <dl class="admin__facts" id="read-only-list"></dl>
+        </section>
+
+        <section class="admin__changes" id="changes" aria-labelledby="changes-title" hidden>
+          <h2 class="admin__title" id="changes-title" data-i18n="groupChanges"></h2>
+          <p class="admin__empty" id="changes-empty" data-i18n="noChanges"></p>
+          <ol class="admin__change-list" id="change-list"></ol>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

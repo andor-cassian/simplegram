@@ -72,6 +72,15 @@ export async function loadHistory(conversationId) {
   return { status: 'ok', messages: body.messages, truncated: body.truncated === true };
 }
 
+// Действующие лимит длины и срок хранения (FR-40) или null, если узнать не удалось (AC-51).
+export async function loadPublicSettings() {
+  const response = await call('/api/v1/settings', { cache: 'no-store' });
+  if (!response?.ok) return null;
+  const body = await readJson(response);
+  const isValid = Number.isInteger(body?.maxMessageLength) && Number.isInteger(body?.retentionDays);
+  return isValid ? body : null;
+}
+
 // New chat (FR-23). Разговора уже нет (404) — цель достигнута.
 export async function deleteConversation(conversationId) {
   const response = await call(conversationUrl(conversationId), { method: 'DELETE' });

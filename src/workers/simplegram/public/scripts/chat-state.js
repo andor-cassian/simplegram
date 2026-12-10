@@ -4,11 +4,12 @@
 // status ленты: 'ready' — обычная лента; 'loading' — загружается история (FR-22);
 // 'loadFailed' — история не загрузилась (AC-30); 'expired' — сохранённый разговор истёк (AC-27).
 
-export const MAX_MESSAGE_LENGTH = 1000;
+// Значения по умолчанию, пока не пришли действующие настройки или если они недоступны (AC-51).
+export const DEFAULT_LIMITS = Object.freeze({ maxMessageLength: 1000, retentionDays: 7 });
 
-export function isSendable(text) {
+export function isSendable(text, max = DEFAULT_LIMITS.maxMessageLength) {
   const trimmed = text.trim();
-  return trimmed.length > 0 && trimmed.length <= MAX_MESSAGE_LENGTH;
+  return trimmed.length > 0 && trimmed.length <= max;
 }
 
 // createKey выдаёт Idempotency-Key сообщения: один на сообщение, тот же при Retry (CON-07).
