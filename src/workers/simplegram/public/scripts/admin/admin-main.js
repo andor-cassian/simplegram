@@ -55,14 +55,15 @@ function updateCost() {
   if (isComplete) renderCost(elements.cost, estimateCost(values, prompts), texts);
 }
 
+// Отличается ли хоть одно поле формы от сохранённого. По ключам формы: порядок ключей в ответе
+// сервера может быть другим.
+const differs = (form, saved) => Object.keys(form).some((name) => form[name] !== saved[name]);
+
 // Есть ли правки, которых нет на сервере (FM-022).
 function hasUnsavedChanges() {
   if (!state) return false;
   const { values, prompts } = readForm(elements.form);
-  return (
-    JSON.stringify({ values, prompts }) !==
-    JSON.stringify({ values: state.values, prompts: state.prompts })
-  );
+  return differs(values, state.values) || differs(prompts, state.prompts);
 }
 
 function showState(next) {

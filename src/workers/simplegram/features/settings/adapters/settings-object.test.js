@@ -86,6 +86,30 @@ describe('Settings', () => {
     expect(events(errors).map(({ event }) => event)).toContain('settings.fallback');
   });
 
+  it('a save that fails after writing leaves neither values nor change log (FM-014)', async () => {
+    const result = await runInDurableObject(settingsStub(env.SETTINGS), async (settings, state) => {
+      const transaction = state.storage.transaction.bind(state.storage);
+      // Сбой после записи внутри транзакции: запись должна откатиться целиком.
+      vi.spyOn(state.storage, 'transaction').mockImplementation((callback) =>
+        transaction(async (txn) => {
+          await callback(txn);
+          throw new Error('crash after put');
+        }),
+      );
+      const saving = settings.save({
+        version: 0,
+        ...DEFAULT_SETTINGS,
+        values: { ...DEFAULT_SETTINGS.values, windowMaxPairs: 7 },
+      });
+      await expect(saving).rejects.toThrow('crash after put');
+      vi.restoreAllMocks();
+      return settings.getState();
+    });
+
+    expect(result).toMatchObject({ version: 0, changes: [] });
+    expect(result.values.windowMaxPairs).toBe(DEFAULT_SETTINGS.values.windowMaxPairs);
+  });
+
   it('stored values outside the current bounds fall back to defaults (FM-016)', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
