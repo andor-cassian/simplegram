@@ -33,3 +33,13 @@ namespace_id = "1001"
 type = "Text"
 globs = ["**/*.md"]
 fallthrough = false
+
+# Этап 3 (ADR-0005): разговор хранится в Durable Object, один объект на разговор.
+# Класс экспортируется из index.js. Миграция создаёт класс с хранилищем SQLite (бесплатный тариф).
+[[durable_objects.bindings]]
+name = "CONVERSATIONS"
+class_name = "Conversation"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Conversation"]

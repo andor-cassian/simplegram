@@ -1,51 +1,59 @@
-// Адаптер Workers AI: единственное место, где воркер вызывает модель (ADR-0004).
-// Модель получает только системный промпт и текущее сообщение (FR-10, AI-10).
+// Адаптер Workers AI: единственное место, где воркер вызывает модель (ADR-0004, ADR-0005).
+// Один вызов — один вид: ответ (reply), фолд (fold) или компактинг (compact). Сообщения собирает
+// доменный слой; здесь только параметры вида, схема structured output и тайм-аут.
+//
+// Функция «спросить модель» передаётся в Durable Object разговора по RPC, поэтому она не бросает
+// исключений, а возвращает данные: при RPC теряются классы ошибок и их поля.
 
-import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import chatReplyJsonSchema from '../../../../../contracts/llm/chat-reply.schema.json';
-import { ModelUnavailableError } from '../application/model-errors.js';
+import conversationSummaryJsonSchema from '../../../../../contracts/llm/conversation-summary.schema.json';
 import { MODEL_CONFIG } from './model-config.js';
 
 // Поле $schema описывает диалект JSON Schema и модели не нужно.
-const responseSchema = Object.fromEntries(
-  Object.entries(chatReplyJsonSchema).filter(([key]) => key !== '$schema'),
-);
+const withoutDialect = (schema) =>
+  Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$schema'));
+
+const SCHEMA_BY_KIND = Object.freeze({
+  reply: withoutDialect(chatReplyJsonSchema),
+  fold: withoutDialect(conversationSummaryJsonSchema),
+  compact: withoutDialect(conversationSummaryJsonSchema),
+});
+
+class ModelTimeoutError extends Error {}
 
 function withTimeout(promise, timeoutMs) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new ModelUnavailableError('timeout')), timeoutMs);
+    timer = setTimeout(() => reject(new ModelTimeoutError()), timeoutMs);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-export function buildModelInput(text, config = MODEL_CONFIG) {
+export function buildModelInput({ kind, messages }, config = MODEL_CONFIG) {
+  const call = config.call[kind];
   return {
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: text },
-    ],
-    max_tokens: config.maxTokens,
-    temperature: config.temperature,
-    response_format: { type: 'json_schema', json_schema: responseSchema },
+    messages,
+    max_tokens: call.maxTokens,
+    temperature: call.temperature,
+    response_format: { type: 'json_schema', json_schema: SCHEMA_BY_KIND[kind] },
   };
 }
 
-// Возвращает функцию «спросить модель»: текст → { output, usage }.
-// Любая ошибка Workers AI, включая исчерпанную квоту, и тайм-аут дают ModelUnavailableError.
+// Возвращает функцию «спросить модель»: { kind, messages } →
+//   { ok: true, output, usage } | { ok: false, reason, errorName?, errorMessage? }.
+// reason: error — ошибка Workers AI или исчерпанная квота; timeout; binding_missing.
 export function createWorkersAiModel(ai, config = MODEL_CONFIG) {
-  return async function askModel(text) {
-    if (!ai) throw new ModelUnavailableError('binding_missing');
-    let result;
+  return async function askModel(request) {
+    if (!ai) return { ok: false, reason: 'binding_missing' };
     try {
-      result = await withTimeout(
-        ai.run(config.model, buildModelInput(text, config)),
-        config.timeoutMs,
+      const result = await withTimeout(
+        ai.run(config.model, buildModelInput(request, config)),
+        config.call[request.kind].timeoutMs,
       );
+      return { ok: true, output: result?.response, usage: result?.usage ?? {} };
     } catch (error) {
-      if (error instanceof ModelUnavailableError) throw error;
-      throw new ModelUnavailableError('error', { cause: error });
+      if (error instanceof ModelTimeoutError) return { ok: false, reason: 'timeout' };
+      return { ok: false, reason: 'error', errorName: error?.name, errorMessage: error?.message };
     }
-    return { output: result?.response, usage: result?.usage ?? {} };
   };
 }

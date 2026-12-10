@@ -6,6 +6,7 @@ import {
   chooseMemoryStep,
   promptLength,
   splitForStep,
+  worstCaseFoldedPrompt,
 } from './conversation-context.js';
 import { MEMORY_POLICY } from './memory-policy.js';
 
@@ -78,6 +79,28 @@ describe('chooseMemoryStep (FR-17, FR-18)', () => {
   it('does not compact an empty window even if the prompt is over budget (FM-007)', () => {
     const replyPromptLength = MEMORY_POLICY.promptBudgetChars + 1;
     expect(chooseMemoryStep({ replyPromptLength, windowSize: 0 })).toBe(MEMORY_STEP.reply);
+  });
+
+  it('compacts instead of folding when even the folded prompt would exceed the budget', () => {
+    const foldedPromptLength = MEMORY_POLICY.promptBudgetChars + 1;
+    expect(
+      chooseMemoryStep({ replyPromptLength: 11_000, windowSize: 10, foldedPromptLength }),
+    ).toBe(MEMORY_STEP.compact);
+  });
+
+  it('worst-case folded prompt keeps the newest pairs and a summary of maximum length', () => {
+    const messages = worstCaseFoldedPrompt({ systemPrompt: 'S', window: pairs(10), question: 'Q' });
+    expect(messages.filter(({ role }) => role === 'user').map(({ content }) => content)).toEqual([
+      'q6',
+      'q7',
+      'q8',
+      'q9',
+      'q10',
+      'Q',
+    ]);
+    expect(JSON.parse(messages[1].content).conversation_summary).toHaveLength(
+      MEMORY_POLICY.summaryMaxChars,
+    );
   });
 
   it('accepts custom parameters (FR-21)', () => {

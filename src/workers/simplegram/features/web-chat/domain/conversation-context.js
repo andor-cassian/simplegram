@@ -35,10 +35,27 @@ export function promptLength(messages) {
 }
 
 // Бюджет проверяется раньше окна, поэтому на сообщение не больше одного шага сжатия (FR-18).
-export function chooseMemoryStep({ replyPromptLength, windowSize }, policy = MEMORY_POLICY) {
-  if (replyPromptLength > policy.promptBudgetChars && windowSize > 0) return MEMORY_STEP.compact;
-  if (windowSize >= policy.windowMaxPairs) return MEMORY_STEP.fold;
-  return MEMORY_STEP.reply;
+// foldedPromptLength — длина промпта после фолда в худшем случае (сводка максимальной длины):
+// если и она не помещается в бюджет, вместо фолда выполняется компактинг.
+export function chooseMemoryStep(
+  { replyPromptLength, windowSize, foldedPromptLength = 0 },
+  policy = MEMORY_POLICY,
+) {
+  const overBudget = (length) => length > policy.promptBudgetChars;
+  if (windowSize === 0) return MEMORY_STEP.reply;
+  if (overBudget(replyPromptLength)) return MEMORY_STEP.compact;
+  if (windowSize < policy.windowMaxPairs) return MEMORY_STEP.reply;
+  return overBudget(foldedPromptLength) ? MEMORY_STEP.compact : MEMORY_STEP.fold;
+}
+
+// Промпт ответа после фолда в худшем случае — для chooseMemoryStep.
+export function worstCaseFoldedPrompt({ systemPrompt, window, question }, policy = MEMORY_POLICY) {
+  return buildReplyMessages({
+    systemPrompt,
+    summary: 'x'.repeat(policy.summaryMaxChars),
+    window: window.slice(policy.foldPairs),
+    question,
+  });
 }
 
 // Какие пары уходят в сводку и какие остаются в окне.

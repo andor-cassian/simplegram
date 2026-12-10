@@ -76,6 +76,9 @@ describe('US-04. Ответ модели через API', () => {
     const ai = { run: vi.fn(() => new Promise(() => {})) };
 
     const pending = post(ai, 'Hello');
+    // С этапа 3 сообщение сначала идёт в Durable Object разговора: время сдвигается,
+    // когда вызов модели уже начался и таймер ожидания запущен.
+    await vi.waitFor(() => expect(ai.run).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(MODEL_TIMEOUT_MS);
 
     await expectProblem(await pending, 503, 'MODEL_UNAVAILABLE');

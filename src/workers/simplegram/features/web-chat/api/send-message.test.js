@@ -47,7 +47,9 @@ describe('POST /api/v1/messages', () => {
   it('replies with the model answer, matching the contract', async () => {
     const response = await postJson({ text: 'Hello' });
     expect(response.status).toBe(200);
-    expect(sendMessageResponseSchema.parse(await response.json())).toEqual({ reply: MODEL_REPLY });
+    expect(sendMessageResponseSchema.parse(await response.json())).toMatchObject({
+      reply: MODEL_REPLY,
+    });
     expect(response.headers.get('X-Request-Id')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
@@ -106,10 +108,33 @@ describe('POST /api/v1/messages', () => {
     await expectProblem(response, 413, 'PAYLOAD_TOO_LARGE');
   });
 
-  it('is safe to repeat: the same request gives the same answer', async () => {
+  it('starts a new conversation for each message without conversationId (FR-16)', async () => {
     const first = await (await postJson({ text: 'Hello' })).json();
     const second = await (await postJson({ text: 'Hello' })).json();
-    expect(second).toEqual(first);
+    expect(second.reply).toBe(first.reply);
+    expect(second.conversationId).not.toBe(first.conversationId);
+  });
+
+  it('returns the saved reply for a repeated Idempotency-Key without calling the model (CON-07)', async () => {
+    const key = crypto.randomUUID();
+    const first = await (await postJson({ text: 'Hello' })).json();
+    const ai = fakeAi();
+    const body = JSON.stringify({ text: 'Hello again', conversationId: first.conversationId });
+    const headers = { ...JSON_HEADERS, 'Idempotency-Key': key };
+
+    const sent = await (await post(body, headers, ai)).json();
+    const repeated = await (await post(body, headers, ai)).json();
+
+    expect(repeated).toEqual(sent);
+    expect(ai.run).toHaveBeenCalledOnce();
+  });
+
+  it('returns 400 for an Idempotency-Key that is not a UUID', async () => {
+    const response = await post(JSON.stringify({ text: 'Hi' }), {
+      ...JSON_HEADERS,
+      'Idempotency-Key': 'not-a-uuid',
+    });
+    await expectProblem(response, 400, 'VALIDATION_ERROR');
   });
 });
 
