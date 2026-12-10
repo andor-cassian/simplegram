@@ -362,7 +362,7 @@ Feature: Веб-чат с ответом модели
 ## Состояния интерфейса
 - Загрузка: у отправленного сообщения индикатор «AI is typing…», поле ввода доступно (AC-15). С этапа 3: при открытии страницы с сохранённым разговором — «Loading conversation…» в ленте (AC-25).
 - Пусто: подсказка «No messages yet. Say hello!», фокус в поле ввода (AC-10), строка об ИИ под полем (AC-20). С этапа 3: после истёкшего разговора — «Your previous conversation has expired. Start a new one below.» (AC-27); после New chat — обычная подсказка (AC-26).
-- Ошибка: сообщение помечено Not sent, рядом объяснение по виду ошибки и кнопка Retry (AC-07, AC-16, AC-17, AC-18, AC-28). С этапа 3: история не загрузилась — «Couldn't load your conversation.» и Retry (AC-30).
+- Ошибка: сообщение помечено Not sent, рядом объяснение по виду ошибки и кнопка Retry (AC-07, AC-16, AC-17, AC-18, AC-28). С этапа 3: история не загрузилась — «Couldn't load your conversation.» и Retry (AC-30); New chat не смог удалить разговор (нет сети, 5xx) — лента остаётся, в ней строка «Couldn't delete the conversation. Press New chat to try again.» (решение инженера 2026-12-10).
 - Успех: под сообщением ответ с меткой «AI» (AC-14); восстановленная лента после обновления (AC-25).
 - Частичные данные: с этапа 3 — история длиннее 100 пар, показаны последние 100 и строка «Earlier messages are not shown.» (AC-35).
 - Нет сети: текст «You're offline. Your message is kept, press Retry.» (AC-06).
