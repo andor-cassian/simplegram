@@ -59,6 +59,30 @@ textarea {
   font-size: var(--font-size-l);
 }
 
+.app-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* New chat (FR-23): размер цели не меньше 44 px, как у переключателя темы. */
+.new-chat {
+  min-height: var(--size-target);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background-color: var(--color-surface);
+  color: var(--color-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.new-chat:disabled {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .theme-toggle {
   display: inline-grid;
   place-items: center;

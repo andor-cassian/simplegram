@@ -1,7 +1,9 @@
 // Правила текста сообщения (FR-03). Длина считается в единицах UTF-16, как в Zod и в браузере,
 // чтобы счётчик в интерфейсе и проверка на сервере всегда совпадали (см. docs/LIMITATIONS.md).
 
-export const MAX_MESSAGE_LENGTH = 1000;
+import { MEMORY_POLICY } from './memory-policy.js';
+
+export const MAX_MESSAGE_LENGTH = MEMORY_POLICY.maxMessageLength;
 
 export class InvalidMessageTextError extends Error {
   constructor(reason) {

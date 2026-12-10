@@ -9,6 +9,7 @@ const TITLES = {
   INTERNAL_ERROR: 'Internal error',
   MODEL_BAD_OUTPUT: 'Invalid model output',
   MODEL_UNAVAILABLE: 'Model unavailable',
+  CONVERSATION_NOT_FOUND: 'Conversation not found',
 };
 
 const toKebabCase = (code) => code.toLowerCase().replaceAll('_', '-');

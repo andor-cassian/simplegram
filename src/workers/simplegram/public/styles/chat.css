@@ -28,6 +28,24 @@
   list-style: none;
 }
 
+/* Строки состояния ленты: загрузка, ошибка загрузки, обрезанная история (AC-25, AC-30, AC-35). */
+.feed__note {
+  align-self: center;
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+  text-align: center;
+}
+
+.feed__note--error {
+  color: var(--color-danger);
+}
+
+.feed__note .message__retry {
+  display: block;
+  margin: var(--space-2) auto 0;
+}
+
 .message {
   max-width: 85%;
   padding: var(--space-2) var(--space-3);
@@ -162,7 +180,9 @@
   font-size: var(--font-size-s);
 }
 
-.composer__notice {
+/* Строка об ИИ (AC-20) и описание обработки данных (FR-28, AC-37). */
+.composer__notice,
+.composer__privacy {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--color-text-muted);

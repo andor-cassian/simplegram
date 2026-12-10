@@ -4,7 +4,15 @@
 import { Hono } from 'hono';
 import { handleUnexpectedError, requestContext } from '../../platform/http.js';
 import { rateLimit } from '../../platform/rate-limit.js';
+import {
+  deleteConversation,
+  getConversationMessages,
+} from './features/web-chat/api/conversations.js';
 import { sendMessage } from './features/web-chat/api/send-message.js';
+
+// Класс Durable Object разговора экспортируется из точки входа: так его находит привязка
+// CONVERSATIONS в wrangler.toml (ADR-0005).
+export { Conversation } from './features/web-chat/adapters/conversation-object.js';
 
 export const app = new Hono();
 
@@ -15,6 +23,9 @@ app.post(
   rateLimit({ binding: 'MESSAGE_RATE_LIMITER', retryAfterSeconds: 60 }),
   sendMessage,
 );
+// История и удаление разговора модель не вызывают, частота не ограничивается (ADR-0002, TM-011).
+app.get('/api/v1/conversations/:conversationId/messages', getConversationMessages);
+app.delete('/api/v1/conversations/:conversationId', deleteConversation);
 app.onError(handleUnexpectedError);
 
 export default app;

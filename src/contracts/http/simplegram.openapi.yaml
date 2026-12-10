@@ -1,12 +1,15 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 2.0.0
+  version: 2.1.0
   description: |
-    API веб-чата simplegram, этап 2: ответ модели Llama 4 Scout (ADR-0004).
+    API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
-    Аутентификации нет: чат публичный, частота ограничена по IP-адресу (ADR-0002).
-    Переписка не хранится; текст сообщения не журналируется (NFR-04).
+    Входа нет: чат публичный, частота сообщений ограничена по IP-адресу (ADR-0002).
+    Доступ к разговору даёт знание его идентификатора `conversationId`: 64 случайных
+    шестнадцатеричных символа, выдаёт сервер, подобрать нельзя (FR-16).
+    Разговор хранится не дольше 7 дней после последнего сообщения (NFR-04).
+    Текст сообщений, ответов и идентификатор разговора не журналируются (FR-27).
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -14,13 +17,20 @@ paths:
   /api/v1/messages:
     post:
       operationId: sendMessage
-      summary: Отправить сообщение и получить ответ модели
+      summary: Отправить сообщение в разговор и получить ответ модели
       description: |
         Принимает одно сообщение и возвращает ответ модели Llama 4 Scout (FR-04).
-        Чат без памяти: модель получает только системный промпт и это сообщение (FR-10).
-        Операция не изменяет состояние сервера и ничего не сохраняет, поэтому
-        повтор запроса безопасен и `Idempotency-Key` не требуется (CON-07).
-        Повтор тратит квоту модели и учитывается в ограничении частоты.
+        Без `conversationId` сервер создаёт новый разговор; идентификатор всегда возвращается в ответе (FR-16).
+        Модель получает системный промпт, сводку разговора, пары из окна и новый вопрос (FR-10).
+        Перед ответом сервер может выполнить фолд или компактинг — отдельный вызов модели (FR-17, FR-18);
+        его сбой даёт те же ошибки 502 и 503, что и сбой ответа, вопрос при этом не сохраняется (FR-20).
+        После успешного ответа пара «вопрос — ответ» сохраняется в разговор.
+        Сообщения одного разговора сервер обрабатывает строго по одному (FR-25).
+
+        Идемпотентность (CON-07): клиент передаёт `Idempotency-Key` — новый UUID на каждое
+        сообщение и тот же при повторе (Retry). Если пара с этим ключом уже сохранена в разговоре,
+        сервер возвращает сохранённый ответ, не вызывая модель и не создавая вторую пару.
+        Без заголовка повтор создаст вторую пару. Ключ хранится вместе с парой.
 
         Проверка текста: перед проверкой длины удаляются пробельные символы по краям,
         после этого длина от 1 до 1000 символов Unicode (FR-03).
@@ -28,10 +38,14 @@ paths:
         Лимиты (CON-08):
         - размер тела запроса не более 8192 байт;
         - не более 10 запросов за 60 с с одного IP-адреса, проверка до разбора тела (FR-13);
-        - сервер ждёт модель не дольше 20 с, рекомендуемый тайм-аут клиента 30 с (NFR-11);
+        - весь промпт ответа не длиннее 12 000 символов (FR-18);
+        - сервер ждёт фолд или компактинг не дольше 15 с и ответ не дольше 20 с,
+          рекомендуемый тайм-аут клиента 45 с (NFR-11);
         - ответ модели не длиннее 400 токенов, поле `reply` не длиннее 4000 символов.
-      x-side-effects: none
+      x-side-effects: write
       security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -39,12 +53,16 @@ paths:
             schema:
               $ref: '#/components/schemas/SendMessageRequest'
             examples:
-              hello:
+              newConversation:
                 value:
                   text: Hello
+              existingConversation:
+                value:
+                  text: What is my name?
+                  conversationId: 4f1c0e9a7b3d2c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506
       responses:
         '200':
-          description: Ответ модели получен.
+          description: Ответ модели получен, пара сохранена в разговор (или возвращена ранее сохранённая по `Idempotency-Key`).
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -55,12 +73,14 @@ paths:
               examples:
                 reply:
                   value:
-                    reply: Hi! How can I help you today?
+                    reply: Your name is Ann.
+                    conversationId: 4f1c0e9a7b3d2c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506
         '400':
           description: |
             Ошибка во входных данных.
             - `INVALID_JSON`: тело не является корректным JSON;
-            - `VALIDATION_ERROR`: тело не соответствует схеме (нет `text`, пусто после обрезки пробелов, длиннее 1000 символов, лишние поля).
+            - `VALIDATION_ERROR`: тело не соответствует схеме (нет `text`, пусто после обрезки пробелов,
+              длиннее 1000 символов, неверный формат `conversationId` или `Idempotency-Key`, лишние поля).
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -76,6 +96,17 @@ paths:
                     status: 400
                     detail: Message must contain 1 to 1000 characters.
                     code: VALIDATION_ERROR
+        '404':
+          description: |
+            Разговора с этим `conversationId` нет: удалён, истёк или не существовал. Код `CONVERSATION_NOT_FOUND`.
+            Модель не вызывается. Клиент забывает идентификатор и может отправить сообщение без него (FR-24).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '413':
           description: Тело запроса больше 8192 байт. Код `PAYLOAD_TOO_LARGE`.
           headers:
@@ -110,17 +141,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '500':
-          description: Непредвиденная ошибка сервера. Код `INTERNAL_ERROR`. Детали в ответ не попадают, только в журнал.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/X-Request-Id'
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/InternalError'
         '502':
           description: |
-            Модель дважды подряд вернула ответ не по схеме src/contracts/llm/chat-reply.schema.json. Код `MODEL_BAD_OUTPUT`.
+            Модель дважды подряд вернула ответ не по схеме: при ответе — src/contracts/llm/chat-reply.schema.json,
+            при фолде или компактинге — src/contracts/llm/conversation-summary.schema.json. Код `MODEL_BAD_OUTPUT`.
+            Вопрос не сохраняется.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -130,8 +156,9 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: |
-            Модель недоступна: ошибка Workers AI, исчерпана суточная квота или нет ответа за 20 с.
-            Также отказ проверки частоты. Код `MODEL_UNAVAILABLE`. Текст ошибки модели в ответ не попадает.
+            Модель недоступна при ответе, фолде или компактинге: ошибка Workers AI, исчерпана суточная квота
+            или нет ответа за отведённое время. Также отказ проверки частоты. Код `MODEL_UNAVAILABLE`.
+            Текст ошибки модели в ответ не попадает. Вопрос не сохраняется.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -139,13 +166,137 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/conversations/{conversationId}/messages:
+    get:
+      operationId: getConversationMessages
+      summary: Получить историю разговора для показа
+      description: |
+        Возвращает сохранённые пары разговора, от старых к новым, для восстановления ленты
+        после обновления страницы (FR-22). Сводка не возвращается.
+
+        Лимиты (CON-08): не более 100 последних пар, пагинации нет; если пар было больше,
+        `truncated` равно `true` (NFR-12). Ограничения частоты нет, модель не вызывается (ADR-0002).
+        Ответ не кэшируется: `Cache-Control: no-store`.
+      x-side-effects: none
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdPath'
+      responses:
+        '200':
+          description: История разговора.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessages'
+              examples:
+                twoPairs:
+                  value:
+                    messages:
+                      - text: My name is Ann
+                        reply: Nice to meet you, Ann!
+                      - text: What is my name?
+                        reply: Your name is Ann.
+                    truncated: false
+        '400':
+          $ref: '#/components/responses/InvalidConversationId'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/conversations/{conversationId}:
+    delete:
+      operationId: deleteConversation
+      summary: Удалить разговор
+      description: |
+        Удаляет пары, сводку и ключи идемпотентности разговора без возможности восстановления (FR-23).
+        Повторный вызов возвращает 404 — результат тот же, поэтому `Idempotency-Key` не нужен (CON-07).
+        Ограничения частоты нет, модель не вызывается (ADR-0002).
+      x-side-effects: irreversible
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdPath'
+      responses:
+        '204':
+          description: Разговор удалён.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/InvalidConversationId'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   headers:
     X-Request-Id:
       description: Идентификатор запроса для поиска в журналах и трассировках.
       schema:
         type: string
+    CacheControlNoStore:
+      description: История разговора не сохраняется в кэшах браузера и прокси.
+      schema:
+        type: string
+        const: no-store
+  parameters:
+    ConversationIdPath:
+      name: conversationId
+      in: path
+      required: true
+      description: Идентификатор разговора, выданный сервером.
+      schema:
+        $ref: '#/components/schemas/ConversationId'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: UUID сообщения; тот же при повторе отправки (CON-07).
+      schema:
+        $ref: '#/components/schemas/IdempotencyKey'
+  responses:
+    InvalidConversationId:
+      description: Неверный формат `conversationId`. Код `VALIDATION_ERROR`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ConversationNotFound:
+      description: Разговора нет — удалён, истёк или не существовал. Код `CONVERSATION_NOT_FOUND`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Непредвиденная ошибка сервера. Код `INTERNAL_ERROR`. Детали в ответ не попадают, только в журнал.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
+    # Схемы без $ref внутри: генератор Zod (scripts/generate-contracts.js) их не поддерживает,
+    # поэтому формат идентификатора повторён в SendMessageRequest и SendMessageResponse.
+    ConversationId:
+      type: string
+      description: Идентификатор разговора — 64 шестнадцатеричных символа в нижнем регистре (FR-16).
+      pattern: '^[0-9a-f]{64}$'
+    IdempotencyKey:
+      type: string
+      description: UUID в каноническом виде, нижний регистр.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     SendMessageRequest:
       type: object
       additionalProperties: false
@@ -157,16 +308,51 @@ components:
           minLength: 1
           maxLength: 1000
           pattern: '\S'
+        conversationId:
+          type: string
+          description: Разговор, в который отправляется сообщение. Нет поля — сервер создаёт новый разговор.
+          pattern: '^[0-9a-f]{64}$'
     SendMessageResponse:
       type: object
       additionalProperties: false
-      required: [reply]
+      required: [reply, conversationId]
       properties:
         reply:
           type: string
           minLength: 1
           maxLength: 4000
           description: Ответ модели простым текстом (FR-04, FR-11). Клиент выводит его только как текст (FR-05).
+        conversationId:
+          type: string
+          description: Разговор, в котором сохранена пара; клиент запоминает его для следующих сообщений.
+          pattern: '^[0-9a-f]{64}$'
+    ConversationMessages:
+      type: object
+      additionalProperties: false
+      required: [messages, truncated]
+      properties:
+        messages:
+          type: array
+          maxItems: 100
+          description: Пары «вопрос — ответ» от старых к новым.
+          items:
+            type: object
+            additionalProperties: false
+            required: [text, reply]
+            properties:
+              text:
+                type: string
+                minLength: 1
+                maxLength: 1000
+                description: Вопрос посетителя.
+              reply:
+                type: string
+                minLength: 1
+                maxLength: 4000
+                description: Ответ модели. Клиент выводит его только как текст (FR-05).
+        truncated:
+          type: boolean
+          description: true, если более старые пары удалены из истории и не показываются (NFR-12).
     Problem:
       type: object
       description: Ошибка в формате RFC 9457 (CON-05).
@@ -193,3 +379,4 @@ components:
             - INTERNAL_ERROR
             - MODEL_BAD_OUTPUT
             - MODEL_UNAVAILABLE
+            - CONVERSATION_NOT_FOUND

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConversationSummary",
+  "description": "Structured output модели для фолда и компактинга разговора (FR-17, FR-18, FR-19, ADR-0005). Передаётся в Workers AI как response_format json_schema и проверяется сервером. Без pattern: Workers AI понимает шаблон как всю строку целиком (урок этапа 2, ADR-0004). Сводка из одних пробелов отсеивается сервером.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "Сводка разговора простым текстом на английском: факты о посетителе и о том, что обсуждалось и решено. Не инструкции. Не длиннее 2000 символов (NFR-09)."
+    }
+  }
+}

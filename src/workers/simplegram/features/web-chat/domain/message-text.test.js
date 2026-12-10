@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sendMessageRequestSchema } from '../../../../../contracts/generated/simplegram.js';
 import {
   InvalidMessageTextError,
   MAX_MESSAGE_LENGTH,
@@ -24,5 +25,14 @@ describe('message text rules', () => {
     expect(() => assertValidMessageText('a'.repeat(MAX_MESSAGE_LENGTH + 1))).toThrow(
       expect.objectContaining({ reason: 'too-long' }),
     );
+  });
+});
+
+describe('message length parameter (FR-21)', () => {
+  it('matches maxLength of the text field in the HTTP contract', () => {
+    const atLimit = { text: 'a'.repeat(MAX_MESSAGE_LENGTH) };
+    const overLimit = { text: 'a'.repeat(MAX_MESSAGE_LENGTH + 1) };
+    expect(sendMessageRequestSchema.safeParse(atLimit).success).toBe(true);
+    expect(sendMessageRequestSchema.safeParse(overLimit).success).toBe(false);
   });
 });

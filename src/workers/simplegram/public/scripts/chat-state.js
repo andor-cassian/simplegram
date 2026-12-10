@@ -1,5 +1,8 @@
 // Состояние ленты. Меняется только явными действиями, после каждого вызывается onChange (UI-08).
-// Переписка живёт только в памяти вкладки (FR-06).
+// Сама переписка хранится на сервере (FR-06); здесь — то, что показано на странице.
+//
+// status ленты: 'ready' — обычная лента; 'loading' — загружается история (FR-22);
+// 'loadFailed' — история не загрузилась (AC-30); 'expired' — сохранённый разговор истёк (AC-27).
 
 export const MAX_MESSAGE_LENGTH = 1000;
 
@@ -8,26 +11,57 @@ export function isSendable(text) {
   return trimmed.length > 0 && trimmed.length <= MAX_MESSAGE_LENGTH;
 }
 
-export function createChatState(onChange) {
-  const messages = [];
+// createKey выдаёт Idempotency-Key сообщения: один на сообщение, тот же при Retry (CON-07).
+export function createChatState(onChange, createKey = () => crypto.randomUUID()) {
+  let messages = [];
+  const view = { status: 'ready', truncated: false, deleteFailed: false };
+  // Номера не начинаются заново после New chat: ответ на сообщение прежнего разговора,
+  // пришедший позже, не попадёт в новую ленту.
   let nextId = 1;
 
+  const notify = () => onChange({ messages, ...view });
+  const find = (id) => messages.find((item) => item.id === id);
   const update = (id, changes) => {
-    const message = messages.find((item) => item.id === id);
-    Object.assign(message, changes);
-    onChange(messages);
+    Object.assign(find(id), changes);
+    notify();
+  };
+  const setView = (changes) => {
+    Object.assign(view, changes);
+    notify();
   };
 
   return {
     addMessage(text) {
       const id = nextId++;
-      messages.push({ id, text: text.trim(), status: 'sending', reply: null, failure: null });
-      onChange(messages);
+      const message = { id, text: text.trim(), status: 'sending', reply: null, failure: null };
+      messages.push({ ...message, idempotencyKey: createKey() });
+      setView({ deleteFailed: false });
       return id;
     },
+    // Сохранённые пары встают перед сообщениями, отправленными во время загрузки.
+    restore(pairs, truncated) {
+      const restored = pairs.map(({ text, reply }) => ({
+        id: nextId++,
+        text,
+        reply,
+        status: 'sent',
+        failure: null,
+      }));
+      messages = [...restored, ...messages];
+      setView({ status: 'ready', truncated });
+    },
+    reset() {
+      messages = [];
+      setView({ status: 'ready', truncated: false, deleteFailed: false });
+    },
+    setStatus: (status) => setView({ status }),
+    refresh: notify,
+    markDeleteFailed: () => setView({ deleteFailed: true }),
     markSending: (id) => update(id, { status: 'sending', failure: null }),
     markSent: (id, reply) => update(id, { status: 'sent', reply, failure: null }),
     markFailed: (id, reason) => update(id, { status: 'failed', failure: reason }),
-    getText: (id) => messages.find((item) => item.id === id).text,
+    has: (id) => find(id) !== undefined,
+    getText: (id) => find(id).text,
+    getKey: (id) => find(id).idempotencyKey,
   };
 }
