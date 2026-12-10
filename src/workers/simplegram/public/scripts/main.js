@@ -1,36 +1,76 @@
-// Связывает состояние, отрисовку и клиент API.
+// Связывает состояние, отрисовку, хранилище разговора и клиент API.
 
 import { en as texts } from '../i18n/en.js';
-import { postMessage } from './api-client.js';
+import { deleteConversation, loadHistory, postMessage } from './api-client.js';
 import { MAX_MESSAGE_LENGTH, createChatState, isSendable } from './chat-state.js';
-import { applyTexts, renderComposer, renderFeed } from './chat-view.js';
+import { applyTexts, renderComposer, renderFeed, renderNewChat } from './chat-view.js';
+import { createConversationStorage } from './conversation-storage.js';
+import { createSendQueue } from './send-queue.js';
 import { setupThemeToggle } from './theme.js';
 
 const elements = {
   feed: document.getElementById('feed'),
   list: document.getElementById('feed-list'),
+  empty: document.getElementById('feed-empty'),
   form: document.getElementById('composer'),
   input: document.getElementById('message-input'),
   sendButton: document.getElementById('send-button'),
   counter: document.getElementById('message-counter'),
   hint: document.getElementById('message-hint'),
   themeToggle: document.getElementById('theme-toggle'),
+  newChat: document.getElementById('new-chat'),
 };
 
-const state = createChatState((messages) =>
-  renderFeed({ feed: elements.feed, list: elements.list, messages, texts, onRetry: deliver }),
-);
+const conversation = createConversationStorage(() => window.localStorage);
+const queue = createSendQueue();
+let isDeleting = false;
+
+function render(view) {
+  renderFeed({ ...elements, view, texts, onRetry: deliver, onRetryHistory: restoreConversation });
+  renderNewChat(elements.newChat, {
+    hasConversation: conversation.get() !== null || view.messages.length > 0,
+    isBusy: isDeleting || view.status === 'loading',
+  });
+}
+
+const state = createChatState(render);
 
 const updateComposer = () => renderComposer({ ...elements, texts, max: MAX_MESSAGE_LENGTH });
 
-async function deliver(id) {
-  state.markSending(id);
-  const result = await postMessage(state.getText(id));
-  if (result.isSent) {
-    state.markSent(id, result.reply);
-  } else {
-    state.markFailed(id, result.reason);
+// Отправка в очереди (FR-25). Если до отправки или во время неё нажали New chat, сообщения
+// в ленте уже нет: оно не уходит, а пришедший ответ не попадает в новый разговор.
+async function send(id) {
+  if (!state.has(id)) return;
+  const result = await postMessage({
+    text: state.getText(id),
+    conversationId: conversation.get(),
+    idempotencyKey: state.getKey(id),
+  });
+  if (!state.has(id)) {
+    forgetOrphan(result);
+    return;
   }
+  if (result.isSent) {
+    conversation.set(result.conversationId);
+    state.markSent(id, result.reply);
+    return;
+  }
+  // Разговор истёк: Retry отправит сообщение в новый разговор (FR-24, AC-28).
+  if (result.reason === 'expired') conversation.clear();
+  state.markFailed(id, result.reason);
+}
+
+// Первое сообщение было в пути, когда нажали New chat: сервер успел создать разговор,
+// которого на странице уже нет. Он удаляется сразу, а не через 7 дней (FR-23).
+function forgetOrphan(result) {
+  if (result.isSent && result.conversationId !== conversation.get()) {
+    deleteConversation(result.conversationId);
+  }
+}
+
+function deliver(id) {
+  state.markSending(id);
+  queue.enqueue(() => send(id));
 }
 
 function submitMessage() {
@@ -42,10 +82,49 @@ function submitMessage() {
   deliver(state.addMessage(text));
 }
 
+// Загрузка сохранённого разговора при открытии страницы и по Retry (FR-22, FR-24, AC-30).
+async function restoreConversation() {
+  const conversationId = conversation.get();
+  if (!conversationId) return;
+  state.setStatus('loading');
+  const result = await loadHistory(conversationId);
+  if (result.status === 'ok') {
+    state.restore(result.messages, result.truncated);
+  } else if (result.status === 'notFound') {
+    conversation.clear();
+    state.setStatus('expired');
+  } else {
+    state.setStatus('loadFailed');
+  }
+}
+
+// New chat (FR-23): разговор удаляется на сервере, затем лента очищается. Если удалить
+// не удалось, лента остаётся, а в ней видна ошибка: посетитель знает, что данные не удалены.
+async function startNewChat() {
+  const conversationId = conversation.get();
+  isDeleting = true;
+  state.refresh();
+  const { isDeleted } = conversationId
+    ? await deleteConversation(conversationId)
+    : { isDeleted: true };
+  isDeleting = false;
+  if (!isDeleted) {
+    state.markDeleteFailed();
+    return;
+  }
+  conversation.clear();
+  state.reset();
+  elements.input.focus();
+}
+
 applyTexts(document, texts);
 setupThemeToggle(elements.themeToggle, texts);
 updateComposer();
+conversation.load();
+state.reset();
+restoreConversation();
 
+elements.newChat.addEventListener('click', startNewChat);
 elements.input.addEventListener('input', updateComposer);
 elements.input.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;

@@ -2,10 +2,14 @@
 // Контракт: src/contracts/http/simplegram.openapi.yaml.
 
 const MESSAGES_URL = '/api/v1/messages';
-// Сервер ждёт модель до 20 с, браузер — до 30 с (NFR-11).
-const TIMEOUT_MS = 30_000;
+const conversationUrl = (conversationId) =>
+  `/api/v1/conversations/${encodeURIComponent(conversationId)}`;
 
-const REASON_BY_STATUS = { 429: 'rateLimited', 503: 'unavailable' };
+// Сервер ждёт фолд или компактинг до 15 с и ответ модели до 20 с, браузер — до 45 с (NFR-11).
+const TIMEOUT_MS = 45_000;
+
+// 404 при отправке: разговора на сервере уже нет (FR-24).
+const REASON_BY_STATUS = { 404: 'expired', 429: 'rateLimited', 503: 'unavailable' };
 
 function failureFromStatus(status) {
   const reason = REASON_BY_STATUS[status] ?? (status >= 500 ? 'server' : 'rejected');
@@ -17,13 +21,34 @@ function failureFromNetworkError(error) {
   return { isSent: false, reason: navigator.onLine ? 'server' : 'offline' };
 }
 
-export async function postMessage(text) {
+// Ответ сервера или null, если сервер недоступен.
+async function call(url, options = {}) {
+  try {
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    console.warn('Request failed.', error.name);
+    return null;
+  }
+}
+
+async function readJson(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    console.warn('Unexpected response from server.', error.name);
+    return null;
+  }
+}
+
+// Без conversationId сервер начинает новый разговор (FR-16). Idempotency-Key один на сообщение,
+// поэтому Retry после потерянного ответа не создаёт вторую пару (CON-07).
+export async function postMessage({ text, conversationId, idempotencyKey }) {
   let response;
   try {
     response = await fetch(MESSAGES_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(conversationId ? { text, conversationId } : { text }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {
@@ -31,11 +56,24 @@ export async function postMessage(text) {
   }
   if (!response.ok) return failureFromStatus(response.status);
 
-  try {
-    const { reply } = await response.json();
-    return { isSent: true, reply };
-  } catch (error) {
-    console.warn('Unexpected response from server.', error.name);
-    return { isSent: false, reason: 'server' };
-  }
+  const body = await readJson(response);
+  if (!body) return { isSent: false, reason: 'server' };
+  return { isSent: true, reply: body.reply, conversationId: body.conversationId };
+}
+
+// История разговора (FR-22): { status: 'ok', messages, truncated } | { status: 'notFound' | 'failed' }.
+export async function loadHistory(conversationId) {
+  const response = await call(`${conversationUrl(conversationId)}/messages`, { cache: 'no-store' });
+  if (response?.status === 404) return { status: 'notFound' };
+  if (!response?.ok) return { status: 'failed' };
+
+  const body = await readJson(response);
+  if (!Array.isArray(body?.messages)) return { status: 'failed' };
+  return { status: 'ok', messages: body.messages, truncated: body.truncated === true };
+}
+
+// New chat (FR-23). Разговора уже нет (404) — цель достигнута.
+export async function deleteConversation(conversationId) {
+  const response = await call(conversationUrl(conversationId), { method: 'DELETE' });
+  return { isDeleted: response !== null && (response.ok || response.status === 404) };
 }

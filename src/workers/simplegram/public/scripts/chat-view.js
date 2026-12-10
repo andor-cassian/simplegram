@@ -6,7 +6,11 @@ const FAILURE_TEXT_KEYS = {
   rejected: 'errorRejected',
   rateLimited: 'errorRateLimited',
   unavailable: 'errorUnavailable',
+  expired: 'errorExpired',
 };
+
+// Подсказка пустой ленты: обычная или после истёкшего разговора (AC-26, AC-27).
+const EMPTY_TEXT_KEYS = { expired: 'conversationExpired' };
 
 function createElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -58,10 +62,37 @@ function renderExchange(message, texts, onRetry) {
   return items;
 }
 
-export function renderFeed({ feed, list, messages, texts, onRetry }) {
-  const items = messages.flatMap((message) => renderExchange(message, texts, onRetry));
-  list.replaceChildren(...items);
+// Строки состояния над сообщениями: загрузка и ошибка загрузки истории (AC-25, AC-30),
+// обрезанная история (AC-35), неудачное удаление разговора.
+function renderNotes(view, texts, onRetryHistory) {
+  const notes = [];
+  if (view.status === 'loading')
+    notes.push(createElement('li', 'feed__note', texts.loadingConversation));
+  if (view.status === 'loadFailed') {
+    const note = createElement('li', 'feed__note feed__note--error', texts.historyLoadFailed);
+    const retry = createElement('button', 'message__retry', texts.retry);
+    retry.type = 'button';
+    retry.addEventListener('click', onRetryHistory);
+    note.append(retry);
+    notes.push(note);
+  }
+  if (view.truncated) notes.push(createElement('li', 'feed__note', texts.historyTruncated));
+  if (view.deleteFailed) {
+    notes.push(createElement('li', 'feed__note feed__note--error', texts.deleteFailed));
+  }
+  return notes;
+}
+
+export function renderFeed({ feed, list, empty, view, texts, onRetry, onRetryHistory }) {
+  const items = view.messages.flatMap((message) => renderExchange(message, texts, onRetry));
+  empty.textContent = texts[EMPTY_TEXT_KEYS[view.status] ?? 'emptyFeed'];
+  list.replaceChildren(...renderNotes(view, texts, onRetryHistory), ...items);
   feed.scrollTop = feed.scrollHeight;
+}
+
+// New chat недоступна, пока разговора нет и лента пуста, а также во время загрузки и удаления (FR-23).
+export function renderNewChat(button, { hasConversation, isBusy }) {
+  button.disabled = !hasConversation || isBusy;
 }
 
 export function renderComposer({ input, sendButton, counter, hint, texts, max }) {
