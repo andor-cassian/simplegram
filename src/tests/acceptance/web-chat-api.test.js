@@ -1,51 +1,18 @@
 // Приёмочные тесты API веб-чата, этап 2. Спецификация: docs/specs/web-chat.md.
 // Изменять только по явному запросу инженера (DEV-03).
-//
-// Workers AI подменяется заглушкой (TEST-05). Ограничение частоты — настоящая привязка
-// MESSAGE_RATE_LIMITER из локального окружения Cloudflare.
+// Изменения этапа 3 (AC-01, AC-18, AC-19 — в ответе появился conversationId; AC-20 перенесён в
+// AC-21 с обратным смыслом) разрешены инженером 2026-12-10.
 
-import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../workers/simplegram/index.js';
-import { problemSchema, sendMessageResponseSchema } from '../../contracts/generated/simplegram.js';
-
-const URL = 'http://localhost/api/v1/messages';
-const MODEL_ID = '@cf/meta/llama-4-scout-17b-16e-instruct';
-const MODEL_TIMEOUT_MS = 20_000;
-
-let ipCounter = 0;
-// У каждого теста свой IP-адрес, чтобы счётчики ограничения частоты не пересекались.
-const nextIp = () => `203.0.113.${(ipCounter += 1)}`;
-
-const modelAnswer = (reply) => ({
-  response: { reply },
-  usage: { prompt_tokens: 40, completion_tokens: 8 },
-});
-
-function fakeAi(...answers) {
-  const queue = [...answers];
-  return { run: vi.fn(async () => (queue.length > 1 ? queue.shift() : queue[0])) };
-}
-
-function post(ai, text, ip = nextIp()) {
-  return app.request(
-    URL,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
-      body: JSON.stringify({ text }),
-    },
-    { ...env, AI: ai },
-  );
-}
-
-async function expectProblem(response, status, code) {
-  expect(response.status).toBe(status);
-  expect(response.headers.get('Content-Type')).toBe('application/problem+json');
-  const problem = problemSchema.parse(await response.json());
-  expect(problem.code).toBe(code);
-  return problem;
-}
+import { sendMessageResponseSchema } from '../../contracts/generated/simplegram.js';
+import {
+  MODEL_TIMEOUT_MS,
+  nextIp,
+  modelAnswer,
+  fakeAi,
+  post,
+  expectProblem,
+} from './support/api.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -53,14 +20,14 @@ afterEach(() => {
 });
 
 describe('US-04. Ответ модели через API', () => {
-  it('AC-01 API возвращает ответ модели по контракту', async () => {
+  it('AC-01 API возвращает ответ модели и идентификатор разговора по контракту', async () => {
     const ai = fakeAi(modelAnswer('Hi! How can I help?'));
     const response = await post(ai, 'Hello');
 
     expect(response.status).toBe(200);
-    expect(sendMessageResponseSchema.parse(await response.json())).toEqual({
-      reply: 'Hi! How can I help?',
-    });
+    const body = sendMessageResponseSchema.parse(await response.json());
+    expect(body.reply).toBe('Hi! How can I help?');
+    expect(body.conversationId).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('AC-01 API принимает ответ модели, пришедший JSON-строкой', async () => {
@@ -68,7 +35,7 @@ describe('US-04. Ответ модели через API', () => {
     const response = await post(ai, 'Hello');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ reply: 'Hello there' });
+    expect(await response.json()).toMatchObject({ reply: 'Hello there' });
   });
 
   it('AC-16 одиннадцатое сообщение за минуту с одного IP получает 429 без вызова модели', async () => {
@@ -127,7 +94,7 @@ describe('US-04. Ответ модели через API', () => {
     const response = await post(ai, 'Hello');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ reply: 'Second try' });
+    expect(await response.json()).toMatchObject({ reply: 'Second try' });
     expect(ai.run).toHaveBeenCalledTimes(2);
   });
 
@@ -137,23 +104,6 @@ describe('US-04. Ответ модели через API', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toMatch(/^application\/json/);
-    expect(await response.json()).toEqual({ reply: htmlReply });
-  });
-
-  it('AC-20 модель получает только системный промпт и текущее сообщение', async () => {
-    const ai = fakeAi(modelAnswer('ok'));
-    const ip = nextIp();
-    await post(ai, 'My name is Ann', ip);
-    await post(ai, 'What is my name?', ip);
-
-    const [model, input] = ai.run.mock.calls[1];
-    expect(model).toBe(MODEL_ID);
-    expect(input.messages).toHaveLength(2);
-    expect(input.messages[0].role).toBe('system');
-    expect(input.messages[0].content.length).toBeGreaterThan(0);
-    expect(input.messages[1]).toEqual({ role: 'user', content: 'What is my name?' });
-    expect(JSON.stringify(input)).not.toContain('Ann');
-    expect(input.max_tokens).toBe(400);
-    expect(input.response_format.type).toBe('json_schema');
+    expect(await response.json()).toMatchObject({ reply: htmlReply });
   });
 });
