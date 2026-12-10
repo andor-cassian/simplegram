@@ -1,6 +1,6 @@
 # Архитектура simplegram
 
-Состояние: этап 2 (ответ модели Llama 4 Scout через Workers AI). Решения: `docs/adr/`. Спецификация: `docs/specs/web-chat.md`. Модель, промпт и лимиты: `docs/AI.md`.
+Состояние: этап 3 (память чата: разговор в Durable Object, скользящее окно, сводка, компактинг; ADR-0005). Решения: `docs/adr/`. Спецификация: `docs/specs/web-chat.md`. Модель, промпт и лимиты: `docs/AI.md`.
 
 ## C4. Уровень 1: контекст
 
@@ -16,11 +16,11 @@ C4Context
   System_Ext(github, "GitHub", "Репозиторий, pull request, GitHub Actions")
   System_Ext(cloudflare, "Cloudflare", "Выполнение воркера, адрес workers.dev, Rate Limiting")
 
-  Rel(visitor, simplegram, "Отправляет сообщения, получает ответ ИИ", "HTTPS")
-  Rel(simplegram, workersai, "Системный промпт и одно сообщение → ответ JSON", "привязка AI")
+  Rel(visitor, simplegram, "Отправляет сообщения, получает ответ ИИ, продолжает или удаляет разговор", "HTTPS")
+  Rel(simplegram, workersai, "Промпт со сводкой и окном пар → ответ JSON; пары → сводка JSON", "привязка AI")
   Rel(engineer, github, "Мержит pull request")
   Rel(github, cloudflare, "Выпускает новую версию воркера", "Wrangler, API-токен")
-  Rel(cloudflare, simplegram, "Выполняет")
+  Rel(cloudflare, simplegram, "Выполняет, хранит разговоры в Durable Objects")
 ```
 
 ## C4. Уровень 2: контейнеры
@@ -33,47 +33,54 @@ C4Container
   Person(visitor, "Посетитель")
   System_Ext(workersai, "Workers AI", "@cf/meta/llama-4-scout-17b-16e-instruct")
   System_Boundary(sg, "simplegram") {
-    Container(page, "Страница чата", "HTML, CSS, JavaScript", "Лента, метка AI, индикатор ожидания, переключатель темы. Переписка только в памяти вкладки")
-    Container(worker, "Воркер simplegram", "Cloudflare Worker, Hono, Zod", "Отдаёт статические файлы и обслуживает POST /api/v1/messages")
+    Container(page, "Страница чата", "HTML, CSS, JavaScript", "Лента, метка AI, индикатор ожидания, переключатель темы, New chat. Восстанавливает разговор после обновления, отправляет сообщения по очереди")
+    Container(worker, "Воркер simplegram", "Cloudflare Worker, Hono, Zod", "Отдаёт статические файлы, проверяет ввод и частоту, передаёт сообщение в разговор вместе с функцией вызова модели")
+    Container(conversation, "Разговор", "Durable Object Conversation, SQLite", "Один объект на разговор: очередь запросов, фолд и компактинг, сводка, окно до 10 пар, история до 100 пар, удаление через 7 дней")
     ContainerDb(limiter, "Счётчик частоты", "Workers Rate Limiting", "10 запросов за 60 с на IP-адрес, живёт около минуты")
-    ContainerDb(theme, "Настройка темы", "localStorage браузера", "Только выбранная тема, без сообщений")
+    ContainerDb(browserStore, "Настройки страницы", "localStorage браузера", "Тема и идентификатор разговора, без сообщений")
   }
 
   Rel(visitor, page, "Пишет и читает сообщения")
-  Rel(page, worker, "Загружает страницу; отправляет сообщение", "HTTPS, JSON")
+  Rel(page, worker, "Загружает страницу; отправляет сообщение; загружает и удаляет разговор", "HTTPS, JSON")
   Rel(worker, limiter, "Проверяет частоту по IP до вызова модели")
-  Rel(worker, workersai, "Запрашивает ответ, тайм-аут 20 с", "привязка AI")
-  Rel(page, theme, "Читает и сохраняет тему")
+  Rel(worker, conversation, "Сообщение, история, удаление", "RPC")
+  Rel(conversation, workersai, "Фолд или компактинг (15 с), затем ответ (20 с) через функцию воркера", "привязка AI")
+  Rel(page, browserStore, "Читает и сохраняет тему и id разговора")
 ```
 
 ## Устройство воркера
 
 ```text
 src/workers/simplegram/
-  wrangler.toml          имя simplegram, assets, привязки AI и MESSAGE_RATE_LIMITER, промпты как текст
-  index.js               Hono: маршруты и middleware (журнал, X-Request-Id, частота, ошибки)
+  wrangler.toml          имя simplegram, assets, привязки AI, MESSAGE_RATE_LIMITER, CONVERSATIONS (Durable Object), промпты как текст
+  index.js               Hono: маршруты и middleware (журнал, X-Request-Id, частота, ошибки); экспорт класса Conversation
   README.md
   public/                интерфейс: index.html, styles/, scripts/, i18n/
   features/web-chat/
-    api/                 обработчик POST /api/v1/messages: проверка ввода, коды ошибок, журнал
-    application/         сценарий «ответить на сообщение»: вызов модели, проверка схемой, повтор
-    adapters/            Workers AI: модель и параметры, системный промпт, тайм-аут
-    domain/              правило: текст 1–1000 символов после обрезки пробелов
+    api/                 обработчики сообщения, истории и удаления: проверка ввода, коды ошибок, журнал вызовов модели
+    application/         сценарий «ответить в разговоре»: фолд или компактинг, ответ, проверка схемой, повтор
+    adapters/            Workers AI (модель, параметры, тайм-ауты); Durable Object Conversation и доступ к нему
+    domain/              текст 1–1000 символов; параметры памяти; выбор шага памяти и сборка промпта
 src/platform/            журнал JSON, ошибки RFC 9457, X-Request-Id, ограничение частоты
-src/prompts/web-chat/    system.md — системный промпт
+src/prompts/web-chat/    system.md — системный промпт; summarize.md — фолд; compact.md — компактинг
 src/contracts/http/      simplegram.openapi.yaml
-src/contracts/llm/       chat-reply.schema.json — structured output модели
+src/contracts/llm/       chat-reply.schema.json, conversation-summary.schema.json — structured output модели
 ```
 
 Запрос `POST /api/v1/messages` проходит:
 
 1. `requestContext` — `X-Request-Id`, журнал запроса.
 2. `rateLimit` — 10 запросов за 60 с с одного IP, иначе 429 RATE_LIMITED (ADR-0002).
-3. Обработчик — размер и тип тела, Zod-схема из контракта.
-4. Сценарий `replyToMessage` — доменное правило, вызов модели через адаптер, проверка ответа схемой `chat-reply`, один повтор.
-5. Ответ `{ "reply": "<ответ модели>" }`, либо 503 MODEL_UNAVAILABLE, либо 502 MODEL_BAD_OUTPUT.
+3. Обработчик — размер и тип тела, Zod-схема из контракта, формат `Idempotency-Key`. Без `conversationId` создаётся новый разговор, с ним открывается существующий.
+4. Durable Object разговора по RPC получает сообщение и функцию «спросить модель». Запросы одного разговора идут строго по одному; повтор с тем же `Idempotency-Key` возвращает сохранённый ответ.
+5. Сценарий `replyInConversation` — доменное правило, при необходимости компактинг или фолд, затем ответ; каждый ответ модели проверяется схемой, один повтор. Пара, окно и сводка сохраняются одной транзакцией, будильник удаления переставляется на +7 дней.
+6. Ответ `{ "reply", "conversationId" }`, либо 404 CONVERSATION_NOT_FOUND, 503 MODEL_UNAVAILABLE, 502 MODEL_BAD_OUTPUT.
+
+`GET /api/v1/conversations/{id}/messages` и `DELETE /api/v1/conversations/{id}` проходят `requestContext` без ограничения частоты (TM-011) и обращаются к тому же объекту.
 
 ## DFD с границами доверия
+
+### DFD этапа 2
 
 ```mermaid
 flowchart LR
@@ -101,7 +108,7 @@ flowchart LR
   CF -- новая версия --> W
 ```
 
-Персональные данные: текст сообщения в потоках P → W → AI и IP-адрес в потоке W → RL. Текст и ответ не сохраняются и не журналируются (NFR-04), IP-адрес не журналируется (PRV-001). Ответ модели считается недоверенным: проверяется схемой и выводится только как текст (AI-12, TM-008).
+Персональные данные на этапе 2: текст сообщения в потоках P → W → AI и IP-адрес в потоке W → RL. Текст и ответ не сохранялись и не журналируются (NFR-04), IP-адрес не журналируется (PRV-001). Ответ модели считается недоверенным: проверяется схемой и выводится только как текст (AI-12, TM-008).
 
 ### DFD этапа 3: память чата
 
