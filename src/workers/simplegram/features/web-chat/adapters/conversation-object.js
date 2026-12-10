@@ -3,7 +3,8 @@
 // удаляет разговор через 7 дней после последнего сообщения.
 //
 // Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
-// с сообщением (ADR-0005, п. 7). По RPC теряются классы ошибок, поэтому методы возвращают
+// с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
+// это действующие настройки из админки (ADR-0006); без них — значения по умолчанию. По RPC теряются классы ошибок, поэтому методы возвращают
 // результат данными: { status: 'ok' | 'not_found' | 'invalid' | 'model_unavailable' | 'bad_output', … }.
 
 import { DurableObject } from 'cloudflare:workers';
@@ -55,10 +56,10 @@ export class Conversation extends DurableObject {
 
   // Метаданные разговора или null. Истёкший разговор удаляется на месте, даже если
   // будильник не сработал (FM-009): просроченные данные не показываются и не используются.
-  async #loadMeta() {
+  async #loadMeta(policy) {
     const meta = await this.ctx.storage.get(META_KEY);
     if (!meta) return null;
-    if (Date.now() - meta.lastMessageAt < retentionMs()) return meta;
+    if (Date.now() - meta.lastMessageAt < retentionMs(policy)) return meta;
     await this.#erase('conversation.expired');
     return null;
   }
@@ -75,12 +76,12 @@ export class Conversation extends DurableObject {
   }
 
   // Пара, окно, сводка и метаданные записываются одной транзакцией (FM-008).
-  async #save(meta, result, idempotencyKey) {
+  async #save(meta, result, idempotencyKey, policy) {
     const now = Date.now();
     const sequence = meta?.nextSequence ?? 0;
     let firstSequence = meta?.firstSequence ?? 0;
     const evicted = [];
-    while (sequence + 1 - firstSequence > MEMORY_POLICY.historyMaxPairs) {
+    while (sequence + 1 - firstSequence > policy.historyMaxPairs) {
       evicted.push(pairKey(firstSequence));
       firstSequence += 1;
     }
@@ -98,7 +99,7 @@ export class Conversation extends DurableObject {
       });
       if (evicted.length > 0) await txn.delete(evicted);
     });
-    await this.ctx.storage.setAlarm(now + retentionMs());
+    await this.ctx.storage.setAlarm(now + retentionMs(policy));
   }
 
   // Повтор с тем же Idempotency-Key возвращает сохранённый ответ без вызова модели (CON-07, FM-012).
@@ -108,14 +109,15 @@ export class Conversation extends DurableObject {
     return savedReply ? { status: 'ok', reply: savedReply, replayed: true } : null;
   }
 
-  async #answer(meta, text, idempotencyKey, askModel) {
+  async #answer(meta, { text, idempotencyKey, policy, prompts }, askModel) {
     const window = meta ? ((await this.ctx.storage.get(WINDOW_KEY)) ?? []) : [];
     const result = await replyInConversation({ summary: meta?.summary ?? '', window }, text, {
       askModel,
-      prompts: PROMPTS,
+      prompts,
+      policy,
       attempts: MODEL_CONFIG.attempts,
     });
-    await this.#save(meta, result, idempotencyKey);
+    await this.#save(meta, result, idempotencyKey, policy);
     return {
       status: 'ok',
       reply: result.reply,
@@ -129,13 +131,13 @@ export class Conversation extends DurableObject {
     };
   }
 
-  async #reply({ text, idempotencyKey, isNew }, askModel) {
-    const meta = await this.#loadMeta();
-    if (!meta && !isNew) return { status: 'not_found' };
-    const replayed = await this.#replayed(meta, idempotencyKey);
+  async #reply(message, askModel) {
+    const meta = await this.#loadMeta(message.policy);
+    if (!meta && !message.isNew) return { status: 'not_found' };
+    const replayed = await this.#replayed(meta, message.idempotencyKey);
     if (replayed) return replayed;
     try {
-      return await this.#answer(meta, text, idempotencyKey, askModel);
+      return await this.#answer(meta, message, askModel);
     } catch (error) {
       return failureFrom(error);
     }
@@ -143,13 +145,16 @@ export class Conversation extends DurableObject {
 
   // RPC: сообщение в разговор. isNew — разговор только что создан воркером (FR-16);
   // для неизвестного разговора без isNew ничего не создаётся (TM-011, TM-012).
+  // message: { text, idempotencyKey, isNew, policy?, prompts? }.
   sendMessage(message, askModel) {
-    return this.#serialize(() => this.#reply(message, askModel));
+    const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
+    return this.#serialize(() => this.#reply(withSettings, askModel));
   }
 
   // RPC: история для показа, от старых пар к новым (FR-22, NFR-12). Только чтение.
-  async getHistory() {
-    const meta = await this.#loadMeta();
+  // retentionDays — действующий срок хранения из настроек (FR-40, ADR-0006).
+  async getHistory({ retentionDays } = MEMORY_POLICY) {
+    const meta = await this.#loadMeta({ retentionDays });
     if (!meta) return { status: 'not_found' };
     const pairs = await this.ctx.storage.list({ prefix: PAIR_PREFIX });
     return {
@@ -160,9 +165,9 @@ export class Conversation extends DurableObject {
   }
 
   // RPC: New chat (FR-23). В очереди, чтобы не воскресить разговор записью идущего сообщения.
-  remove() {
+  remove({ retentionDays } = MEMORY_POLICY) {
     return this.#serialize(async () => {
-      if (!(await this.#loadMeta())) return { status: 'not_found' };
+      if (!(await this.#loadMeta({ retentionDays }))) return { status: 'not_found' };
       await this.#erase('conversation.deleted');
       return { status: 'ok' };
     });

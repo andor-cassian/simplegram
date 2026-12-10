@@ -4,6 +4,7 @@
 
 import { conversationIdSchema } from '../../../../../contracts/generated/simplegram.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
+import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { openConversation } from '../adapters/conversation-store.js';
 
 const ID_DETAIL = 'Conversation id must be 64 lowercase hexadecimal characters.';
@@ -19,11 +20,17 @@ function conversationFromPath(c) {
   return { conversation };
 }
 
+// Действующий срок хранения: разговор, истёкший по нему, не показывается (FR-40, AC-47).
+async function retention(c) {
+  const { chat } = await readChatSettings(c.env, c.get('requestId'));
+  return { retentionDays: chat.policy.retentionDays };
+}
+
 export async function getConversationMessages(c) {
   const { conversation, problem } = conversationFromPath(c);
   if (problem) return problem;
 
-  const result = await conversation.stub.getHistory();
+  const result = await conversation.stub.getHistory(await retention(c));
   if (result.status !== 'ok') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
 
   c.set('logFields', { ...c.get('logFields'), pairs: result.messages.length });
@@ -35,7 +42,7 @@ export async function deleteConversation(c) {
   const { conversation, problem } = conversationFromPath(c);
   if (problem) return problem;
 
-  const result = await conversation.stub.remove();
+  const result = await conversation.stub.remove(await retention(c));
   if (result.status !== 'ok') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
   return c.body(null, 204);
 }

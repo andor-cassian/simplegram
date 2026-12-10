@@ -10,17 +10,27 @@ const TITLES = {
   MODEL_BAD_OUTPUT: 'Invalid model output',
   MODEL_UNAVAILABLE: 'Model unavailable',
   CONVERSATION_NOT_FOUND: 'Conversation not found',
+  SETTINGS_CONFLICT: 'Settings were changed',
+  SETTINGS_UNAVAILABLE: 'Settings unavailable',
 };
 
 const toKebabCase = (code) => code.toLowerCase().replaceAll('_', '-');
 
-export function createProblemResponse(status, code, detail, headers = {}) {
+// options.headers — заголовки ответа; options.extensions — дополнительные поля ошибки из контракта,
+// например field у VALIDATION_ERROR.
+export function createProblemResponse(
+  status,
+  code,
+  detail,
+  { headers = {}, extensions = {} } = {},
+) {
   const problem = {
     type: `/problems/${toKebabCase(code)}`,
     title: TITLES[code] ?? code,
     status,
     code,
     ...(detail ? { detail } : {}),
+    ...extensions,
   };
   return new Response(JSON.stringify(problem), {
     status,

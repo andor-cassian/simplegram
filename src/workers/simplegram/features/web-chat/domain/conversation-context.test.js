@@ -118,6 +118,13 @@ describe('splitForStep', () => {
     expect(kept.map(({ text }) => text)).toEqual(['q6', 'q7', 'q8', 'q9', 'q10']);
   });
 
+  it('a window shrunk in settings folds all extra pairs at once (FR-37)', () => {
+    const policy = { ...MEMORY_POLICY, windowMaxPairs: 4, foldPairs: 2 };
+    const { toSummarize, kept } = splitForStep(MEMORY_STEP.fold, pairs(9), policy);
+    expect(toSummarize.map(({ text }) => text)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']);
+    expect(kept.map(({ text }) => text)).toEqual(['q8', 'q9']);
+  });
+
   it('compaction summarizes the whole window', () => {
     expect(splitForStep(MEMORY_STEP.compact, pairs(4))).toEqual({
       toSummarize: pairs(4),

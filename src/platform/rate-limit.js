@@ -7,7 +7,9 @@ import { createProblemResponse } from './problem.js';
 
 const UNKNOWN_CLIENT = 'unknown';
 
-export function rateLimit({ binding, retryAfterSeconds }) {
+// unavailableCode — код ответа 503, если проверка частоты не работает: у сообщений модель
+// недоступна (MODEL_UNAVAILABLE), у сохранения настроек — хранилище (SETTINGS_UNAVAILABLE).
+export function rateLimit({ binding, retryAfterSeconds, unavailableCode = 'MODEL_UNAVAILABLE' }) {
   return async (c, next) => {
     const key = c.req.header('CF-Connecting-IP') ?? UNKNOWN_CLIENT;
     let outcome;
@@ -19,12 +21,12 @@ export function rateLimit({ binding, retryAfterSeconds }) {
         requestId: c.get('requestId'),
         errorName: error?.name,
       });
-      return createProblemResponse(503, 'MODEL_UNAVAILABLE');
+      return createProblemResponse(503, unavailableCode);
     }
     if (!outcome.success) {
       c.set('logFields', { ...c.get('logFields'), outcome: 'rate_limited' });
       return createProblemResponse(429, 'RATE_LIMITED', undefined, {
-        'Retry-After': String(retryAfterSeconds),
+        headers: { 'Retry-After': String(retryAfterSeconds) },
       });
     }
     await next();

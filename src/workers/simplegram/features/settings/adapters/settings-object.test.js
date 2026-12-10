@@ -1,0 +1,109 @@
+// Интеграционные тесты настроек: журнал сохранений (TM-019), запасные значения при сбое и при
+// сохранённых значениях вне границ (FR-41, TM-023, FM-016). Workers AI подменяется (TEST-05).
+
+import { env } from 'cloudflare:workers';
+import { reset, runInDurableObject } from 'cloudflare:test';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../../../index.js';
+import { DEFAULT_SETTINGS } from './settings-defaults.js';
+import { settingsStub } from './settings-store.js';
+
+const IP = '198.51.100.7';
+const ai = () => ({
+  run: vi.fn(async () => ({
+    response: { reply: 'ok' },
+    usage: { prompt_tokens: 1, completion_tokens: 1 },
+  })),
+});
+
+const sendMessage = (testEnv) =>
+  app.request(
+    'http://localhost/api/v1/messages',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': IP },
+      body: JSON.stringify({ text: 'Hello' }),
+    },
+    testEnv,
+  );
+
+async function save(prompts) {
+  const state = await (await app.request('http://localhost/api/v1/admin/settings', {}, env)).json();
+  return app.request(
+    'http://localhost/api/v1/admin/settings',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': IP },
+      body: JSON.stringify({
+        version: state.version,
+        values: state.values,
+        prompts: { ...state.prompts, ...prompts },
+      }),
+    },
+    env,
+  );
+}
+
+const events = (spy) => spy.mock.calls.map(([line]) => JSON.parse(line));
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await reset();
+});
+
+describe('Settings', () => {
+  it('logs every save as settings.updated without prompt text and IP (TM-019)', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const secretPrompt = 'Top secret prompt wording.';
+
+    expect((await save({ system: secretPrompt })).status).toBe(200);
+
+    const updated = events(log).find(({ event }) => event === 'settings.updated');
+    expect(updated).toMatchObject({ version: 1, fields: ['prompts.system'] });
+    expect(updated.prompts['prompts.system']).toMatchObject({
+      length: secretPrompt.length,
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    const output = log.mock.calls.join('\n');
+    expect(output).not.toContain(secretPrompt);
+    expect(output).not.toContain(IP);
+  });
+
+  it('chat answers with defaults when settings storage fails (FR-41, TM-023)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const broken = {
+      idFromName: () => {
+        throw new Error('storage down');
+      },
+    };
+    const model = ai();
+
+    const response = await sendMessage({ ...env, AI: model, SETTINGS: broken });
+
+    expect(response.status).toBe(200);
+    expect(model.run.mock.calls[0][1].messages[0].content).toBe(DEFAULT_SETTINGS.prompts.system);
+    expect(events(errors).map(({ event }) => event)).toContain('settings.fallback');
+  });
+
+  it('stored values outside the current bounds fall back to defaults (FM-016)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runInDurableObject(settingsStub(env.SETTINGS), (_, state) =>
+      state.storage.put('state', {
+        version: 3,
+        updatedAt: '2026-12-10T10:00:00Z',
+        values: { ...DEFAULT_SETTINGS.values, windowMaxPairs: 50 },
+        prompts: { ...DEFAULT_SETTINGS.prompts, system: 'Stale prompt.' },
+      }),
+    );
+    const model = ai();
+
+    expect((await sendMessage({ ...env, AI: model })).status).toBe(200);
+
+    expect(model.run.mock.calls[0][1].messages[0].content).toBe(DEFAULT_SETTINGS.prompts.system);
+    expect(events(errors)).toContainEqual(
+      expect.objectContaining({ event: 'settings.fallback', reason: 'invalid', version: 3 }),
+    );
+  });
+});
