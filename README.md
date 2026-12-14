@@ -48,3 +48,7 @@ npm run dev
 - Угрозы: [docs/REGISTERS.md](docs/REGISTERS.md)
 - Ограничения: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 - Воркер: [src/workers/simplegram/README.md](src/workers/simplegram/README.md)
+
+## Сторонние материалы
+
+Built with Llama. Токенизатор считает токены по словарю Llama 4 (`tokenizer.model` из [meta-llama/llama-models](https://github.com/meta-llama/llama-models), ADR-0007). Словарь и таблица из него лежат в [src/platform/tokenizer/vendor/llama4/](src/platform/tokenizer/vendor/llama4/) вместе с текстом [Llama 4 Community License](src/platform/tokenizer/vendor/llama4/LICENSE) и [NOTICE](src/platform/tokenizer/vendor/llama4/NOTICE). Пересобрать таблицу: `node scripts/build-tokenizer-table.js`.

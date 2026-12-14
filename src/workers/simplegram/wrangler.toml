@@ -44,6 +44,12 @@ type = "Text"
 globs = ["**/*.md"]
 fallthrough = false
 
+# Этап 5 (ADR-0007): таблица словаря токенизатора Llama 4 подключается как ArrayBuffer.
+[[rules]]
+type = "Data"
+globs = ["**/*.bin"]
+fallthrough = false
+
 # Этап 3 (ADR-0005): разговор хранится в Durable Object, один объект на разговор.
 # Класс экспортируется из index.js. Миграция создаёт класс с хранилищем SQLite (бесплатный тариф).
 [[durable_objects.bindings]]
