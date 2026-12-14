@@ -1,16 +1,15 @@
 // Приёмочные тесты API памяти чата, этап 3: окно, сводка, компактинг. Спецификация: docs/specs/web-chat.md.
 // Изменять только по явному запросу инженера (DEV-03).
-// Тесты добавлены с разрешения инженера 2026-12-10.
+// Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): окно и бюджет
+// в токенах — AC-22, AC-23 и AC-24 переписаны с разрешения инженера 2026-12-14.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MODEL_ID,
-  PROMPT_BUDGET_CHARS,
   modelAnswer,
   modelSummary,
   isSummaryCall,
   inputsOf,
-  promptLength,
   userTexts,
   scriptedAi,
   request,
@@ -19,6 +18,7 @@ import {
   numbered,
   expectProblem,
 } from './support/api.js';
+import { emojiTokens } from './support/tokens.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -43,9 +43,14 @@ describe('US-05. Память разговора', () => {
     expect(input.response_format.type).toBe('json_schema');
   });
 
-  it('AC-22 при 10 парах в окне 5 старших сворачиваются в сводку, в окне остаётся 6', async () => {
+  it('AC-22 когда окно больше 4 000 токенов, старшие пары сворачиваются в сводку до 2 000', async () => {
+    // Пара — около 410 токенов: девять пар помещаются в окно 4 000, десять — нет;
+    // после фолда в 2 000 помещаются четыре пары, пять — нет.
     const summary = 'The visitor asked ten numbered questions.';
-    const ai = scriptedAi({ summaries: [modelSummary(summary)] });
+    const ai = scriptedAi({
+      replies: [modelAnswer(emojiTokens(400))],
+      summaries: [modelSummary(summary)],
+    });
     const id = await chat(ai, numbered(1, 10));
     ai.run.mockClear();
 
@@ -55,27 +60,28 @@ describe('US-05. Память разговора', () => {
     const [fold, reply] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
     const foldText = JSON.stringify(fold.messages);
-    for (const question of numbered(1, 5)) expect(foldText).toContain(question);
-    for (const question of numbered(6, 10)) expect(foldText).not.toContain(question);
+    for (const question of numbered(1, 6)) expect(foldText).toContain(question);
+    for (const question of numbered(7, 10)) expect(foldText).not.toContain(question);
 
     expect(isSummaryCall(reply)).toBe(false);
     expect(JSON.stringify(reply.messages)).toContain(summary);
-    expect(userTexts(reply)).toEqual([...numbered(6, 10), 'question 11']);
+    expect(userTexts(reply)).toEqual([...numbered(7, 10), 'question 11']);
 
     ai.run.mockClear();
     await chat(ai, ['question 12'], id);
 
     expect(ai.run).toHaveBeenCalledTimes(1);
-    expect(userTexts(inputsOf(ai)[0])).toEqual([...numbered(6, 11), 'question 12']);
+    expect(userTexts(inputsOf(ai)[0])).toEqual([...numbered(7, 11), 'question 12']);
   });
 
-  it('AC-23 при превышении бюджета весь контекст сжимается в одну сводку', async () => {
+  it('AC-23 при превышении бюджета 8 000 токенов весь контекст сжимается в одну сводку', async () => {
+    // Ответ — около 4 000 токенов: двух пар хватает, чтобы промпт стал больше бюджета.
     const summary = 'Compact summary of the important facts.';
     const ai = scriptedAi({
-      replies: [modelAnswer('r'.repeat(2000))],
+      replies: [modelAnswer(emojiTokens(4000))],
       summaries: [modelSummary(summary)],
     });
-    const longQuestion = (index) => `long-${index} ${'q'.repeat(980)}`;
+    const longQuestion = (index) => `long-${index} question`;
 
     let id;
     let compactedAt = 0;
@@ -85,7 +91,7 @@ describe('US-05. Память разговора', () => {
       if (inputsOf(ai).slice(callsBefore).some(isSummaryCall)) compactedAt = index;
     }
 
-    expect(compactedAt).toBeGreaterThan(1);
+    expect(compactedAt).toBe(3);
     const [compaction, reply] = inputsOf(ai).slice(-2);
     expect(isSummaryCall(compaction)).toBe(true);
     for (let index = 1; index < compactedAt; index += 1) {
@@ -94,13 +100,13 @@ describe('US-05. Память разговора', () => {
     expect(reply.messages.some(({ role }) => role === 'assistant')).toBe(false);
     expect(userTexts(reply)).toEqual([longQuestion(compactedAt)]);
     expect(JSON.stringify(reply.messages)).toContain(summary);
-    for (const input of inputsOf(ai).filter((call) => !isSummaryCall(call))) {
-      expect(promptLength(input)).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
-    }
   });
 
   it('AC-24 сбой фолда даёт 503 без вызова модели для ответа, вопрос не сохраняется', async () => {
-    const id = await chat(scriptedAi(), numbered(1, 10));
+    const id = await chat(
+      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
+      numbered(1, 10),
+    );
     const failing = scriptedAi({ summaries: [new Error('3040: capacity exceeded')] });
 
     const response = await request(failing, { text: 'question 11', conversationId: id });
@@ -112,7 +118,10 @@ describe('US-05. Память разговора', () => {
   });
 
   it('AC-24 фолд дважды не по схеме даёт 502, после Retry фолд выполняется и приходит ответ', async () => {
-    const id = await chat(scriptedAi(), numbered(1, 10));
+    const id = await chat(
+      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
+      numbered(1, 10),
+    );
     const broken = scriptedAi({ summaries: [{ response: 'not a summary' }] });
 
     await expectProblem(

@@ -1,6 +1,7 @@
 // Обработчик POST /api/v1/messages. Контракт: src/contracts/http/simplegram.openapi.yaml.
 // Проверяет ввод, читает действующие настройки (ADR-0006), открывает или создаёт разговор и передаёт
 // сообщение в его Durable Object вместе с настройками и функцией «спросить модель» (ADR-0005).
+// Лимит сообщения в токенах проверяется здесь, до обращения к разговору (FR-49, ADR-0007).
 
 import {
   idempotencyKeySchema,
@@ -8,14 +9,19 @@ import {
 } from '../../../../../contracts/generated/simplegram.js';
 import { readJsonBody } from '../../../../../platform/json-body.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
+import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
 import { MODEL_CONFIG } from '../adapters/model-config.js';
 import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
+import { pageMessageLength } from '../domain/memory-policy.js';
+import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 import { withModelCallLog } from './model-call-log.js';
 
 export const MAX_BODY_BYTES = 8192;
 const lengthDetail = (max) => `Message must contain 1 to ${max} characters.`;
+const tokensDetail = (tokens, max) =>
+  `Message is too long for the assistant: about ${tokens} tokens, the limit is ${max}. Please shorten it.`;
 const CONTRACT_DETAIL =
   'Message text, conversation id and Idempotency-Key must match the API contract.';
 
@@ -39,9 +45,12 @@ function resultLogFields(result) {
     inputTokens: result.usage?.inputTokens,
     outputTokens: result.usage?.outputTokens,
     memoryStep: result.memoryStep,
-    promptChars: result.promptChars,
+    // promptTokens — оценка токенизатором рядом с фактическим inputTokens (FR-52, NFR-17).
+    promptTokens: result.promptTokens,
     windowSize: result.windowSize,
-    summaryChars: result.summaryChars,
+    windowTokens: result.windowTokens,
+    summaryTokens: result.summaryTokens,
+    tokenizerExact: result.tokenizerExact,
     replayed: result.replayed,
     failedCall: result.kind,
   };
@@ -54,26 +63,43 @@ const OUTCOME_BY_STATUS = {
   bad_output: 'bad_output',
 };
 
-function responseFor(c, result, conversationId, maxLength) {
+// Длина вопроса (FR-49): в токенах; без токенизатора — в символах по лимиту страницы (FR-53).
+// Возвращает текст ошибки или null.
+function messageLengthProblem(text, policy, tokenizer) {
+  if (!tokenizer.exact) {
+    const maxLength = pageMessageLength(policy);
+    return text.length > maxLength ? lengthDetail(maxLength) : null;
+  }
+  const tokens = tokenizer.count(text);
+  if (!tokenizer.exact) return messageLengthProblem(text, policy, tokenizer);
+  return tokens > policy.maxMessageTokens ? tokensDetail(tokens, policy.maxMessageTokens) : null;
+}
+
+function responseFor(c, result, conversationId) {
   if (result.status === 'ok') return c.json({ reply: result.reply, conversationId });
   if (result.status === 'not_found') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
   if (result.status === 'invalid')
-    return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(maxLength));
+    return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(MAX_MESSAGE_LENGTH));
   if (result.status === 'bad_output') return createProblemResponse(502, 'MODEL_BAD_OUTPUT');
   return createProblemResponse(503, 'MODEL_UNAVAILABLE');
 }
 
-export async function sendMessage(c) {
+// Тело и заголовки запроса по контракту: { problem } или { text, conversationId, idempotencyKey }.
+async function readMessageRequest(c) {
   const { body, problem } = await readJsonBody(c, MAX_BODY_BYTES);
-  if (problem) return problem;
-
+  if (problem) return { problem };
   const parsed = sendMessageRequestSchema.safeParse(trimText(body));
   const idempotency = readIdempotencyKey(c);
   if (!parsed.success || idempotency.invalid) {
-    return createProblemResponse(400, 'VALIDATION_ERROR', CONTRACT_DETAIL);
+    return { problem: createProblemResponse(400, 'VALIDATION_ERROR', CONTRACT_DETAIL) };
   }
+  return { ...parsed.data, idempotencyKey: idempotency.key };
+}
 
-  const { text, conversationId } = parsed.data;
+export async function sendMessage(c) {
+  const { problem, text, conversationId, idempotencyKey } = await readMessageRequest(c);
+  if (problem) return problem;
+
   const namespace = c.env.CONVERSATIONS;
   const conversation = conversationId
     ? openConversation(namespace, conversationId)
@@ -82,13 +108,26 @@ export async function sendMessage(c) {
 
   const settings = await readChatSettings(c.env, c.get('requestId'));
   const { policy, prompts, modelConfig } = settings.chat;
+  const tokenizer = openTokenizer({ requestId: c.get('requestId') });
+  const tooLong = messageLengthProblem(text, policy, tokenizer);
+  if (tooLong) {
+    c.set('logFields', { ...c.get('logFields'), textLength: text.length, outcome: 'invalid' });
+    return createProblemResponse(400, 'VALIDATION_ERROR', tooLong);
+  }
   const startedAt = Date.now();
   const askModel = withModelCallLog(
     createWorkersAiModel(c.env?.AI, modelConfig),
     c.get('requestId'),
   );
   const result = await conversation.stub.sendMessage(
-    { text, idempotencyKey: idempotency.key, isNew: conversation.isNew, policy, prompts },
+    {
+      text,
+      idempotencyKey,
+      isNew: conversation.isNew,
+      policy,
+      prompts,
+      requestId: c.get('requestId'),
+    },
     askModel,
   );
 
@@ -96,11 +135,13 @@ export async function sendMessage(c) {
     ...c.get('logFields'),
     ...resultLogFields(result),
     textLength: text.length,
+    // Время подсчёта токенов в воркере и в объекте разговора (FR-52).
+    tokenizeMs: tokenizer.elapsedMs() + (result.tokenizeMs ?? 0),
     model: MODEL_CONFIG.model,
     modelMs: Date.now() - startedAt,
     settingsVersion: settings.version,
     settingsMs: settings.settingsMs,
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
-  return responseFor(c, result, conversation.conversationId, policy.maxMessageLength);
+  return responseFor(c, result, conversation.conversationId);
 }

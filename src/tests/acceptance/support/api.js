@@ -13,7 +13,6 @@ import { problemSchema } from '../../../contracts/generated/simplegram.js';
 export const API = 'http://localhost/api/v1';
 export const MODEL_ID = '@cf/meta/llama-4-scout-17b-16e-instruct';
 export const MODEL_TIMEOUT_MS = 20_000;
-export const PROMPT_BUDGET_CHARS = 12_000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 let ipCounter = 0;
@@ -33,8 +32,6 @@ export const modelSummary = (summary) => ({
 export const isSummaryCall = (input) =>
   Boolean(input.response_format?.json_schema?.properties?.summary);
 export const inputsOf = (ai) => ai.run.mock.calls.map(([, input]) => input);
-export const promptLength = (input) =>
-  input.messages.reduce((total, { content }) => total + content.length, 0);
 export const userTexts = (input) =>
   input.messages.filter(({ role }) => role === 'user').map(({ content }) => content);
 

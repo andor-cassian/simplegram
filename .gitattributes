@@ -1,1 +1,5 @@
 * text=auto eol=lf
+
+# Словарь токенизатора Llama 4 и таблица из него сравниваются побайтно (ADR-0007).
+*.model binary
+*.bin binary

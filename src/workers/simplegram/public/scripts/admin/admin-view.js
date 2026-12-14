@@ -68,6 +68,9 @@ function renderChange(change, texts) {
   );
   time.dateTime = change.changedAt;
   const fields = createElement('ul', 'admin__change-fields');
+  if (change.kind === 'convertedToTokens') {
+    fields.append(createElement('li', 'admin__change-field', texts.convertedToTokens));
+  }
   fields.append(...change.fields.map((field) => renderFieldChange(field, texts)));
   item.append(
     createElement('span', 'admin__change-version', texts.version(change.version)),

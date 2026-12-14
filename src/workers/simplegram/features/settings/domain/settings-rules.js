@@ -1,34 +1,36 @@
-// Правила настроек чата (docs/specs/admin.md, ADR-0006): границы, согласование значений, журнал.
-// Чистые функции: одна и та же проверка при сохранении и при каждом чтении (FR-30…FR-32, FM-016).
+// Правила настроек чата (docs/specs/admin.md, docs/specs/tokens.md, ADR-0006, ADR-0007): границы,
+// согласование значений, журнал. Чистые функции: одна и та же проверка при сохранении и при каждом
+// чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44).
 
 export const SETTINGS_BOUNDS = Object.freeze({
-  windowMaxPairs: { min: 2, max: 20, step: 1 },
-  foldPairs: { min: 1, max: 19, step: 1 },
-  promptBudgetChars: { min: 4000, max: 24000, step: 1 },
-  summaryMaxChars: { min: 500, max: 2000, step: 1 },
-  maxMessageLength: { min: 200, max: 2000, step: 1 },
+  promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
+  windowMaxTokens: { min: 500, max: 8000, step: 1 },
+  // Верхняя граница зависит от окна: не больше «окно − 100» (FR-50).
+  windowAfterFoldTokens: { min: 0, max: 7900, step: 1 },
+  summaryLengthTokens: { min: 150, max: 1000, step: 1 },
+  maxMessageTokens: { min: 100, max: 600, step: 1 },
   replyMaxTokens: { min: 100, max: 800, step: 1 },
   replyTemperature: { min: 0, max: 1, step: 0.1 },
-  summaryMaxTokens: { min: 200, max: 1000, step: 1 },
   summaryTemperature: { min: 0, max: 1, step: 0.1 },
   retentionDays: { min: 1, max: 7, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
 export const PROMPT_MAX_LENGTH = 3000;
-// Запас бюджета на служебную разметку промпта: JSON сводки и ответа (FR-31).
-export const BUDGET_RESERVE_CHARS = 200;
+// Запас бюджета на служебную разметку промпта: накладные шаблона и JSON сводки (FR-50).
+export const BUDGET_RESERVE_TOKENS = 100;
+// Наименьшая разница между окном и окном после фолда (FR-50).
+export const FOLD_GAP_TOKENS = 100;
 export const CHANGES_KEPT = 20;
 
 const LABELS = Object.freeze({
-  windowMaxPairs: 'Window',
-  foldPairs: 'Fold portion',
-  promptBudgetChars: 'Prompt budget',
-  summaryMaxChars: 'Summary length',
-  maxMessageLength: 'Message length',
+  promptBudgetTokens: 'Prompt budget',
+  windowMaxTokens: 'Window',
+  windowAfterFoldTokens: 'Window after fold',
+  summaryLengthTokens: 'Summary length',
+  maxMessageTokens: 'Message length',
   replyMaxTokens: 'Reply max_tokens',
   replyTemperature: 'Reply temperature',
-  summaryMaxTokens: 'Summary max_tokens',
   summaryTemperature: 'Summary temperature',
   retentionDays: 'Retention',
 });
@@ -55,23 +57,33 @@ function checkPrompt(name, text) {
   return invalid(`prompts.${name}`, `Prompt must contain 1 to ${PROMPT_MAX_LENGTH} characters.`);
 }
 
-// Наименьший бюджет, при котором компактинг укладывает промпт: системный промпт, сводка
-// наибольшей длины и сообщение наибольшей длины (FR-31, FM-007).
-export function minimumPromptBudget(values, systemPrompt) {
+// Наименьший бюджет (FR-50, FM-007): системный промпт, сводка наибольшей длины, полное окно
+// и сообщение наибольшей длины, в токенах.
+export function minimumPromptBudget(values, systemTokens) {
   return (
-    systemPrompt.length + values.summaryMaxChars + values.maxMessageLength + BUDGET_RESERVE_CHARS
+    systemTokens +
+    values.summaryLengthTokens +
+    values.windowMaxTokens +
+    values.maxMessageTokens +
+    BUDGET_RESERVE_TOKENS
   );
 }
 
-function checkConsistency(values, prompts) {
-  if (values.foldPairs >= values.windowMaxPairs) {
-    return invalid('values.foldPairs', 'Fold portion must be smaller than the window.');
-  }
-  const minimum = minimumPromptBudget(values, prompts.system);
-  if (values.promptBudgetChars < minimum) {
+// countTokens — подсчёт токенов системного промпта; null — бюджет не проверяется (словарь не
+// открылся, а оценка сверху не должна сбрасывать сохранённые настройки, FR-53).
+function checkConsistency(values, prompts, countTokens) {
+  if (values.windowAfterFoldTokens > values.windowMaxTokens - FOLD_GAP_TOKENS) {
     return invalid(
-      'values.promptBudgetChars',
-      `Prompt budget must be at least ${minimum} characters: system prompt, summary and message must fit.`,
+      'values.windowAfterFoldTokens',
+      `Window after fold must be at least ${FOLD_GAP_TOKENS} tokens smaller than the window.`,
+    );
+  }
+  if (!countTokens) return null;
+  const minimum = minimumPromptBudget(values, countTokens(prompts.system));
+  if (values.promptBudgetTokens < minimum) {
+    return invalid(
+      'values.promptBudgetTokens',
+      `Prompt budget must be at least ${minimum} tokens: system prompt, summary, window and message must fit.`,
     );
   }
   return null;
@@ -79,7 +91,7 @@ function checkConsistency(values, prompts) {
 
 // { values, prompts } → { ok: true, settings } с обрезанными промптами | { ok: false, field, detail }.
 // Форму и лишние поля уже проверила схема контракта; здесь — границы, шаг и согласование.
-export function validateSettings({ values, prompts }) {
+export function validateSettings({ values, prompts }, countTokens = null) {
   const trimmed = Object.fromEntries(
     PROMPT_NAMES.map((name) => [name, String(prompts[name] ?? '').trim()]),
   );
@@ -91,7 +103,7 @@ export function validateSettings({ values, prompts }) {
     const problem = checkPrompt(name, trimmed[name]);
     if (problem) return problem;
   }
-  const problem = checkConsistency(values, trimmed);
+  const problem = checkConsistency(values, trimmed, countTokens);
   if (problem) return problem;
   const known = Object.fromEntries(
     Object.keys(SETTINGS_BOUNDS).map((name) => [name, values[name]]),
@@ -117,4 +129,24 @@ export function diffSettings(before, after) {
 // Новая запись журнала первой, не больше CHANGES_KEPT записей.
 export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
+}
+
+// Значения этапа 4 (в символах и парах) узнаются по полю окна в парах (FR-54).
+export const isStage4Values = (values) =>
+  values !== null && typeof values === 'object' && 'windowMaxPairs' in values;
+
+// Перевод настроек этапа 4 в токены (FR-54): параметры модели и срок хранения переносятся как есть,
+// параметры памяти и длина сообщения — значения по умолчанию. Промпты не меняются.
+const CARRIED_OVER = Object.freeze([
+  'replyMaxTokens',
+  'replyTemperature',
+  'summaryTemperature',
+  'retentionDays',
+]);
+
+export function convertStage4Values(values, defaults) {
+  const carried = Object.fromEntries(
+    CARRIED_OVER.filter((name) => name in values).map((name) => [name, values[name]]),
+  );
+  return { ...defaults, ...carried };
 }

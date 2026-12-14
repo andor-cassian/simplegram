@@ -1,5 +1,7 @@
 // Приёмочные тесты API админки, этап 4. Спецификация: docs/specs/admin.md.
 // Изменять только по явному запросу инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-10.
+// Этап 5 (docs/specs/tokens.md): параметры памяти и длина сообщения в токенах — тесты переписаны
+// с разрешения инженера 2026-12-14.
 
 import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +24,7 @@ import {
   numbered,
   expectProblem,
 } from './support/api.js';
+import { emojiTokens } from './support/tokens.js';
 import {
   DEFAULT_VALUES,
   BOUNDS,
@@ -72,9 +75,12 @@ describe('US-08. Админка показывает параметры и пр�
 
 describe('US-09. Параметры меняются без выпуска', () => {
   it('AC-39 новое окно действует со следующего сообщения: лишние пары сворачиваются фолдом', async () => {
-    const id = await chat(scriptedAi(), numbered(1, 4));
+    // Каждая пара — около 200 токенов: при окне по умолчанию 4 000 фолда нет.
+    const id = await chat(scriptedAi({ replies: [modelAnswer(emojiTokens(200))] }), numbered(1, 4));
 
-    const saved = await saveSettings({ values: { windowMaxPairs: 4, foldPairs: 2 } });
+    const saved = await saveSettings({
+      values: { windowMaxTokens: 500, windowAfterFoldTokens: 300 },
+    });
     expect(saved.status).toBe(200);
     expect((await saved.json()).version).toBe(1);
 
@@ -84,22 +90,22 @@ describe('US-09. Параметры меняются без выпуска', () 
     expect(response.status).toBe(200);
     expect(inputsOf(ai).filter(isSummaryCall)).toHaveLength(1);
     const [replyInput] = replyInputs(ai);
-    expect(userTexts(replyInput)).toEqual(['question 03', 'question 04', 'question 05']);
+    expect(userTexts(replyInput)).toEqual(['question 04', 'question 05']);
   });
 
   it('AC-40 значение вне границ: 400 с названием поля, настройки не меняются', async () => {
-    const tooWide = await saveSettings({ values: { windowMaxPairs: 50 } });
+    const tooWide = await saveSettings({ values: { windowMaxTokens: 50_000 } });
     const problem = await expectProblem(tooWide, 400, 'VALIDATION_ERROR');
-    expect(problem.field).toBe('values.windowMaxPairs');
+    expect(problem.field).toBe('values.windowMaxTokens');
 
     const badStep = await saveSettings({ values: { replyTemperature: 0.35 } });
     expect((await expectProblem(badStep, 400, 'VALIDATION_ERROR')).field).toBe(
       'values.replyTemperature',
     );
 
-    const foldTooBig = await saveSettings({ values: { windowMaxPairs: 4, foldPairs: 4 } });
-    expect((await expectProblem(foldTooBig, 400, 'VALIDATION_ERROR')).field).toBe(
-      'values.foldPairs',
+    const tooSmall = await saveSettings({ values: { maxMessageTokens: 50 } });
+    expect((await expectProblem(tooSmall, 400, 'VALIDATION_ERROR')).field).toBe(
+      'values.maxMessageTokens',
     );
 
     const state = await adminState();
@@ -107,45 +113,53 @@ describe('US-09. Параметры меняются без выпуска', () 
     expect(state.values).toEqual(DEFAULT_VALUES);
   });
 
-  it('AC-41 бюджет промпта меньше системного промпта, сводки и сообщения', async () => {
+  it('AC-41 бюджет промпта меньше системного промпта, сводки, окна и сообщения', async () => {
+    // Системный промпт 2 000 токенов + сводка 500 + окно 1 000 + сообщение 400 + 100 = 4 000.
     const response = await saveSettings({
-      values: { promptBudgetChars: 4000, summaryMaxChars: 2000, maxMessageLength: 2000 },
-      prompts: { system: 's'.repeat(1300) },
+      values: {
+        promptBudgetTokens: 3000,
+        windowMaxTokens: 1000,
+        windowAfterFoldTokens: 500,
+        summaryLengthTokens: 500,
+        maxMessageTokens: 400,
+      },
+      prompts: { system: emojiTokens(2000) },
     });
 
     const problem = await expectProblem(response, 400, 'VALIDATION_ERROR');
-    expect(problem.field).toBe('values.promptBudgetChars');
-    expect(problem.detail).toContain('5500');
+    expect(problem.field).toBe('values.promptBudgetTokens');
+    expect(problem.detail).toContain('4000');
     expect((await adminState()).version).toBe(0);
   });
 
   it('AC-42 сохранение со старой версией получает 409, правки первой вкладки остаются', async () => {
     const opened = await adminState();
-    const body = (windowMaxPairs) => ({
+    const body = (windowMaxTokens) => ({
       version: opened.version,
-      values: { ...opened.values, windowMaxPairs },
+      values: { ...opened.values, windowMaxTokens },
       prompts: opened.prompts,
     });
 
-    expect((await putSettings(body(8))).status).toBe(200);
-    await expectProblem(await putSettings(body(6)), 409, 'SETTINGS_CONFLICT');
+    expect((await putSettings(body(3500))).status).toBe(200);
+    await expectProblem(await putSettings(body(3000)), 409, 'SETTINGS_CONFLICT');
 
     const state = await adminState();
     expect(state.version).toBe(1);
-    expect(state.values.windowMaxPairs).toBe(8);
+    expect(state.values.windowMaxTokens).toBe(3500);
   });
 
   it('AC-46 длина сообщения посетителя берётся из настроек', async () => {
-    expect((await saveSettings({ values: { maxMessageLength: 1500 } })).status).toBe(200);
+    expect((await saveSettings({ values: { maxMessageTokens: 600 } })).status).toBe(200);
     expect(publicSettingsSchema.parse(await (await publicSettings()).json())).toEqual({
-      maxMessageLength: 1500,
+      maxMessageLength: 1800,
+      maxMessageTokens: 600,
       retentionDays: 7,
     });
-    expect((await request(scriptedAi(), { text: 'a'.repeat(1200) })).status).toBe(200);
+    expect((await request(scriptedAi(), { text: emojiTokens(500) })).status).toBe(200);
 
-    expect((await saveSettings({ values: { maxMessageLength: 500 } })).status).toBe(200);
+    expect((await saveSettings({ values: { maxMessageTokens: 100 } })).status).toBe(200);
     const ai = scriptedAi();
-    await expectProblem(await request(ai, { text: 'a'.repeat(600) }), 400, 'VALIDATION_ERROR');
+    await expectProblem(await request(ai, { text: emojiTokens(200) }), 400, 'VALIDATION_ERROR');
     expect(ai.run).not.toHaveBeenCalled();
   });
 
@@ -166,11 +180,14 @@ describe('US-09. Параметры меняются без выпуска', () 
   it('AC-50 одиннадцатое сохранение за минуту с одного IP получает 429', async () => {
     const ip = nextIp();
     for (let saved = 1; saved <= 10; saved += 1) {
-      const response = await saveSettings({ values: { windowMaxPairs: 10 - (saved % 2) } }, { ip });
+      const response = await saveSettings(
+        { values: { windowMaxTokens: 4000 - (saved % 2) } },
+        { ip },
+      );
       expect(response.status).toBe(200);
     }
 
-    const response = await saveSettings({ values: { windowMaxPairs: 3 } }, { ip });
+    const response = await saveSettings({ values: { windowMaxTokens: 3000 } }, { ip });
 
     await expectProblem(response, 429, 'RATE_LIMITED');
     expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0);
@@ -207,19 +224,19 @@ describe('US-10. Промпты меняются в админке', () => {
 
   it('AC-45 журнал изменений: поля «было → стало», не больше 20 записей, без IP', async () => {
     const newPrompt = 'Summarize the conversation in three facts.';
-    await saveSettings({ values: { windowMaxPairs: 6 }, prompts: { summarize: newPrompt } });
+    await saveSettings({ values: { windowMaxTokens: 3000 }, prompts: { summarize: newPrompt } });
 
     const [first] = (await adminState()).changes;
-    expect(first.version).toBe(1);
+    expect(first).toMatchObject({ version: 1, kind: 'saved' });
     expect(first.fields).toEqual(
       expect.arrayContaining([
-        { field: 'values.windowMaxPairs', from: 10, to: 6 },
+        { field: 'values.windowMaxTokens', from: 4000, to: 3000 },
         { field: 'prompts.summarize', from: summarizePrompt.trim(), to: newPrompt },
       ]),
     );
 
     for (let saved = 0; saved < 20; saved += 1) {
-      await saveSettings({ values: { windowMaxPairs: 7 - (saved % 2) } });
+      await saveSettings({ values: { windowMaxTokens: 3500 - (saved % 2) } });
     }
     const state = await adminState();
     expect(state.changes).toHaveLength(20);

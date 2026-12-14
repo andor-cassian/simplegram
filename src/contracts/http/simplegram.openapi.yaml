@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 2.2.0
+  version: 3.0.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -15,6 +15,10 @@ info:
     задаются в админке (`/api/v1/admin/settings`) и действуют со следующего сообщения (FR-36).
     Числа в описаниях ниже — значения по умолчанию; действующие значения отдаёт `/api/v1/settings`.
     Операции админки пока без аутентификации — решение инженера до ДЗ 3, раздел 3 (Cloudflare Access).
+
+    Этап 5 (docs/specs/tokens.md, ADR-0007): параметры памяти и длина сообщения задаются в токенах
+    модели Llama 4 Scout; сервер считает их токенизатором той же модели (FR-42). Версия 3.0.0:
+    несовместимо меняются поля настроек админки (`SettingsValues`); операции чата совместимы.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -37,14 +41,15 @@ paths:
         сервер возвращает сохранённый ответ, не вызывая модель и не создавая вторую пару.
         Без заголовка повтор создаст вторую пару. Ключ хранится вместе с парой.
 
-        Проверка текста: перед проверкой длины удаляются пробельные символы по краям,
-        после этого длина от 1 до действующего лимита `maxMessageLength` символов Unicode
-        (FR-03, FR-40): по умолчанию 1000, в админке 200–2000. Схема задаёт верхнюю границу 2000.
+        Проверка текста: перед проверкой длины удаляются пробельные символы по краям, после этого
+        текст непустой, не длиннее 2000 символов (схема) и не длиннее действующего лимита
+        `maxMessageTokens` токенов (FR-49): по умолчанию 400, в админке 100–600. Страница чата
+        ограничивает длину в символах значением `maxMessageLength` = `maxMessageTokens` × 3.
 
         Лимиты (CON-08):
         - размер тела запроса не более 8192 байт;
         - не более 10 запросов за 60 с с одного IP-адреса, проверка до разбора тела (FR-13);
-        - весь промпт ответа не длиннее 12 000 символов (FR-18);
+        - весь промпт ответа не длиннее бюджета `promptBudgetTokens`, по умолчанию 8000 токенов (FR-44);
         - сервер ждёт фолд или компактинг не дольше 15 с и ответ не дольше 20 с,
           рекомендуемый тайм-аут клиента 45 с (NFR-11);
         - ответ модели не длиннее 400 токенов, поле `reply` не длиннее 4000 символов.
@@ -86,7 +91,8 @@ paths:
             Ошибка во входных данных.
             - `INVALID_JSON`: тело не является корректным JSON;
             - `VALIDATION_ERROR`: тело не соответствует схеме (нет `text`, пусто после обрезки пробелов,
-              длиннее действующего лимита `maxMessageLength`, неверный формат `conversationId` или `Idempotency-Key`, лишние поля).
+              длиннее 2000 символов, неверный формат `conversationId` или `Idempotency-Key`, лишние поля);
+              текст длиннее действующего лимита `maxMessageTokens` токенов — тот же код с понятным текстом (FR-49).
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -101,6 +107,13 @@ paths:
                     title: Invalid message
                     status: 400
                     detail: Message must contain 1 to 1000 characters.
+                    code: VALIDATION_ERROR
+                tooManyTokens:
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid message
+                    status: 400
+                    detail: 'Message is too long for the assistant: about 1200 tokens, the limit is 400. Please shorten it.'
                     code: VALIDATION_ERROR
         '404':
           description: |
@@ -244,8 +257,8 @@ paths:
       summary: Действующие настройки, нужные странице чата
       description: |
         Лимит длины сообщения и срок хранения разговора — для счётчика у поля ввода, строки об ИИ
-        и описания обработки данных (FR-40). Если операция недоступна, страница использует значения
-        по умолчанию 1000 и 7 (AC-51). Ограничения частоты нет, модель не вызывается.
+        и описания обработки данных (FR-40, FR-49). Если операция недоступна, страница использует значения
+        по умолчанию 1200 символов и 7 дней (AC-51). Ограничения частоты нет, модель не вызывается.
       x-side-effects: none
       security: []
       responses:
@@ -263,7 +276,8 @@ paths:
               examples:
                 defaults:
                   value:
-                    maxMessageLength: 1000
+                    maxMessageLength: 1200
+                    maxMessageTokens: 400
                     retentionDays: 7
         '500':
           $ref: '#/components/responses/InternalError'
@@ -314,9 +328,10 @@ paths:
         Если с тех пор настройки сохранили в другом месте, ответ 409 и ничего не меняется. Повтор того же
         запроса тоже даёт 409, поэтому `Idempotency-Key` не нужен (CON-07).
 
-        Проверки (FR-30…FR-32): каждое значение в границах из `bounds`; температура кратна 0,1;
-        порция фолда меньше окна; бюджет промпта не меньше «длина системного промпта + длина сводки +
-        длина сообщения + 200» (FR-31); каждый промпт от 1 до 3000 символов после обрезки пробелов по краям.
+        Проверки (FR-30, FR-32, FR-44, FR-50): каждое значение в границах из `bounds`; температура кратна 0,1;
+        окно после фолда меньше окна хотя бы на 100 токенов; бюджет промпта не меньше «токены системного
+        промпта + длина сводки + окно + длина сообщения + 100» (FR-50); каждый промпт от 1 до 3000 символов
+        после обрезки пробелов по краям.
 
         Лимиты (CON-08): тело не больше 16 384 байт; не больше 10 сохранений за 60 с с одного IP-адреса
         (FR-39), проверка до разбора тела.
@@ -345,9 +360,9 @@ paths:
         '400':
           description: |
             Ошибка во входных данных; поле `field` называет первое неверное поле
-            (например `values.windowMaxPairs`, `prompts.system`).
+            (например `values.windowMaxTokens`, `prompts.system`).
             - `INVALID_JSON`: тело не является корректным JSON;
-            - `VALIDATION_ERROR`: значение вне границ, нарушено согласование значений (FR-31), лишние поля.
+            - `VALIDATION_ERROR`: значение вне границ, нарушено согласование значений (FR-50), лишние поля.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -361,9 +376,9 @@ paths:
                     type: /problems/validation-error
                     title: Invalid settings
                     status: 400
-                    detail: Prompt budget must be at least 5500 characters.
+                    detail: Prompt budget must be at least 5265 tokens.
                     code: VALIDATION_ERROR
-                    field: values.promptBudgetChars
+                    field: values.promptBudgetTokens
         '409':
           description: |
             Настройки уже сохранены в другом месте после версии `version`. Код `SETTINGS_CONFLICT`.
@@ -492,7 +507,7 @@ components:
           type: string
           description: |
             Текст сообщения. Пробелы по краям удаляются сервером до проверки длины.
-            Верхняя граница 2000; действующий лимит — `maxMessageLength` из настроек (FR-40).
+            Верхняя граница 2000 символов; действующий лимит — `maxMessageTokens` токенов из настроек (FR-49).
           minLength: 1
           maxLength: 2000
           pattern: '\S'
@@ -544,13 +559,18 @@ components:
     PublicSettings:
       type: object
       additionalProperties: false
-      required: [maxMessageLength, retentionDays]
+      required: [maxMessageLength, maxMessageTokens, retentionDays]
       properties:
         maxMessageLength:
           type: integer
-          minimum: 200
-          maximum: 2000
-          description: Действующий лимит длины сообщения посетителя, символов (FR-40).
+          minimum: 300
+          maximum: 1800
+          description: Лимит длины сообщения на странице, символов; равен `maxMessageTokens` × 3 (FR-49).
+        maxMessageTokens:
+          type: integer
+          minimum: 100
+          maximum: 600
+          description: Действующий лимит длины сообщения посетителя, токенов; его проверяет сервер (FR-49).
         retentionDays:
           type: integer
           minimum: 1
@@ -559,49 +579,59 @@ components:
     SettingsValues: &settingsValues
       type: object
       additionalProperties: false
-      description: Изменяемые параметры (FR-30). Границы повторены в `AdminSettings.bounds`.
+      description: |
+        Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.
+        `max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.
       required:
-        - windowMaxPairs
-        - foldPairs
-        - promptBudgetChars
-        - summaryMaxChars
-        - maxMessageLength
+        - promptBudgetTokens
+        - windowMaxTokens
+        - windowAfterFoldTokens
+        - summaryLengthTokens
+        - maxMessageTokens
         - replyMaxTokens
         - replyTemperature
-        - summaryMaxTokens
         - summaryTemperature
         - retentionDays
       properties:
-        windowMaxPairs: { type: integer, minimum: 2, maximum: 20, description: 'Окно, пар.' }
-        foldPairs:
-          { type: integer, minimum: 1, maximum: 19, description: 'Порция фолда, пар; меньше окна.' }
-        promptBudgetChars:
+        promptBudgetTokens:
           {
             type: integer,
-            minimum: 4000,
-            maximum: 24000,
-            description: 'Бюджет промпта ответа, символов (FR-31).',
+            minimum: 2000,
+            maximum: 12000,
+            description: 'Бюджет промпта ответа, токенов (FR-50).',
           }
-        summaryMaxChars:
-          { type: integer, minimum: 500, maximum: 2000, description: 'Длина сводки, символов.' }
-        maxMessageLength:
+        windowMaxTokens:
           {
             type: integer,
-            minimum: 200,
-            maximum: 2000,
-            description: 'Длина сообщения посетителя, символов.',
+            minimum: 500,
+            maximum: 8000,
+            description: 'Окно, токенов: при превышении — фолд (FR-45).',
+          }
+        windowAfterFoldTokens:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 7900,
+            description: 'Окно после фолда, токенов; меньше окна хотя бы на 100.',
+          }
+        summaryLengthTokens:
+          {
+            type: integer,
+            minimum: 150,
+            maximum: 1000,
+            description: 'Длина сводки, токенов (FR-48).',
+          }
+        maxMessageTokens:
+          {
+            type: integer,
+            minimum: 100,
+            maximum: 600,
+            description: 'Длина сообщения посетителя, токенов (FR-49).',
           }
         replyMaxTokens:
           { type: integer, minimum: 100, maximum: 800, description: 'max_tokens ответа.' }
         replyTemperature:
           { type: number, minimum: 0, maximum: 1, description: 'temperature ответа, шаг 0,1.' }
-        summaryMaxTokens:
-          {
-            type: integer,
-            minimum: 200,
-            maximum: 1000,
-            description: 'max_tokens фолда и компактинга.',
-          }
         summaryTemperature:
           {
             type: number,
@@ -635,7 +665,8 @@ components:
     AdminSettings:
       type: object
       additionalProperties: false
-      required: [version, updatedAt, values, prompts, defaults, bounds, readOnly, changes]
+      required:
+        [version, updatedAt, values, prompts, promptTokens, defaults, bounds, readOnly, changes]
       properties:
         version:
           type: integer
@@ -647,6 +678,18 @@ components:
           description: Время последнего сохранения; null, если не сохранялись.
         values: *settingsValues
         prompts: *prompts
+        promptTokens:
+          type: object
+          additionalProperties: false
+          description: |
+            Длина действующих промптов в токенах (FR-51). `exact` — false, если токенизатор не загрузился
+            и числа — оценка сверху «байты UTF-8 / 1,5» (FR-53).
+          required: [exact, system, summarize, compact]
+          properties:
+            exact: { type: boolean }
+            system: { type: integer, minimum: 0 }
+            summarize: { type: integer, minimum: 0 }
+            compact: { type: integer, minimum: 0 }
         defaults:
           type: object
           additionalProperties: false
@@ -695,13 +738,19 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [version, changedAt, fields]
+            required: [version, changedAt, kind, fields]
             properties:
               version: { type: integer, minimum: 1 }
               changedAt: { type: string, format: date-time }
+              kind:
+                type: string
+                enum: [saved, convertedToTokens]
+                description: |
+                  `saved` — сохранение в админке; `convertedToTokens` — перевод настроек этапа 4 в токены
+                  при первом чтении (FR-54).
               fields:
                 type: array
-                description: Изменённые поля, например `values.windowMaxPairs` или `prompts.system`.
+                description: Изменённые поля, например `values.windowMaxTokens` или `prompts.system`.
                 items:
                   type: object
                   additionalProperties: false

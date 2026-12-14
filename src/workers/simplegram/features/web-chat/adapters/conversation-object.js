@@ -5,6 +5,7 @@
 // Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
 // с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
 // это действующие настройки из админки (ADR-0006); без них — значения по умолчанию.
+// Окно и сводка хранятся вместе с числом токенов, посчитанным один раз (FR-46, ADR-0007).
 // По RPC теряются классы ошибок, поэтому методы возвращают результат данными:
 // { status: 'ok' | 'not_found' | 'invalid' | 'model_unavailable' | 'bad_output', … }.
 
@@ -13,8 +14,10 @@ import compactPrompt from '../../../../../prompts/web-chat/compact.md';
 import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
 import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { logEvent } from '../../../../../platform/logger.js';
+import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { ModelBadOutputError, ModelUnavailableError } from '../application/model-errors.js';
 import { replyInConversation } from '../application/reply-in-conversation.js';
+import { windowTokens } from '../domain/conversation-context.js';
 import { MEMORY_POLICY, retentionMs } from '../domain/memory-policy.js';
 import { InvalidMessageTextError } from '../domain/message-text.js';
 import { MODEL_CONFIG } from './model-config.js';
@@ -92,6 +95,7 @@ export class Conversation extends DurableObject {
         [META_KEY]: {
           lastMessageAt: now,
           summary: result.summary,
+          summaryTokens: result.summaryTokens,
           nextSequence: sequence + 1,
           firstSequence,
         },
@@ -110,10 +114,18 @@ export class Conversation extends DurableObject {
     return savedReply ? { status: 'ok', reply: savedReply, replayed: true } : null;
   }
 
-  async #answer(meta, { text, idempotencyKey, policy, prompts }, askModel) {
+  async #answer(meta, { text, idempotencyKey, policy, prompts, requestId }, askModel) {
     const window = meta ? ((await this.ctx.storage.get(WINDOW_KEY)) ?? []) : [];
-    const result = await replyInConversation({ summary: meta?.summary ?? '', window }, text, {
+    const tokenizer = openTokenizer({ requestId });
+    // summaryTokens нет у разговоров до этапа 5 — тогда сводка досчитывается (FR-47).
+    const conversation = {
+      summary: meta?.summary ?? '',
+      summaryTokens: meta?.summaryTokens,
+      window,
+    };
+    const result = await replyInConversation(conversation, text, {
       askModel,
+      tokenizer,
       prompts,
       policy,
       attempts: MODEL_CONFIG.attempts,
@@ -126,9 +138,13 @@ export class Conversation extends DurableObject {
       attempts: result.attempts,
       usage: result.usage,
       textLength: result.textLength,
-      promptChars: result.promptChars,
+      promptTokens: result.promptTokens,
       windowSize: result.window.length,
-      summaryChars: result.summary.length,
+      // В запасном режиме числа токенов не сохраняются (AUD-2026-004).
+      windowTokens: tokenizer.exact ? windowTokens(result.window) : undefined,
+      summaryTokens: result.summaryTokens,
+      tokenizeMs: tokenizer.elapsedMs(),
+      tokenizerExact: tokenizer.exact,
     };
   }
 
@@ -146,7 +162,7 @@ export class Conversation extends DurableObject {
 
   // RPC: сообщение в разговор. isNew — разговор только что создан воркером (FR-16);
   // для неизвестного разговора без isNew ничего не создаётся (TM-011, TM-012).
-  // message: { text, idempotencyKey, isNew, policy?, prompts? }.
+  // message: { text, idempotencyKey, isNew, policy?, prompts?, requestId? }.
   sendMessage(message, askModel) {
     const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
     return this.#serialize(() => this.#reply(withSettings, askModel));

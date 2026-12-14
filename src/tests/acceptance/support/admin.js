@@ -9,28 +9,27 @@ import { API, nextIp } from './api.js';
 
 export const ADMIN_SETTINGS = `${API}/admin/settings`;
 
+// Значения по умолчанию и границы этапа 5 — в токенах (docs/specs/tokens.md, FR-44).
 export const DEFAULT_VALUES = Object.freeze({
-  windowMaxPairs: 10,
-  foldPairs: 5,
-  promptBudgetChars: 12000,
-  summaryMaxChars: 2000,
-  maxMessageLength: 1000,
+  promptBudgetTokens: 8000,
+  windowMaxTokens: 4000,
+  windowAfterFoldTokens: 2000,
+  summaryLengthTokens: 500,
+  maxMessageTokens: 400,
   replyMaxTokens: 400,
   replyTemperature: 0.3,
-  summaryMaxTokens: 600,
   summaryTemperature: 0.2,
   retentionDays: 7,
 });
 
 export const BOUNDS = Object.freeze({
-  windowMaxPairs: { min: 2, max: 20 },
-  foldPairs: { min: 1, max: 19 },
-  promptBudgetChars: { min: 4000, max: 24000 },
-  summaryMaxChars: { min: 500, max: 2000 },
-  maxMessageLength: { min: 200, max: 2000 },
+  promptBudgetTokens: { min: 2000, max: 12000 },
+  windowMaxTokens: { min: 500, max: 8000 },
+  windowAfterFoldTokens: { min: 0, max: 7900 },
+  summaryLengthTokens: { min: 150, max: 1000 },
+  maxMessageTokens: { min: 100, max: 600 },
   replyMaxTokens: { min: 100, max: 800 },
   replyTemperature: { min: 0, max: 1 },
-  summaryMaxTokens: { min: 200, max: 1000 },
   summaryTemperature: { min: 0, max: 1 },
   retentionDays: { min: 1, max: 7 },
 });

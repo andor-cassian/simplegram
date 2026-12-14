@@ -12,14 +12,13 @@ const { reply, fold } = MODEL_CONFIG.call;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   values: Object.freeze({
-    windowMaxPairs: MEMORY_POLICY.windowMaxPairs,
-    foldPairs: MEMORY_POLICY.foldPairs,
-    promptBudgetChars: MEMORY_POLICY.promptBudgetChars,
-    summaryMaxChars: MEMORY_POLICY.summaryMaxChars,
-    maxMessageLength: MEMORY_POLICY.maxMessageLength,
+    promptBudgetTokens: MEMORY_POLICY.promptBudgetTokens,
+    windowMaxTokens: MEMORY_POLICY.windowMaxTokens,
+    windowAfterFoldTokens: MEMORY_POLICY.windowAfterFoldTokens,
+    summaryLengthTokens: MEMORY_POLICY.summaryLengthTokens,
+    maxMessageTokens: MEMORY_POLICY.maxMessageTokens,
     replyMaxTokens: reply.maxTokens,
     replyTemperature: reply.temperature,
-    summaryMaxTokens: fold.maxTokens,
     summaryTemperature: fold.temperature,
     retentionDays: MEMORY_POLICY.retentionDays,
   }),
@@ -44,20 +43,23 @@ export const READ_ONLY = Object.freeze({
   historyMaxPairs: MEMORY_POLICY.historyMaxPairs,
 });
 
+// Запас max_tokens вызова сводки сверх длины сводки — на JSON-обёртку ответа (FR-44).
+export const SUMMARY_MAX_TOKENS_RESERVE = 100;
+
 // Настройки в виде, который понимает чат: политика памяти, промпты, параметры вызовов модели.
 export function toChatSettings({ values, prompts }) {
   const summaryCall = {
-    maxTokens: values.summaryMaxTokens,
+    maxTokens: values.summaryLengthTokens + SUMMARY_MAX_TOKENS_RESERVE,
     temperature: values.summaryTemperature,
   };
   return {
     policy: {
       ...MEMORY_POLICY,
-      windowMaxPairs: values.windowMaxPairs,
-      foldPairs: values.foldPairs,
-      promptBudgetChars: values.promptBudgetChars,
-      summaryMaxChars: values.summaryMaxChars,
-      maxMessageLength: values.maxMessageLength,
+      promptBudgetTokens: values.promptBudgetTokens,
+      windowMaxTokens: values.windowMaxTokens,
+      windowAfterFoldTokens: values.windowAfterFoldTokens,
+      summaryLengthTokens: values.summaryLengthTokens,
+      maxMessageTokens: values.maxMessageTokens,
       retentionDays: values.retentionDays,
     },
     prompts,

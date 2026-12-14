@@ -1,6 +1,7 @@
 // Приёмочные тесты API памяти чата, этап 3: история, удаление, срок хранения, журнал. Спецификация: docs/specs/web-chat.md.
 // Изменять только по явному запросу инженера (DEV-03).
-// Тесты добавлены с разрешения инженера 2026-12-10.
+// Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): окно в токенах —
+// в AC-34 окно наполняется длинными ответами, изменено с разрешения инженера 2026-12-14.
 
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
@@ -20,6 +21,7 @@ import {
   numbered,
   expectProblem,
 } from './support/api.js';
+import { emojiTokens } from './support/tokens.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -132,8 +134,9 @@ describe('US-07. Бюджет, хранение и журнал', () => {
 
   it('AC-34 журнал содержит вызовы fold и reply без текста, сводки и идентификатора', async () => {
     const summary = 'Secret summary text that must stay out of logs.';
+    // 10 пар по ~418 токенов больше окна 4 000: на 11-м вопросе — фолд.
     const id = await chat(
-      scriptedAi({ replies: [modelAnswer('Private reply text')] }),
+      scriptedAi({ replies: [modelAnswer(`Private reply text ${emojiTokens(400)}`)] }),
       numbered(1, 10),
     );
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

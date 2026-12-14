@@ -5,7 +5,8 @@
 // 'loadFailed' — история не загрузилась (AC-30); 'expired' — сохранённый разговор истёк (AC-27).
 
 // Значения по умолчанию, пока не пришли действующие настройки или если они недоступны (AC-51).
-export const DEFAULT_LIMITS = Object.freeze({ maxMessageLength: 1000, retentionDays: 7 });
+// Лимит страницы — «400 токенов × 3» символов (FR-49).
+export const DEFAULT_LIMITS = Object.freeze({ maxMessageLength: 1200, retentionDays: 7 });
 
 export function isSendable(text, max = DEFAULT_LIMITS.maxMessageLength) {
   const trimmed = text.trim();
@@ -58,9 +59,11 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
     setStatus: (status) => setView({ status }),
     refresh: notify,
     markDeleteFailed: () => setView({ deleteFailed: true }),
-    markSending: (id) => update(id, { status: 'sending', failure: null }),
-    markSent: (id, reply) => update(id, { status: 'sent', reply, failure: null }),
-    markFailed: (id, reason) => update(id, { status: 'failed', failure: reason }),
+    markSending: (id) => update(id, { status: 'sending', failure: null, failureDetail: undefined }),
+    markSent: (id, reply) =>
+      update(id, { status: 'sent', reply, failure: null, failureDetail: undefined }),
+    markFailed: (id, reason, detail) =>
+      update(id, { status: 'failed', failure: reason, failureDetail: detail }),
     has: (id) => find(id) !== undefined,
     getText: (id) => find(id).text,
     getKey: (id) => find(id).idempotencyKey,

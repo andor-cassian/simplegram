@@ -39,6 +39,7 @@ async function expectProblem(response, status, code) {
   const problem = problemSchema.parse(await response.json());
   expect(problem.code).toBe(code);
   expect(problem.status).toBe(status);
+  return problem;
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -53,12 +54,23 @@ describe('POST /api/v1/messages', () => {
     expect(response.headers.get('X-Request-Id')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('sends the trimmed text of 1000 characters to the model', async () => {
+  it('sends the trimmed text of 2000 characters within the token limit to the model', async () => {
     const ai = fakeAi();
-    const body = JSON.stringify({ text: `  ${'a'.repeat(1000)}  ` });
+    // 2 000 букв «a» — 125 токенов, в лимите 400 (FR-49).
+    const body = JSON.stringify({ text: `  ${'a'.repeat(2000)}  ` });
     const response = await post(body, JSON_HEADERS, ai);
     expect(response.status).toBe(200);
-    expect(ai.run.mock.calls[0][1].messages[1].content).toBe('a'.repeat(1000));
+    expect(ai.run.mock.calls[0][1].messages[1].content).toBe('a'.repeat(2000));
+  });
+
+  it('rejects a message over the token limit with the count, without calling the model', async () => {
+    const ai = fakeAi();
+    const response = await post(JSON.stringify({ text: '😀'.repeat(250) }), JSON_HEADERS, ai);
+    const problem = await expectProblem(response, 400, 'VALIDATION_ERROR');
+    expect(problem.detail).toBe(
+      'Message is too long for the assistant: about 500 tokens, the limit is 400. Please shorten it.',
+    );
+    expect(ai.run).not.toHaveBeenCalled();
   });
 
   it('does not call the model for an invalid message', async () => {
@@ -79,7 +91,7 @@ describe('POST /api/v1/messages', () => {
   it.each([
     ['empty text', { text: '' }],
     ['whitespace only', { text: ' \n\t ' }],
-    ['1001 characters', { text: 'a'.repeat(1001) }],
+    ['2001 characters', { text: 'a'.repeat(2001) }],
     ['missing text', {}],
     ['text is not a string', { text: 42 }],
     ['unknown field', { text: 'Hello', extra: true }],

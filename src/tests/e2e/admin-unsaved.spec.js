@@ -18,7 +18,7 @@ async function leave(page) {
 test('уход с несохранёнными правками требует подтверждения', async ({ page }) => {
   await stubAdmin(page);
   await page.goto(ADMIN_PATH);
-  await field(page, 'Window, pairs').fill('8');
+  await field(page, 'Window, tokens').fill('3000');
 
   expect(await leave(page)).toBe('beforeunload');
 });
@@ -26,7 +26,7 @@ test('уход с несохранёнными правками требует �
 test('без правок страница закрывается без вопроса', async ({ page }) => {
   await stubAdmin(page);
   await page.goto(ADMIN_PATH);
-  await field(page, 'Window, pairs').click();
+  await field(page, 'Window, tokens').click();
 
   expect(await leave(page)).toBeNull();
 });
