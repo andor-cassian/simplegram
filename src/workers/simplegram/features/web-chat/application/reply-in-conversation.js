@@ -2,6 +2,7 @@
 // необходимости сжать память (компактинг или фолд), спросить модель, проверить ответы схемами.
 // Хранилище здесь не трогается: сценарий получает разговор и возвращает новое состояние,
 // сохраняет его вызывающий код. Сбой на любом шаге — исключение, разговор не меняется (FR-20).
+// Длины — в токенах (ADR-0007): токенизатор приходит зависимостью, в запасном режиме — оценка.
 
 import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
 import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
@@ -10,9 +11,11 @@ import {
   buildReplyMessages,
   buildSummaryMessages,
   chooseMemoryStep,
-  promptLength,
+  messageTokens,
+  pairTokens,
+  replyPromptTokens,
   splitForStep,
-  worstCaseFoldedPrompt,
+  summaryTokens,
 } from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { assertValidMessageText, normalizeMessageText } from '../domain/message-text.js';
@@ -53,44 +56,53 @@ async function askValid(kind, messages, { askModel, attempts }, usage) {
   throw Object.assign(new ModelBadOutputError(attempts), { kind, usage });
 }
 
-function chooseStep({ summary, window, question }, prompts, policy) {
-  const context = { systemPrompt: prompts.system, window, question };
-  return chooseMemoryStep(
-    {
-      replyPromptLength: promptLength(buildReplyMessages({ ...context, summary })),
-      windowSize: window.length,
-      foldedPromptLength: promptLength(worstCaseFoldedPrompt(context, policy)),
-    },
-    policy,
-  );
+// Пары и сводка, сохранённые до этапа 5, ещё без числа токенов: досчитываются один раз (FR-47).
+function withTokens({ summary, summaryTokens: savedSummaryTokens, window }, count) {
+  return {
+    summary,
+    summaryTokens: savedSummaryTokens ?? summaryTokens(count, summary),
+    window: window.map((pair) =>
+      pair.tokens === undefined ? { ...pair, tokens: pairTokens(count, pair) } : pair,
+    ),
+  };
 }
 
-async function compressMemory(step, { summary, window }, deps, usage) {
-  if (step === MEMORY_STEP.reply) return { summary, window };
-  const { toSummarize, kept } = splitForStep(step, window, deps.policy);
+async function compressMemory(step, memory, deps, usage) {
+  if (step === MEMORY_STEP.reply) return memory;
+  const { toSummarize, kept } = splitForStep(step, memory.window, deps.policy);
   const summaryPrompt =
     step === MEMORY_STEP.compact ? deps.prompts.compact : deps.prompts.summarize;
   const messages = buildSummaryMessages({
     summaryPrompt,
-    previousSummary: summary,
+    previousSummary: memory.summary,
     pairs: toSummarize,
   });
   const { value } = await askValid(step, messages, deps, usage);
-  return { summary: value.slice(0, deps.policy.summaryMaxChars), window: kept };
+  // Сводка обрезается по границе токена (FR-48).
+  const summary = deps.tokenizer.truncate(value, deps.policy.summaryLengthTokens);
+  return { summary, summaryTokens: summaryTokens(deps.tokenizer.count, summary), window: kept };
 }
 
-// conversation: { summary, window: [{ text, reply }] }.
-// deps: { askModel, prompts: { system, summarize, compact }, attempts, policy? }.
+// conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }] }.
+// deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact },
+//   attempts, policy? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
 export async function replyInConversation(conversation, rawQuestion, dependencies) {
   const deps = { policy: MEMORY_POLICY, ...dependencies };
   const question = normalizeMessageText(rawQuestion);
-  assertValidMessageText(question, deps.policy.maxMessageLength);
+  assertValidMessageText(question);
 
+  const count = deps.tokenizer.count;
   const usage = { inputTokens: 0, outputTokens: 0 };
-  const step = chooseStep({ ...conversation, question }, deps.prompts, deps.policy);
-  const memory = await compressMemory(step, conversation, deps, usage);
+  const stored = withTokens(conversation, count);
+  const fixed = {
+    systemTokens: messageTokens(count, deps.prompts.system),
+    questionTokens: messageTokens(count, question),
+  };
+  const step = chooseMemoryStep({ ...fixed, ...stored }, deps.policy);
+  const memory = await compressMemory(step, stored, deps, usage);
   const messages = buildReplyMessages({ systemPrompt: deps.prompts.system, ...memory, question });
   const { value: reply, attempts } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  const pair = { text: question, reply };
 
   return {
     reply,
@@ -98,8 +110,9 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     attempts,
     usage,
     textLength: question.length,
-    promptChars: promptLength(messages),
+    promptTokens: replyPromptTokens({ ...fixed, ...memory }),
     summary: memory.summary,
-    window: [...memory.window, { text: question, reply }],
+    summaryTokens: memory.summaryTokens,
+    window: [...memory.window, { ...pair, tokens: pairTokens(count, pair) }],
   };
 }

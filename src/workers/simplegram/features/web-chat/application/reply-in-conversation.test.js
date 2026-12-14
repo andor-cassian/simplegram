@@ -22,17 +22,26 @@ function fakeModel({
   });
 }
 
-const pairs = (count, size = 2) =>
+// Токенизатор для тестов: токен — символ.
+const TOKENIZER = { count: (text) => text.length, truncate: (text, max) => text.slice(0, max) };
+
+// Окно 900 токенов, после фолда 500: десять пар по 100 токенов сворачиваются до пяти.
+const POLICY = { ...MEMORY_POLICY, windowMaxTokens: 900, windowAfterFoldTokens: 500 };
+
+const pairs = (count, tokens = 100) =>
   Array.from({ length: count }, (_, index) => ({
-    text: `q${index + 1}`.padEnd(size, '.'),
-    reply: `a${index + 1}`.padEnd(size, '.'),
+    text: `q${index + 1}`,
+    reply: `a${index + 1}`,
+    tokens,
   }));
 
 const run = (conversation, question, askModel, extra = {}) =>
   replyInConversation(conversation, question, {
     askModel,
+    tokenizer: TOKENIZER,
     prompts: PROMPTS,
     attempts: 2,
+    policy: POLICY,
     ...extra,
   });
 
@@ -57,9 +66,13 @@ describe('replyInConversation: reply', () => {
       textLength: 5,
       usage: { inputTokens: 10, outputTokens: 4 },
       summary: '',
-      window: [{ text: 'Hello', reply: 'Hi there' }],
+      summaryTokens: 0,
+      window: [
+        { text: 'Hello', reply: 'Hi there', tokens: 5 + 5 + '{"reply":"Hi there"}'.length + 5 },
+      ],
     });
-    expect(result.promptChars).toBe('SYSTEM'.length + 'Hello'.length);
+    // Накладная промпта 5 + системный промпт 6 + 5 + вопрос 5 + 5.
+    expect(result.promptTokens).toBe(26);
   });
 
   it('accepts structured output that arrives as a JSON string', async () => {
@@ -132,11 +145,12 @@ describe('replyInConversation: memory steps (FR-17, FR-18, FR-20)', () => {
     expect(result.step).toBe('fold');
     expect(result.summary).toBe('New summary.');
     expect(result.window.map(({ text }) => text)).toEqual(['q6', 'q7', 'q8', 'q9', 'q10', 'q11']);
+    expect(result.summaryTokens).toBe('{"conversation_summary":"New summary."}'.length + 5);
   });
 
   it('compacts the whole window when the prompt exceeds the budget', async () => {
     const askModel = fakeModel({ summaries: [{ summary: 'Compact.' }] });
-    const window = pairs(4, 1600);
+    const window = pairs(4, 2100);
 
     const result = await run({ summary: '', window }, 'next', askModel);
 
@@ -145,12 +159,12 @@ describe('replyInConversation: memory steps (FR-17, FR-18, FR-20)', () => {
     expect(compaction.messages[0].content).toBe('COMPACT');
     expect(JSON.parse(compaction.messages[1].content).conversation).toHaveLength(4);
     expect(result).toMatchObject({ step: 'compact', summary: 'Compact.' });
-    expect(result.window).toEqual([{ text: 'next', reply: 'Fine' }]);
-    expect(result.promptChars).toBeLessThanOrEqual(MEMORY_POLICY.promptBudgetChars);
+    expect(result.window).toEqual([{ text: 'next', reply: 'Fine', tokens: 4 + 5 + 16 + 5 }]);
+    expect(result.promptTokens).toBeLessThanOrEqual(POLICY.promptBudgetTokens);
   });
 
-  it('cuts a summary longer than the limit', async () => {
-    const policy = { ...MEMORY_POLICY, summaryMaxChars: 10 };
+  it('cuts a summary longer than the limit at a token boundary (FR-48)', async () => {
+    const policy = { ...POLICY, summaryLengthTokens: 10 };
     const askModel = fakeModel({ summaries: [{ summary: 'A very long summary text' }] });
 
     const result = await run({ summary: '', window: pairs(10) }, 'q', askModel, { policy });
@@ -176,5 +190,29 @@ describe('replyInConversation: memory steps (FR-17, FR-18, FR-20)', () => {
     expect(failure).toBeInstanceOf(ModelBadOutputError);
     expect(failure.kind).toBe('fold');
     expect(askModel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('replyInConversation: tokens (FR-46, FR-47)', () => {
+  it('counts pairs and the summary saved before stage 5 once, without extra model calls', async () => {
+    const askModel = fakeModel();
+    const old = { summary: 'Ann', window: [{ text: 'Hi', reply: 'Hello' }] };
+
+    const result = await run(old, 'Next', askModel);
+
+    expect(askModel).toHaveBeenCalledOnce();
+    expect(result.window[0]).toEqual({ ...old.window[0], tokens: 2 + 5 + 17 + 5 });
+    expect(result.summaryTokens).toBe('{"conversation_summary":"Ann"}'.length + 5);
+  });
+
+  it('uses stored token counts instead of recounting old pairs', async () => {
+    const count = vi.fn((text) => text.length);
+    const tokenizer = { ...TOKENIZER, count };
+
+    await run({ summary: '', summaryTokens: 0, window: pairs(3) }, 'Next', fakeModel(), {
+      tokenizer,
+    });
+
+    expect(count.mock.calls.map(([text]) => text)).not.toContain('q1');
   });
 });

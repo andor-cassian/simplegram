@@ -1,17 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import {
   MEMORY_STEP,
+  TOKEN_OVERHEAD,
   buildReplyMessages,
   buildSummaryMessages,
   chooseMemoryStep,
-  promptLength,
+  messageTokens,
+  pairTokens,
+  replyPromptTokens,
   splitForStep,
-  worstCaseFoldedPrompt,
+  summaryReserveTokens,
+  summaryTokens,
 } from './conversation-context.js';
 import { MEMORY_POLICY } from './memory-policy.js';
 
-const pairs = (count) =>
-  Array.from({ length: count }, (_, index) => ({ text: `q${index + 1}`, reply: `a${index + 1}` }));
+const pairs = (count, tokens = 10) =>
+  Array.from({ length: count }, (_, index) => ({
+    text: `q${index + 1}`,
+    reply: `a${index + 1}`,
+    tokens,
+  }));
+const texts = (window) => window.map(({ text }) => text);
+
+// Подсчёт для тестов: токен — символ.
+const countChars = (text) => text.length;
+
+// Части промпта ответа: системный промпт и вопрос по 100 токенов, без сводки.
+const parts = (window, extra = {}) => ({
+  systemTokens: 100,
+  summaryTokens: 0,
+  questionTokens: 100,
+  window,
+  ...extra,
+});
 
 describe('buildReplyMessages (FR-10, AI-09, AI-10)', () => {
   it('puts the system prompt first and the new question last', () => {
@@ -61,68 +82,94 @@ describe('buildReplyMessages (FR-10, AI-09, AI-10)', () => {
   });
 });
 
-describe('chooseMemoryStep (FR-17, FR-18)', () => {
-  it('replies directly while the window is small and the prompt fits', () => {
-    expect(chooseMemoryStep({ replyPromptLength: 3000, windowSize: 9 })).toBe(MEMORY_STEP.reply);
+describe('token counts (FR-43, FR-46)', () => {
+  it('adds the per-message overhead to the content', () => {
+    expect(messageTokens(countChars, 'Hello')).toBe(5 + TOKEN_OVERHEAD.message);
   });
 
-  it('folds when the window reaches 10 pairs', () => {
-    expect(chooseMemoryStep({ replyPromptLength: 3000, windowSize: 10 })).toBe(MEMORY_STEP.fold);
+  it('counts a pair as it goes into the prompt: question and the JSON reply', () => {
+    const tokens = pairTokens(countChars, { text: 'Hi', reply: 'Yo' });
+    expect(tokens).toBe(2 + '{"reply":"Yo"}'.length + 2 * TOKEN_OVERHEAD.message);
   });
 
-  it('compacts when the prompt exceeds the budget, before checking the window', () => {
-    const replyPromptLength = MEMORY_POLICY.promptBudgetChars + 1;
-    expect(chooseMemoryStep({ replyPromptLength, windowSize: 10 })).toBe(MEMORY_STEP.compact);
-    expect(chooseMemoryStep({ replyPromptLength, windowSize: 3 })).toBe(MEMORY_STEP.compact);
-  });
-
-  it('does not compact an empty window even if the prompt is over budget (FM-007)', () => {
-    const replyPromptLength = MEMORY_POLICY.promptBudgetChars + 1;
-    expect(chooseMemoryStep({ replyPromptLength, windowSize: 0 })).toBe(MEMORY_STEP.reply);
-  });
-
-  it('compacts instead of folding when even the folded prompt would exceed the budget', () => {
-    const foldedPromptLength = MEMORY_POLICY.promptBudgetChars + 1;
-    expect(
-      chooseMemoryStep({ replyPromptLength: 11_000, windowSize: 10, foldedPromptLength }),
-    ).toBe(MEMORY_STEP.compact);
-  });
-
-  it('worst-case folded prompt keeps the newest pairs and a summary of maximum length', () => {
-    const messages = worstCaseFoldedPrompt({ systemPrompt: 'S', window: pairs(10), question: 'Q' });
-    expect(messages.filter(({ role }) => role === 'user').map(({ content }) => content)).toEqual([
-      'q6',
-      'q7',
-      'q8',
-      'q9',
-      'q10',
-      'Q',
-    ]);
-    expect(JSON.parse(messages[1].content).conversation_summary).toHaveLength(
-      MEMORY_POLICY.summaryMaxChars,
+  it('counts the summary as JSON data and an empty summary as nothing', () => {
+    expect(summaryTokens(countChars, '')).toBe(0);
+    expect(summaryTokens(countChars, 'Ann')).toBe(
+      '{"conversation_summary":"Ann"}'.length + TOKEN_OVERHEAD.message,
     );
   });
 
-  it('accepts custom parameters (FR-21)', () => {
-    const policy = { ...MEMORY_POLICY, windowMaxPairs: 3 };
-    expect(chooseMemoryStep({ replyPromptLength: 10, windowSize: 3 }, policy)).toBe(
-      MEMORY_STEP.fold,
+  it('sums the prompt from stored parts plus the prompt overhead', () => {
+    expect(replyPromptTokens(parts(pairs(3), { summaryTokens: 50 }))).toBe(
+      TOKEN_OVERHEAD.prompt + 100 + 50 + 30 + 100,
     );
   });
 });
 
-describe('splitForStep', () => {
-  it('fold summarizes the 5 oldest pairs and keeps the rest', () => {
-    const { toSummarize, kept } = splitForStep(MEMORY_STEP.fold, pairs(10));
-    expect(toSummarize.map(({ text }) => text)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5']);
-    expect(kept.map(({ text }) => text)).toEqual(['q6', 'q7', 'q8', 'q9', 'q10']);
+describe('chooseMemoryStep (FR-18, FR-45)', () => {
+  it('replies directly while the window fits its limit', () => {
+    expect(chooseMemoryStep(parts(pairs(4, 1000)))).toBe(MEMORY_STEP.reply);
+  });
+
+  it('folds when the window is over the limit', () => {
+    expect(chooseMemoryStep(parts(pairs(5, 1000)))).toBe(MEMORY_STEP.fold);
+  });
+
+  it('compacts when the prompt exceeds the budget, before checking the window', () => {
+    const summaryTokensOver = MEMORY_POLICY.promptBudgetTokens;
+    expect(chooseMemoryStep(parts(pairs(5, 1000), { summaryTokens: summaryTokensOver }))).toBe(
+      MEMORY_STEP.compact,
+    );
+    expect(chooseMemoryStep(parts(pairs(1), { summaryTokens: summaryTokensOver }))).toBe(
+      MEMORY_STEP.compact,
+    );
+  });
+
+  it('does not compact an empty window even if the prompt is over budget (FM-007)', () => {
+    const over = parts([], { systemTokens: MEMORY_POLICY.promptBudgetTokens });
+    expect(chooseMemoryStep(over)).toBe(MEMORY_STEP.reply);
+  });
+
+  it('never folds the newest pair: a single pair over the window limit gets a reply', () => {
+    expect(chooseMemoryStep(parts(pairs(1, 4500)))).toBe(MEMORY_STEP.reply);
+  });
+
+  it('compacts instead of folding when even the folded prompt would exceed the budget', () => {
+    // Фолд убирает пару на 400 токенов, а сводка наибольшей длины добавляет 525: промпт 7 905
+    // помещается в 8 000, а промпт после фолда (8 030) — уже нет.
+    const window = [
+      { text: 'q1', reply: 'a1', tokens: 400 },
+      { text: 'q2', reply: 'a2', tokens: 3700 },
+    ];
+    const big = parts(window, { systemTokens: 2600, questionTokens: 1200 });
+    expect(replyPromptTokens(big)).toBeLessThanOrEqual(MEMORY_POLICY.promptBudgetTokens);
+    expect(chooseMemoryStep(big)).toBe(MEMORY_STEP.compact);
+  });
+
+  it('accepts custom parameters (FR-21)', () => {
+    const policy = { ...MEMORY_POLICY, windowMaxTokens: 25, windowAfterFoldTokens: 10 };
+    expect(chooseMemoryStep(parts(pairs(3)), policy)).toBe(MEMORY_STEP.fold);
+  });
+});
+
+describe('splitForStep (FR-45)', () => {
+  it('fold summarizes the oldest pairs until the window is within the after-fold limit', () => {
+    const { toSummarize, kept } = splitForStep(MEMORY_STEP.fold, pairs(10, 418));
+    expect(texts(toSummarize)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6']);
+    expect(texts(kept)).toEqual(['q7', 'q8', 'q9', 'q10']);
   });
 
   it('a window shrunk in settings folds all extra pairs at once (FR-37)', () => {
-    const policy = { ...MEMORY_POLICY, windowMaxPairs: 4, foldPairs: 2 };
+    const policy = { ...MEMORY_POLICY, windowMaxTokens: 40, windowAfterFoldTokens: 20 };
     const { toSummarize, kept } = splitForStep(MEMORY_STEP.fold, pairs(9), policy);
-    expect(toSummarize.map(({ text }) => text)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']);
-    expect(kept.map(({ text }) => text)).toEqual(['q8', 'q9']);
+    expect(texts(toSummarize)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']);
+    expect(texts(kept)).toEqual(['q8', 'q9']);
+  });
+
+  it('keeps the newest pair even when it alone is over the after-fold limit', () => {
+    const window = [...pairs(2), { text: 'big', reply: 'r', tokens: 3000 }];
+    const { kept } = splitForStep(MEMORY_STEP.fold, window);
+    expect(texts(kept)).toEqual(['big']);
   });
 
   it('compaction summarizes the whole window', () => {
@@ -152,14 +199,16 @@ describe('buildSummaryMessages (AI-03, AI-10)', () => {
   });
 });
 
-describe('prompt budget invariant (FM-007)', () => {
-  it('after compaction the longest possible reply prompt fits the budget', () => {
-    const messages = buildReplyMessages({
-      systemPrompt: 's'.repeat(2000),
-      summary: 'x'.repeat(MEMORY_POLICY.summaryMaxChars),
+describe('prompt budget invariant (FM-007, FR-50)', () => {
+  it('after compaction the longest reply prompt fits a budget that passes FR-50', () => {
+    const policy = MEMORY_POLICY;
+    const systemTokens = 300;
+    const prompt = replyPromptTokens({
+      systemTokens,
+      summaryTokens: summaryReserveTokens(policy),
       window: [],
-      question: 'q'.repeat(MEMORY_POLICY.maxMessageLength),
+      questionTokens: policy.maxMessageTokens + TOKEN_OVERHEAD.message,
     });
-    expect(promptLength(messages)).toBeLessThan(MEMORY_POLICY.promptBudgetChars);
+    expect(prompt).toBeLessThan(policy.promptBudgetTokens);
   });
 });

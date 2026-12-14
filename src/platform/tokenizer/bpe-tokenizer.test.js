@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import table from './vendor/llama4/tokenizer-table.bin';
 import { createBpeTokenizer } from './bpe-tokenizer.js';
-import { estimateTokens } from './estimate.js';
+import { createEstimateTokenizer, estimateTokens } from './estimate.js';
 
 // Таблица собрана scripts/build-tokenizer-table.js из официального tokenizer.model Meta (SHA-256
 // словаря сверяет скрипт в npm run check). Здесь проверяется, что в воркер попадает именно она (TM-025).
@@ -143,5 +143,19 @@ describe('estimateTokens', () => {
   it('counts UTF-8 bytes / 1.5 rounded up', () => {
     expect(estimateTokens('abc')).toBe(2);
     expect(estimateTokens('Привет')).toBe(8);
+  });
+});
+
+describe('createEstimateTokenizer (FR-53)', () => {
+  const estimate = createEstimateTokenizer();
+
+  it('counts like estimateTokens', () => {
+    expect(estimate.count('Привет')).toBe(estimateTokens('Привет'));
+  });
+
+  it('truncates by whole characters so the estimate fits the limit', () => {
+    expect(estimate.truncate('abcdef', 2)).toBe('abc');
+    expect(estimate.truncate('😀😀', 3)).toBe('😀');
+    expect(estimate.truncate('short', 100)).toBe('short');
   });
 });

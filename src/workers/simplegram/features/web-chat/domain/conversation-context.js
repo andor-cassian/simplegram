@@ -1,68 +1,104 @@
-// Сборка контекста для модели и выбор шага памяти (FR-10, FR-17, FR-18, ADR-0005).
-// Чистые функции без ввода-вывода: текст промптов приходит параметрами, модель здесь не вызывается.
+// Сборка контекста для модели и выбор шага памяти (FR-10, FR-17, FR-18, ADR-0005, ADR-0007).
+// Чистые функции без ввода-вывода: текст промптов и подсчёт токенов приходят параметрами,
+// модель здесь не вызывается.
 //
 // Формат промпта ответа (AI-09, AI-10): неизменный системный промпт первым; сводка — отдельным
 // сообщением system в виде JSON-данных; пары окна — сообщениями user и assistant; новый вопрос последним.
 // Ответ ассистента передаётся тем же JSON {"reply": …}, что модель вернула, чтобы не сбивать формат.
+//
+// Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
+// накладная на начало. Пара окна хранит свою длину в токенах (FR-46), её не нужно считать заново.
 
 import { MEMORY_POLICY } from './memory-policy.js';
 
 export const MEMORY_STEP = Object.freeze({ reply: 'reply', fold: 'fold', compact: 'compact' });
 
-const summaryMessage = (summary) => ({
-  role: 'system',
-  content: JSON.stringify({ conversation_summary: summary }),
-});
+// Служебные токены шаблона чата Llama 4 (FR-43): у сообщения — заголовок роли и конец сообщения
+// (<|header_start|>роль<|header_end|>, "\n\n", <|eot|>); у промпта — <|begin_of_text|> и заголовок
+// ответа ассистента. Уточняются по журналу: promptTokens против inputTokens (NFR-17, FM-025).
+export const TOKEN_OVERHEAD = Object.freeze({ message: 5, prompt: 5 });
+
+// Запас на JSON-обёртку сводки в промпте: {"conversation_summary":"…"} и экранирование.
+const SUMMARY_WRAPPER_TOKENS = 20;
+
+const summaryContent = (summary) => JSON.stringify({ conversation_summary: summary });
+const replyContent = (reply) => JSON.stringify({ reply });
 
 const pairMessages = ({ text, reply }) => [
   { role: 'user', content: text },
-  { role: 'assistant', content: JSON.stringify({ reply }) },
+  { role: 'assistant', content: replyContent(reply) },
 ];
 
 // Сообщения для ответа модели на новый вопрос.
 export function buildReplyMessages({ systemPrompt, summary, window, question }) {
   return [
     { role: 'system', content: systemPrompt },
-    ...(summary ? [summaryMessage(summary)] : []),
+    ...(summary ? [{ role: 'system', content: summaryContent(summary) }] : []),
     ...window.flatMap(pairMessages),
     { role: 'user', content: question },
   ];
 }
 
-// Длина промпта в символах — так считается бюджет FR-18; фактические токены пишутся в журнал.
-export function promptLength(messages) {
-  return messages.reduce((total, { content }) => total + content.length, 0);
+// Токены одного сообщения промпта; countTokens — подсчёт токенов текста.
+export const messageTokens = (countTokens, content) =>
+  countTokens(content) + TOKEN_OVERHEAD.message;
+
+// Токены пары окна в том виде, в каком она попадает в промпт (FR-46).
+export const pairTokens = (countTokens, { text, reply }) =>
+  messageTokens(countTokens, text) + messageTokens(countTokens, replyContent(reply));
+
+// Токены сообщения сводки в промпте; пустая сводка в промпт не попадает.
+export const summaryTokens = (countTokens, summary) =>
+  summary ? messageTokens(countTokens, summaryContent(summary)) : 0;
+
+export const windowTokens = (window) => window.reduce((total, { tokens }) => total + tokens, 0);
+
+// Токены промпта ответа из уже посчитанных частей:
+// { systemTokens, summaryTokens, window: [{ tokens }], questionTokens } — по messageTokens.
+export function replyPromptTokens(parts) {
+  return (
+    TOKEN_OVERHEAD.prompt +
+    parts.systemTokens +
+    parts.summaryTokens +
+    windowTokens(parts.window) +
+    parts.questionTokens
+  );
 }
 
-// Бюджет проверяется раньше окна, поэтому на сообщение не больше одного шага сжатия (FR-18).
-// foldedPromptLength — длина промпта после фолда в худшем случае (сводка максимальной длины):
-// если и она не помещается в бюджет, вместо фолда выполняется компактинг.
-export function chooseMemoryStep(
-  { replyPromptLength, windowSize, foldedPromptLength = 0 },
-  policy = MEMORY_POLICY,
-) {
-  const overBudget = (length) => length > policy.promptBudgetChars;
-  if (windowSize === 0) return MEMORY_STEP.reply;
-  if (overBudget(replyPromptLength)) return MEMORY_STEP.compact;
-  if (windowSize < policy.windowMaxPairs) return MEMORY_STEP.reply;
-  return overBudget(foldedPromptLength) ? MEMORY_STEP.compact : MEMORY_STEP.fold;
-}
+// Наибольшая длина сообщения сводки в промпте после фолда или компактинга.
+export const summaryReserveTokens = (policy = MEMORY_POLICY) =>
+  policy.summaryLengthTokens + SUMMARY_WRAPPER_TOKENS + TOKEN_OVERHEAD.message;
 
-// После фолда в окне остаётся «окно − порция фолда» самых новых пар. Если окно в админке
-// уменьшили ниже размера окна разговора, фолд сворачивает все лишние пары сразу (FR-37, FM-018).
+// Сколько старших пар уходит в сводку при фолде (FR-45): по одной, пока окно больше «окна после
+// фолда»; самая новая пара остаётся всегда. Если окно в админке уменьшили, лишние пары
+// сворачиваются за один фолд (FR-37, FM-018).
 function foldSplitIndex(window, policy) {
-  const kept = policy.windowMaxPairs - policy.foldPairs;
-  return Math.max(window.length - kept, 0);
+  let remaining = windowTokens(window);
+  let index = 0;
+  while (index < window.length - 1 && remaining > policy.windowAfterFoldTokens) {
+    remaining -= window[index].tokens;
+    index += 1;
+  }
+  return index;
 }
 
-// Промпт ответа после фолда в худшем случае — для chooseMemoryStep.
-export function worstCaseFoldedPrompt({ systemPrompt, window, question }, policy = MEMORY_POLICY) {
-  return buildReplyMessages({
-    systemPrompt,
-    summary: 'x'.repeat(policy.summaryMaxChars),
-    window: window.slice(foldSplitIndex(window, policy)),
-    question,
-  });
+// Бюджет проверяется раньше окна, поэтому на сообщение не больше одного шага сжатия (FR-18, FR-45).
+// parts — как у replyPromptTokens. Фолд выполняется, только если убирает хотя бы одну пару; если
+// даже промпт после фолда со сводкой наибольшей длины не помещается в бюджет — компактинг.
+export function chooseMemoryStep(parts, policy = MEMORY_POLICY) {
+  const overBudget = (tokens) => tokens > policy.promptBudgetTokens;
+  const { window } = parts;
+  if (window.length === 0) return MEMORY_STEP.reply;
+  if (overBudget(replyPromptTokens(parts))) return MEMORY_STEP.compact;
+  if (windowTokens(window) <= policy.windowMaxTokens) return MEMORY_STEP.reply;
+  const index = foldSplitIndex(window, policy);
+  if (index === 0) return MEMORY_STEP.reply;
+  const folded = {
+    ...parts,
+    summaryTokens: summaryReserveTokens(policy),
+    window: window.slice(index),
+  };
+  return overBudget(replyPromptTokens(folded)) ? MEMORY_STEP.compact : MEMORY_STEP.fold;
 }
 
 // Какие пары уходят в сводку и какие остаются в окне.
