@@ -75,17 +75,20 @@ test.describe('US-01. Отправка сообщения', () => {
     expect((await response.json()).code).toBe('VALIDATION_ERROR');
   });
 
+  // Этап 5 (docs/specs/tokens.md): лимит страницы — 400 токенов × 3 = 1 200 символов; сервер
+  // отклоняет текст длиннее схемы (2 000 символов) или лимита в токенах (AC-57). Изменено с разрешения
+  // инженера 2026-12-14.
   test('AC-05 Слишком длинное сообщение', async ({ page, request }) => {
-    const tooLong = 'a'.repeat(1001);
+    const tooLong = 'a'.repeat(1201);
     await messageInput(page).fill(tooLong);
 
-    await expect(page.getByText('1001 / 1000')).toBeVisible();
+    await expect(page.getByText('1201 / 1200')).toBeVisible();
     await expect(sendButton(page)).toBeDisabled();
     await messageInput(page).press('Enter');
     await expect(userMessages(page)).toHaveCount(0);
     await expect(messageInput(page)).toHaveValue(tooLong);
 
-    const response = await request.post(API_PATH, { data: { text: tooLong } });
+    const response = await request.post(API_PATH, { data: { text: 'a'.repeat(2001) } });
     expect(response.status()).toBe(400);
     expect((await response.json()).code).toBe('VALIDATION_ERROR');
   });

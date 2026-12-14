@@ -1,6 +1,7 @@
 // Приёмочные тесты страницы админки и действующих настроек на странице чата, этап 4.
 // Спецификация: docs/specs/admin.md. Изменять только по явному запросу инженера (DEV-03).
-// Тесты добавлены с разрешения инженера 2026-12-10.
+// Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): поля памяти
+// в токенах, лимит страницы = лимит в токенах × 3 — изменено с разрешения инженера 2026-12-14.
 
 import { test, expect } from '@playwright/test';
 import { AI_NOTICE, messageInput, sendButton, problem } from './support/page.js';
@@ -22,8 +23,8 @@ test.describe('US-08. Админка показывает параметры и 
     await stubAdmin(page);
     await page.goto(ADMIN_PATH);
 
-    await expect(field(page, 'Window, pairs')).toHaveValue('10');
-    await expect(page.getByText('2–20', { exact: true })).toBeVisible();
+    await expect(field(page, 'Window, tokens')).toHaveValue('4000');
+    await expect(page.getByText('500–8000', { exact: true })).toBeVisible();
     await expect(field(page, 'Reply temperature')).toHaveValue('0.3');
     await expect(field(page, 'Retention, days')).toHaveValue('7');
     await expect(field(page, 'System prompt')).toHaveValue('You are the simplegram assistant.');
@@ -44,7 +45,7 @@ test.describe('US-08. Админка показывает параметры и 
     await stubAdmin(page);
     await page.getByRole('button', { name: 'Retry' }).click();
 
-    await expect(field(page, 'Window, pairs')).toHaveValue('10');
+    await expect(field(page, 'Window, tokens')).toHaveValue('4000');
     await expect(page.getByText("Couldn't load settings.")).toHaveCount(0);
   });
 
@@ -75,31 +76,34 @@ test.describe('US-09. Сохранение параметров', () => {
     const saved = await stubAdmin(page);
     await page.goto(ADMIN_PATH);
 
-    await field(page, 'Window, pairs').fill('4');
-    await field(page, 'Fold portion, pairs').fill('2');
+    await field(page, 'Window, tokens').fill('3000');
+    await field(page, 'Window after fold, tokens').fill('1500');
     await saveButton(page).click();
 
     await expect(page.getByText('Saved. New messages use these settings.')).toBeVisible();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ version: 0, values: { windowMaxPairs: 4, foldPairs: 2 } });
+    expect(saved[0]).toMatchObject({
+      version: 0,
+      values: { windowMaxTokens: 3000, windowAfterFoldTokens: 1500 },
+    });
   });
 
   test('AC-40 Значение вне границ', async ({ page }) => {
     await stubAdmin(page, {
       onSave: () =>
         stubAdminProblem(400, 'VALIDATION_ERROR', {
-          field: 'values.windowMaxPairs',
-          detail: 'Window must be from 2 to 20 pairs.',
+          field: 'values.windowMaxTokens',
+          detail: 'Window must be from 500 to 8000 tokens.',
         }),
     });
     await page.goto(ADMIN_PATH);
 
     await field(page, 'Reply temperature').fill('0.5');
-    await field(page, 'Window, pairs').fill('50');
+    await field(page, 'Window, tokens').fill('50000');
     await saveButton(page).click();
 
-    await expect(page.getByText('Window must be from 2 to 20 pairs.')).toBeVisible();
-    await expect(field(page, 'Window, pairs')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText('Window must be from 500 to 8000 tokens.')).toBeVisible();
+    await expect(field(page, 'Window, tokens')).toHaveAttribute('aria-invalid', 'true');
     await expect(field(page, 'Reply temperature')).toHaveValue('0.5');
   });
 
@@ -107,7 +111,7 @@ test.describe('US-09. Сохранение параметров', () => {
     await stubAdmin(page, { onSave: () => problem(409, 'SETTINGS_CONFLICT') });
     await page.goto(ADMIN_PATH);
 
-    await field(page, 'Window, pairs').fill('6');
+    await field(page, 'Window, tokens').fill('3000');
     await saveButton(page).click();
 
     await expect(
@@ -167,7 +171,7 @@ test.describe('US-10. Промпты', () => {
             version: 1,
             changedAt: '2026-12-10T10:00:00Z',
             fields: [
-              { field: 'values.windowMaxPairs', from: 10, to: 6 },
+              { field: 'values.windowMaxTokens', from: 4000, to: 3000 },
               { field: 'prompts.summarize', from: 'Old summary prompt.', to: 'New one.' },
             ],
           },
@@ -177,7 +181,7 @@ test.describe('US-10. Промпты', () => {
     await page.goto(ADMIN_PATH);
 
     const changes = page.getByRole('region', { name: 'Recent changes' });
-    await expect(changes.getByText('Window: 10 → 6')).toBeVisible();
+    await expect(changes.getByText('Window: 4000 → 3000')).toBeVisible();
     await expect(changes.getByText('Summarize prompt changed')).toBeVisible();
     await expect(changes.getByText('Old summary prompt.')).toBeAttached();
   });
@@ -185,7 +189,11 @@ test.describe('US-10. Промпты', () => {
 
 test.describe('US-11. Действующие настройки на странице чата', () => {
   test('AC-46 Длина сообщения из настроек', async ({ page }) => {
-    await stubPublicSettings(page, { maxMessageLength: 1500, retentionDays: 7 });
+    await stubPublicSettings(page, {
+      maxMessageLength: 1500,
+      maxMessageTokens: 500,
+      retentionDays: 7,
+    });
     await page.goto('/');
 
     await messageInput(page).fill('a'.repeat(1200));
@@ -195,7 +203,11 @@ test.describe('US-11. Действующие настройки на стран�
   });
 
   test('AC-47 Срок хранения в уведомлениях', async ({ page }) => {
-    await stubPublicSettings(page, { maxMessageLength: 1000, retentionDays: 3 });
+    await stubPublicSettings(page, {
+      maxMessageLength: 1200,
+      maxMessageTokens: 400,
+      retentionDays: 3,
+    });
     await page.goto('/');
 
     await expect(
@@ -209,7 +221,7 @@ test.describe('US-11. Действующие настройки на стран�
     await page.goto('/');
     await messageInput(page).fill('Hello');
 
-    await expect(page.getByText('5 / 1000')).toBeVisible();
+    await expect(page.getByText('5 / 1200')).toBeVisible();
     await expect(page.getByText(AI_NOTICE)).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
   });

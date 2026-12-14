@@ -1,5 +1,7 @@
 // Помощники приёмочных тестов страницы админки (не тесты). Изменять только по явному запросу инженера (DEV-03).
 //
+// Этап 5 (docs/specs/tokens.md): параметры памяти в токенах. Изменено с разрешения инженера 2026-12-14.
+//
 // Ответы API подменяются на уровне сети (TEST-05): настройки локального сервера не меняются.
 
 import { json, problem } from './page.js';
@@ -9,14 +11,13 @@ export const ADMIN_API = '**/api/v1/admin/settings';
 export const PUBLIC_SETTINGS_API = '**/api/v1/settings';
 
 const values = {
-  windowMaxPairs: 10,
-  foldPairs: 5,
-  promptBudgetChars: 12000,
-  summaryMaxChars: 2000,
-  maxMessageLength: 1000,
+  promptBudgetTokens: 8000,
+  windowMaxTokens: 4000,
+  windowAfterFoldTokens: 2000,
+  summaryLengthTokens: 500,
+  maxMessageTokens: 400,
   replyMaxTokens: 400,
   replyTemperature: 0.3,
-  summaryMaxTokens: 600,
   summaryTemperature: 0.2,
   retentionDays: 7,
 };
@@ -26,14 +27,13 @@ const prompts = {
   compact: 'Compress everything into one summary.',
 };
 const bounds = {
-  windowMaxPairs: { min: 2, max: 20, step: 1 },
-  foldPairs: { min: 1, max: 19, step: 1 },
-  promptBudgetChars: { min: 4000, max: 24000, step: 1 },
-  summaryMaxChars: { min: 500, max: 2000, step: 1 },
-  maxMessageLength: { min: 200, max: 2000, step: 1 },
+  promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
+  windowMaxTokens: { min: 500, max: 8000, step: 1 },
+  windowAfterFoldTokens: { min: 0, max: 7900, step: 1 },
+  summaryLengthTokens: { min: 150, max: 1000, step: 1 },
+  maxMessageTokens: { min: 100, max: 600, step: 1 },
   replyMaxTokens: { min: 100, max: 800, step: 1 },
   replyTemperature: { min: 0, max: 1, step: 0.1 },
-  summaryMaxTokens: { min: 200, max: 1000, step: 1 },
   summaryTemperature: { min: 0, max: 1, step: 0.1 },
   retentionDays: { min: 1, max: 7, step: 1 },
 };
@@ -46,6 +46,7 @@ export function adminState(overrides = {}) {
     prompts,
     defaults: { values, prompts },
     bounds,
+    promptTokens: { exact: true, system: 265, summarize: 242, compact: 264 },
     readOnly: {
       model: '@cf/meta/llama-4-scout-17b-16e-instruct',
       attempts: 2,
