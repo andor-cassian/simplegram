@@ -683,7 +683,7 @@ components:
           additionalProperties: false
           description: |
             Длина действующих промптов в токенах (FR-51). `exact` — false, если токенизатор не загрузился
-            и числа — оценка «символы / 3» (FR-53).
+            и числа — оценка сверху «байты UTF-8 / 1,5» (FR-53).
           required: [exact, system, summarize, compact]
           properties:
             exact: { type: boolean }

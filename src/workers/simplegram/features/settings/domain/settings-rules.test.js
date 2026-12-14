@@ -1,32 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendChange,
+  convertStage4Values,
   diffSettings,
+  isStage4Values,
   minimumPromptBudget,
   validateSettings,
 } from './settings-rules.js';
 
 const values = {
-  windowMaxPairs: 10,
-  foldPairs: 5,
-  promptBudgetChars: 12000,
-  summaryMaxChars: 2000,
-  maxMessageLength: 1000,
+  promptBudgetTokens: 8000,
+  windowMaxTokens: 4000,
+  windowAfterFoldTokens: 2000,
+  summaryLengthTokens: 500,
+  maxMessageTokens: 400,
   replyMaxTokens: 400,
   replyTemperature: 0.3,
-  summaryMaxTokens: 600,
   summaryTemperature: 0.2,
   retentionDays: 7,
 };
 const prompts = { system: 'System.', summarize: 'Summarize.', compact: 'Compact.' };
 
-const check = (changes = {}) =>
-  validateSettings({
-    values: { ...values, ...changes.values },
-    prompts: { ...prompts, ...changes.prompts },
-  });
+// Подсчёт для тестов: токен — символ.
+const countChars = (text) => text.length;
 
-describe('validateSettings (FR-30…FR-32)', () => {
+const check = (changes = {}, countTokens = countChars) =>
+  validateSettings(
+    {
+      values: { ...values, ...changes.values },
+      prompts: { ...prompts, ...changes.prompts },
+    },
+    countTokens,
+  );
+
+describe('validateSettings (FR-30, FR-32, FR-44, FR-50)', () => {
   it('accepts the defaults and trims prompts', () => {
     const result = check({ prompts: { system: '  Be brief.  ' } });
 
@@ -35,13 +42,16 @@ describe('validateSettings (FR-30…FR-32)', () => {
   });
 
   it.each([
-    ['windowMaxPairs', 1],
-    ['windowMaxPairs', 21],
-    ['windowMaxPairs', 4.5],
+    ['windowMaxTokens', 499],
+    ['windowMaxTokens', 8001],
+    ['windowMaxTokens', 4000.5],
+    ['promptBudgetTokens', 12001],
+    ['summaryLengthTokens', 149],
+    ['maxMessageTokens', 601],
     ['retentionDays', 8],
     ['replyTemperature', 1.1],
     ['replyTemperature', 0.35],
-    ['summaryMaxTokens', '600'],
+    ['maxMessageTokens', '400'],
   ])('rejects %s = %s with the field name', (name, value) => {
     expect(check({ values: { [name]: value } })).toMatchObject({
       ok: false,
@@ -55,24 +65,29 @@ describe('validateSettings (FR-30…FR-32)', () => {
     }
   });
 
-  it('rejects a fold portion that is not smaller than the window', () => {
-    expect(check({ values: { windowMaxPairs: 4, foldPairs: 4 } })).toMatchObject({
+  it('rejects a window after fold that is not at least 100 tokens smaller than the window', () => {
+    expect(check({ values: { windowMaxTokens: 1000, windowAfterFoldTokens: 901 } })).toMatchObject({
       ok: false,
-      field: 'values.foldPairs',
+      field: 'values.windowAfterFoldTokens',
     });
+    expect(check({ values: { windowMaxTokens: 1000, windowAfterFoldTokens: 900 } }).ok).toBe(true);
   });
 
-  it('rejects a budget that cannot hold system prompt, summary and message (FR-31)', () => {
+  it('rejects a budget that cannot hold system prompt, summary, window and message (FR-50)', () => {
     const result = check({
-      values: { promptBudgetChars: 4000, maxMessageLength: 2000 },
-      prompts: { system: 's'.repeat(1300) },
+      values: { promptBudgetTokens: 3000, windowMaxTokens: 1000, windowAfterFoldTokens: 500 },
+      prompts: { system: 's'.repeat(2000) },
     });
 
-    expect(result).toMatchObject({ ok: false, field: 'values.promptBudgetChars' });
-    expect(result.detail).toContain('5500');
-    expect(
-      minimumPromptBudget({ summaryMaxChars: 2000, maxMessageLength: 2000 }, 's'.repeat(1300)),
-    ).toBe(5500);
+    expect(result).toMatchObject({ ok: false, field: 'values.promptBudgetTokens' });
+    expect(result.detail).toContain('4000');
+    expect(minimumPromptBudget(values, 2000)).toBe(2000 + 500 + 4000 + 400 + 100);
+  });
+
+  it('skips the budget check without a token count, keeping saved settings (FR-53)', () => {
+    const tight = { values: { promptBudgetTokens: 2000 }, prompts: { system: 's'.repeat(2000) } };
+    expect(check(tight).ok).toBe(false);
+    expect(check(tight, null).ok).toBe(true);
   });
 
   it('rejects empty and too long prompts after trimming', () => {
@@ -93,12 +108,12 @@ describe('change log (FR-38)', () => {
   it('lists changed values and prompts with old and new values', () => {
     const before = { values, prompts };
     const after = {
-      values: { ...values, windowMaxPairs: 6 },
+      values: { ...values, windowMaxTokens: 3000 },
       prompts: { ...prompts, compact: 'New.' },
     };
 
     expect(diffSettings(before, after)).toEqual([
-      { field: 'values.windowMaxPairs', from: 10, to: 6 },
+      { field: 'values.windowMaxTokens', from: 4000, to: 3000 },
       { field: 'prompts.compact', from: 'Compact.', to: 'New.' },
     ]);
   });
@@ -112,5 +127,35 @@ describe('change log (FR-38)', () => {
     expect(changes).toHaveLength(20);
     expect(changes[0].version).toBe(21);
     expect(changes.at(-1).version).toBe(2);
+  });
+});
+
+describe('stage 4 settings conversion (FR-54)', () => {
+  const stage4 = {
+    windowMaxPairs: 6,
+    foldPairs: 3,
+    promptBudgetChars: 12000,
+    summaryMaxChars: 2000,
+    maxMessageLength: 1000,
+    replyMaxTokens: 500,
+    replyTemperature: 0.5,
+    summaryMaxTokens: 600,
+    summaryTemperature: 0.4,
+    retentionDays: 3,
+  };
+
+  it('recognizes stage 4 values by the window in pairs', () => {
+    expect(isStage4Values(stage4)).toBe(true);
+    expect(isStage4Values(values)).toBe(false);
+  });
+
+  it('carries over model parameters and retention, resets memory parameters to defaults', () => {
+    expect(convertStage4Values(stage4, values)).toEqual({
+      ...values,
+      replyMaxTokens: 500,
+      replyTemperature: 0.5,
+      summaryTemperature: 0.4,
+      retentionDays: 3,
+    });
   });
 });

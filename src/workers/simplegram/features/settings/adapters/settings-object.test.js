@@ -99,7 +99,7 @@ describe('Settings', () => {
       const saving = settings.save({
         version: 0,
         ...DEFAULT_SETTINGS,
-        values: { ...DEFAULT_SETTINGS.values, windowMaxPairs: 7 },
+        values: { ...DEFAULT_SETTINGS.values, windowMaxTokens: 3000 },
       });
       await expect(saving).rejects.toThrow('crash after put');
       vi.restoreAllMocks();
@@ -107,7 +107,7 @@ describe('Settings', () => {
     });
 
     expect(result).toMatchObject({ version: 0, changes: [] });
-    expect(result.values.windowMaxPairs).toBe(DEFAULT_SETTINGS.values.windowMaxPairs);
+    expect(result.values.windowMaxTokens).toBe(DEFAULT_SETTINGS.values.windowMaxTokens);
   });
 
   it('stored values outside the current bounds fall back to defaults (FM-016)', async () => {
@@ -117,7 +117,7 @@ describe('Settings', () => {
       state.storage.put('state', {
         version: 3,
         updatedAt: '2026-12-10T10:00:00Z',
-        values: { ...DEFAULT_SETTINGS.values, windowMaxPairs: 50 },
+        values: { ...DEFAULT_SETTINGS.values, windowMaxTokens: 50 },
         prompts: { ...DEFAULT_SETTINGS.prompts, system: 'Stale prompt.' },
       }),
     );

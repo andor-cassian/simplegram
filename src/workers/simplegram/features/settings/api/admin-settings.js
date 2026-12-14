@@ -7,6 +7,7 @@ import { updateSettingsRequestSchema } from '../../../../../contracts/generated/
 import { readJsonBody } from '../../../../../platform/json-body.js';
 import { logEvent } from '../../../../../platform/logger.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
+import { pageMessageLength } from '../../web-chat/domain/memory-policy.js';
 import { SETTINGS_BOUNDS } from '../domain/settings-rules.js';
 import { DEFAULT_SETTINGS, READ_ONLY } from '../adapters/settings-defaults.js';
 import { settingsStub } from '../adapters/settings-store.js';
@@ -14,12 +15,13 @@ import { settingsStub } from '../adapters/settings-store.js';
 const MAX_BODY_BYTES = 16_384;
 const CONTRACT_DETAIL = 'Settings must match the API contract.';
 
-function adminView({ version, updatedAt, values, prompts, changes }) {
+function adminView({ version, updatedAt, values, prompts, promptTokens, changes }) {
   return {
     version,
     updatedAt,
     values,
     prompts,
+    promptTokens,
     defaults: DEFAULT_SETTINGS,
     bounds: SETTINGS_BOUNDS,
     readOnly: READ_ONLY,
@@ -97,7 +99,8 @@ export async function updateAdminSettings(c) {
   return c.json(adminView(result.state));
 }
 
-// Странице чата нужны только лимит длины и срок хранения (FR-40). Если настройки недоступны —
+// Странице чата нужны только лимит длины и срок хранения (FR-40). Лимит страницы в символах —
+// «токены × 3», страница токены не считает (FR-49). Если настройки недоступны —
 // значения по умолчанию: подсказки чата важнее точности в редкий момент сбоя (AC-51).
 export async function getPublicSettings(c) {
   let values = DEFAULT_SETTINGS.values;
@@ -110,5 +113,9 @@ export async function getPublicSettings(c) {
     });
   }
   c.header('Cache-Control', 'no-store');
-  return c.json({ maxMessageLength: values.maxMessageLength, retentionDays: values.retentionDays });
+  return c.json({
+    maxMessageLength: pageMessageLength(values),
+    maxMessageTokens: values.maxMessageTokens,
+    retentionDays: values.retentionDays,
+  });
 }

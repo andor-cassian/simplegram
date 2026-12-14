@@ -28,7 +28,8 @@ describe('buildModelInput', () => {
       expect(input.max_tokens).toBe(600);
       expect(input.temperature).toBe(0.2);
       expect(input.response_format.json_schema.required).toEqual(['summary']);
-      expect(input.response_format.json_schema.properties.summary.maxLength).toBe(2000);
+      // Защита от бесконечного ответа; длину сводки задают токены (FR-48).
+      expect(input.response_format.json_schema.properties.summary.maxLength).toBe(4000);
     }
   });
 
