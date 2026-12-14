@@ -216,3 +216,22 @@ describe('replyInConversation: tokens (FR-46, FR-47)', () => {
     expect(count.mock.calls.map(([text]) => text)).not.toContain('q1');
   });
 });
+
+describe('replyInConversation: estimated counts are not saved (AUD-2026-004, FR-53)', () => {
+  it('saves pairs counted with the estimate without a count, keeps exact stored counts', async () => {
+    const estimate = { ...TOKENIZER, exact: false };
+    const old = {
+      summary: 'Ann',
+      window: [{ text: 'Hi', reply: 'Hello' }, ...pairs(1)],
+    };
+
+    const result = await run(old, 'Next', fakeModel(), { tokenizer: estimate });
+
+    expect(result.window).toEqual([
+      { text: 'Hi', reply: 'Hello' },
+      ...pairs(1),
+      { text: 'Next', reply: 'Fine' },
+    ]);
+    expect(result.summaryTokens).toBeUndefined();
+  });
+});

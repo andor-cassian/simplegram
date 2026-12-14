@@ -57,12 +57,28 @@ async function askValid(kind, messages, { askModel, attempts }, usage) {
 }
 
 // Пары и сводка, сохранённые до этапа 5, ещё без числа токенов: досчитываются один раз (FR-47).
-function withTokens({ summary, summaryTokens: savedSummaryTokens, window }, count) {
+// counted — пары, посчитанные в этом запросе: их числа не сохраняются, если подсчёт был оценкой.
+function withTokens({ summary, summaryTokens: savedSummaryTokens, window }, count, counted) {
   return {
     summary,
     summaryTokens: savedSummaryTokens ?? summaryTokens(count, summary),
+    window: window.map((pair) => {
+      if (pair.tokens !== undefined) return pair;
+      const withCount = { ...pair, tokens: pairTokens(count, pair) };
+      counted.add(withCount);
+      return withCount;
+    }),
+  };
+}
+
+// Оценка «байты / 1,5» не сохраняется как точное число (AUD-2026-004, FR-53): пары и сводка,
+// посчитанные в запросе без словаря, сохраняются без числа и будут досчитаны точно потом.
+function forStorage({ summaryTokens: tokens, window }, counted, isExact) {
+  if (isExact) return { summaryTokens: tokens, window };
+  return {
+    summaryTokens: counted.has('summary') ? undefined : tokens,
     window: window.map((pair) =>
-      pair.tokens === undefined ? { ...pair, tokens: pairTokens(count, pair) } : pair,
+      counted.has(pair) ? { text: pair.text, reply: pair.reply } : pair,
     ),
   };
 }
@@ -93,16 +109,25 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
 
   const count = deps.tokenizer.count;
   const usage = { inputTokens: 0, outputTokens: 0 };
-  const stored = withTokens(conversation, count);
+  const counted = new Set();
+  if (conversation.summary && conversation.summaryTokens === undefined) counted.add('summary');
+  const stored = withTokens(conversation, count, counted);
   const fixed = {
     systemTokens: messageTokens(count, deps.prompts.system),
     questionTokens: messageTokens(count, question),
   };
   const step = chooseMemoryStep({ ...fixed, ...stored }, deps.policy);
   const memory = await compressMemory(step, stored, deps, usage);
+  if (step !== MEMORY_STEP.reply) counted.add('summary');
   const messages = buildReplyMessages({ systemPrompt: deps.prompts.system, ...memory, question });
   const { value: reply, attempts } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
-  const pair = { text: question, reply };
+  const pair = { text: question, reply, tokens: pairTokens(count, { text: question, reply }) };
+  counted.add(pair);
+  const saved = forStorage(
+    { summaryTokens: memory.summaryTokens, window: [...memory.window, pair] },
+    counted,
+    deps.tokenizer.exact !== false,
+  );
 
   return {
     reply,
@@ -112,7 +137,6 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     textLength: question.length,
     promptTokens: replyPromptTokens({ ...fixed, ...memory }),
     summary: memory.summary,
-    summaryTokens: memory.summaryTokens,
-    window: [...memory.window, { ...pair, tokens: pairTokens(count, pair) }],
+    ...saved,
   };
 }
