@@ -25,7 +25,8 @@ function renderUserMessage(message, texts, onRetry) {
   item.dataset.status = message.status;
   if (message.status === 'failed') {
     item.append(createElement('span', 'message__status', texts.statusFailed));
-    item.append(createElement('span', 'message__error', texts[FAILURE_TEXT_KEYS[message.failure]]));
+    const errorText = message.failureDetail ?? texts[FAILURE_TEXT_KEYS[message.failure]];
+    item.append(createElement('span', 'message__error', errorText));
     const retry = createElement('button', 'message__retry', texts.retry);
     retry.type = 'button';
     retry.addEventListener('click', () => onRetry(message.id));

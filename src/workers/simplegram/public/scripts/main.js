@@ -76,7 +76,7 @@ async function send(id) {
   }
   // Разговор истёк: Retry отправит сообщение в новый разговор (FR-24, AC-28).
   if (result.reason === 'expired') conversation.clear();
-  state.markFailed(id, result.reason);
+  state.markFailed(id, result.reason, result.detail);
 }
 
 // Первое сообщение было в пути, когда нажали New chat: сервер успел создать разговор,

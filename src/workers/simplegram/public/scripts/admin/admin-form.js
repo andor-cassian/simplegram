@@ -1,10 +1,11 @@
 // Форма админки: поля параметров и промптов, заполнение, чтение, ошибки у полей (FR-29…FR-32).
+// С этапа 5 параметры памяти — в токенах, под промптом — его длина в токенах (FR-44, FR-51).
 // Тексты промптов выводятся только как значение поля ввода, без разбора HTML (TM-021).
 
 export const FIELD_GROUPS = Object.freeze({
-  memory: ['windowMaxPairs', 'foldPairs', 'promptBudgetChars', 'summaryMaxChars'],
-  limits: ['maxMessageLength', 'retentionDays'],
-  model: ['replyMaxTokens', 'replyTemperature', 'summaryMaxTokens', 'summaryTemperature'],
+  memory: ['promptBudgetTokens', 'windowMaxTokens', 'windowAfterFoldTokens', 'summaryLengthTokens'],
+  limits: ['maxMessageTokens', 'retentionDays'],
+  model: ['replyMaxTokens', 'replyTemperature', 'summaryTemperature'],
 });
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
 const VALUE_NAMES = Object.values(FIELD_GROUPS).flat();
@@ -47,15 +48,18 @@ function createPromptField(name, texts, onReset) {
   textarea.name = name;
   textarea.rows = 8;
   textarea.maxLength = PROMPT_MAX_LENGTH;
-  textarea.setAttribute('aria-describedby', `${name}-hint ${name}-error`);
+  textarea.setAttribute('aria-describedby', `${name}-hint ${name}-tokens ${name}-error`);
   const label = createElement('label', 'visually-hidden', texts.prompts[name]);
   label.htmlFor = textarea.id;
   const hint = createElement('p', 'field__range', texts.promptHints[name]);
   hint.id = `${name}-hint`;
+  // Длина сохранённого промпта в токенах; считает сервер, поэтому обновляется после сохранения.
+  const tokens = createElement('p', 'field__range');
+  tokens.id = `${name}-tokens`;
   const reset = createElement('button', 'admin__button', texts.resetToDefault);
   reset.type = 'button';
   reset.addEventListener('click', () => onReset(name));
-  group.append(createElement('legend', '', texts.prompts[name]), label, textarea, hint);
+  group.append(createElement('legend', '', texts.prompts[name]), label, textarea, hint, tokens);
   group.append(createError(`${name}-error`), reset);
   return group;
 }
@@ -73,14 +77,20 @@ export function buildForm(root, texts, { onReset }) {
 const valueInput = (root, name) => root.querySelector(`#field-${name}`);
 const promptInput = (root, name) => root.querySelector(`#prompt-${name}`);
 
-export function fillForm(root, { values, prompts, bounds }, texts) {
+export function fillForm(root, { values, prompts, bounds, promptTokens }, texts) {
   for (const name of VALUE_NAMES) {
     const input = valueInput(root, name);
     const { min, max, step } = bounds[name];
     Object.assign(input, { min, max, step, value: String(values[name]) });
     root.querySelector(`#${name}-range`).textContent = texts.range(min, max);
   }
-  PROMPT_NAMES.forEach((name) => setPrompt(root, name, prompts[name]));
+  PROMPT_NAMES.forEach((name) => {
+    setPrompt(root, name, prompts[name]);
+    root.querySelector(`#${name}-tokens`).textContent = texts.promptTokens(
+      promptTokens[name],
+      promptTokens.exact,
+    );
+  });
 }
 
 export function setPrompt(root, name, text) {
@@ -105,7 +115,7 @@ export function readForm(root) {
   };
 }
 
-// field из ответа API: values.windowMaxPairs или prompts.system. Возвращает true, если поле найдено.
+// field из ответа API: values.windowMaxTokens или prompts.system. Возвращает true, если поле найдено.
 export function showFieldError(root, field, detail) {
   const [kind, name] = (field ?? '').split('.');
   const input = kind === 'prompts' ? promptInput(root, name) : valueInput(root, name);

@@ -16,6 +16,14 @@ function failureFromStatus(status) {
   return { isSent: false, reason };
 }
 
+// 400 с текстом сервера: например, сообщение длиннее лимита в токенах (FR-49). Текст выводится
+// только через textContent.
+async function rejectedWithDetail(response) {
+  const problem = await readJson(response);
+  const detail = typeof problem?.detail === 'string' ? problem.detail : undefined;
+  return { isSent: false, reason: 'rejected', detail };
+}
+
 function failureFromNetworkError(error) {
   if (error.name === 'TimeoutError') return { isSent: false, reason: 'server' };
   return { isSent: false, reason: navigator.onLine ? 'server' : 'offline' };
@@ -54,6 +62,7 @@ export async function postMessage({ text, conversationId, idempotencyKey }) {
   } catch (error) {
     return failureFromNetworkError(error);
   }
+  if (response.status === 400) return rejectedWithDetail(response);
   if (!response.ok) return failureFromStatus(response.status);
 
   const body = await readJson(response);

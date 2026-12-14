@@ -50,9 +50,11 @@ function setStatus(text, { showReload = false } = {}) {
 }
 
 function updateCost() {
-  const { values, prompts } = readForm(elements.form);
+  if (!state) return;
+  const { values } = readForm(elements.form);
   const isComplete = Object.values(values).every(Number.isFinite);
-  if (isComplete) renderCost(elements.cost, estimateCost(values, prompts), texts);
+  // Длины промптов в токенах — последние посчитанные сервером (FR-51).
+  if (isComplete) renderCost(elements.cost, estimateCost(values, state.promptTokens), texts);
 }
 
 // Отличается ли хоть одно поле формы от сохранённого. По ключам формы: порядок ключей в ответе
