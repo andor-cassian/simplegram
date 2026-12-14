@@ -1,7 +1,7 @@
 // Приёмочные тесты API памяти чата, этап 3: окно, сводка, компактинг. Спецификация: docs/specs/web-chat.md.
 // Изменять только по явному запросу инженера (DEV-03).
 // Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): окно и бюджет
-// в токенах — AC-22 и AC-23 переписаны с разрешения инженера 2026-12-14.
+// в токенах — AC-22, AC-23 и AC-24 переписаны с разрешения инженера 2026-12-14.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -103,7 +103,10 @@ describe('US-05. Память разговора', () => {
   });
 
   it('AC-24 сбой фолда даёт 503 без вызова модели для ответа, вопрос не сохраняется', async () => {
-    const id = await chat(scriptedAi(), numbered(1, 10));
+    const id = await chat(
+      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
+      numbered(1, 10),
+    );
     const failing = scriptedAi({ summaries: [new Error('3040: capacity exceeded')] });
 
     const response = await request(failing, { text: 'question 11', conversationId: id });
@@ -115,7 +118,10 @@ describe('US-05. Память разговора', () => {
   });
 
   it('AC-24 фолд дважды не по схеме даёт 502, после Retry фолд выполняется и приходит ответ', async () => {
-    const id = await chat(scriptedAi(), numbered(1, 10));
+    const id = await chat(
+      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
+      numbered(1, 10),
+    );
     const broken = scriptedAi({ summaries: [{ response: 'not a summary' }] });
 
     await expectProblem(
