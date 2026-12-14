@@ -21,7 +21,7 @@ export const sendMessageRequestSchema = z
       .min(1)
       .max(2000)
       .describe(
-        'Текст сообщения. Пробелы по краям удаляются сервером до проверки длины.\nВерхняя граница 2000; действующий лимит — `maxMessageLength` из настроек (FR-40).\n',
+        'Текст сообщения. Пробелы по краям удаляются сервером до проверки длины.\nВерхняя граница 2000 символов; действующий лимит — `maxMessageTokens` токенов из настроек (FR-49).\n',
       ),
     conversationId: z
       .string()
@@ -79,9 +79,19 @@ export const publicSettingsSchema = z
     maxMessageLength: z
       .number()
       .int()
-      .gte(200)
-      .lte(2000)
-      .describe('Действующий лимит длины сообщения посетителя, символов (FR-40).'),
+      .gte(300)
+      .lte(1800)
+      .describe(
+        'Лимит длины сообщения на странице, символов; равен `maxMessageTokens` × 3 (FR-49).',
+      ),
+    maxMessageTokens: z
+      .number()
+      .int()
+      .gte(100)
+      .lte(600)
+      .describe(
+        'Действующий лимит длины сообщения посетителя, токенов; его проверяет сервер (FR-49).',
+      ),
     retentionDays: z
       .number()
       .int()
@@ -93,29 +103,38 @@ export const publicSettingsSchema = z
 
 export const settingsValuesSchema = z
   .object({
-    windowMaxPairs: z.number().int().gte(2).lte(20).describe('Окно, пар.'),
-    foldPairs: z.number().int().gte(1).lte(19).describe('Порция фолда, пар; меньше окна.'),
-    promptBudgetChars: z
+    promptBudgetTokens: z
       .number()
       .int()
-      .gte(4000)
-      .lte(24000)
-      .describe('Бюджет промпта ответа, символов (FR-31).'),
-    summaryMaxChars: z.number().int().gte(500).lte(2000).describe('Длина сводки, символов.'),
-    maxMessageLength: z
+      .gte(2000)
+      .lte(12000)
+      .describe('Бюджет промпта ответа, токенов (FR-50).'),
+    windowMaxTokens: z
       .number()
       .int()
-      .gte(200)
-      .lte(2000)
-      .describe('Длина сообщения посетителя, символов.'),
+      .gte(500)
+      .lte(8000)
+      .describe('Окно, токенов: при превышении — фолд (FR-45).'),
+    windowAfterFoldTokens: z
+      .number()
+      .int()
+      .gte(0)
+      .lte(7900)
+      .describe('Окно после фолда, токенов; меньше окна хотя бы на 100.'),
+    summaryLengthTokens: z
+      .number()
+      .int()
+      .gte(150)
+      .lte(1000)
+      .describe('Длина сводки, токенов (FR-48).'),
+    maxMessageTokens: z
+      .number()
+      .int()
+      .gte(100)
+      .lte(600)
+      .describe('Длина сообщения посетителя, токенов (FR-49).'),
     replyMaxTokens: z.number().int().gte(100).lte(800).describe('max_tokens ответа.'),
     replyTemperature: z.number().gte(0).lte(1).describe('temperature ответа, шаг 0,1.'),
-    summaryMaxTokens: z
-      .number()
-      .int()
-      .gte(200)
-      .lte(1000)
-      .describe('max_tokens фолда и компактинга.'),
     summaryTemperature: z
       .number()
       .gte(0)
@@ -124,7 +143,9 @@ export const settingsValuesSchema = z
     retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
   })
   .strict()
-  .describe('Изменяемые параметры (FR-30). Границы повторены в `AdminSettings.bounds`.');
+  .describe(
+    'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+  );
 
 export const promptsSchema = z
   .object({
@@ -144,29 +165,38 @@ export const updateSettingsRequestSchema = z
       .describe('Версия, которую клиент получил в последнем ответе (FR-35).'),
     values: z
       .object({
-        windowMaxPairs: z.number().int().gte(2).lte(20).describe('Окно, пар.'),
-        foldPairs: z.number().int().gte(1).lte(19).describe('Порция фолда, пар; меньше окна.'),
-        promptBudgetChars: z
+        promptBudgetTokens: z
           .number()
           .int()
-          .gte(4000)
-          .lte(24000)
-          .describe('Бюджет промпта ответа, символов (FR-31).'),
-        summaryMaxChars: z.number().int().gte(500).lte(2000).describe('Длина сводки, символов.'),
-        maxMessageLength: z
+          .gte(2000)
+          .lte(12000)
+          .describe('Бюджет промпта ответа, токенов (FR-50).'),
+        windowMaxTokens: z
           .number()
           .int()
-          .gte(200)
-          .lte(2000)
-          .describe('Длина сообщения посетителя, символов.'),
+          .gte(500)
+          .lte(8000)
+          .describe('Окно, токенов: при превышении — фолд (FR-45).'),
+        windowAfterFoldTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(7900)
+          .describe('Окно после фолда, токенов; меньше окна хотя бы на 100.'),
+        summaryLengthTokens: z
+          .number()
+          .int()
+          .gte(150)
+          .lte(1000)
+          .describe('Длина сводки, токенов (FR-48).'),
+        maxMessageTokens: z
+          .number()
+          .int()
+          .gte(100)
+          .lte(600)
+          .describe('Длина сообщения посетителя, токенов (FR-49).'),
         replyMaxTokens: z.number().int().gte(100).lte(800).describe('max_tokens ответа.'),
         replyTemperature: z.number().gte(0).lte(1).describe('temperature ответа, шаг 0,1.'),
-        summaryMaxTokens: z
-          .number()
-          .int()
-          .gte(200)
-          .lte(1000)
-          .describe('max_tokens фолда и компактинга.'),
         summaryTemperature: z
           .number()
           .gte(0)
@@ -175,7 +205,9 @@ export const updateSettingsRequestSchema = z
         retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
       })
       .strict()
-      .describe('Изменяемые параметры (FR-30). Границы повторены в `AdminSettings.bounds`.'),
+      .describe(
+        'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+      ),
     prompts: z
       .object({
         system: z.string().min(1).max(3000).describe('Системный промпт ответа.'),
@@ -205,29 +237,38 @@ export const adminSettingsSchema = z
       .describe('Время последнего сохранения; null, если не сохранялись.'),
     values: z
       .object({
-        windowMaxPairs: z.number().int().gte(2).lte(20).describe('Окно, пар.'),
-        foldPairs: z.number().int().gte(1).lte(19).describe('Порция фолда, пар; меньше окна.'),
-        promptBudgetChars: z
+        promptBudgetTokens: z
           .number()
           .int()
-          .gte(4000)
-          .lte(24000)
-          .describe('Бюджет промпта ответа, символов (FR-31).'),
-        summaryMaxChars: z.number().int().gte(500).lte(2000).describe('Длина сводки, символов.'),
-        maxMessageLength: z
+          .gte(2000)
+          .lte(12000)
+          .describe('Бюджет промпта ответа, токенов (FR-50).'),
+        windowMaxTokens: z
           .number()
           .int()
-          .gte(200)
-          .lte(2000)
-          .describe('Длина сообщения посетителя, символов.'),
+          .gte(500)
+          .lte(8000)
+          .describe('Окно, токенов: при превышении — фолд (FR-45).'),
+        windowAfterFoldTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(7900)
+          .describe('Окно после фолда, токенов; меньше окна хотя бы на 100.'),
+        summaryLengthTokens: z
+          .number()
+          .int()
+          .gte(150)
+          .lte(1000)
+          .describe('Длина сводки, токенов (FR-48).'),
+        maxMessageTokens: z
+          .number()
+          .int()
+          .gte(100)
+          .lte(600)
+          .describe('Длина сообщения посетителя, токенов (FR-49).'),
         replyMaxTokens: z.number().int().gte(100).lte(800).describe('max_tokens ответа.'),
         replyTemperature: z.number().gte(0).lte(1).describe('temperature ответа, шаг 0,1.'),
-        summaryMaxTokens: z
-          .number()
-          .int()
-          .gte(200)
-          .lte(1000)
-          .describe('max_tokens фолда и компактинга.'),
         summaryTemperature: z
           .number()
           .gte(0)
@@ -236,7 +277,9 @@ export const adminSettingsSchema = z
         retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
       })
       .strict()
-      .describe('Изменяемые параметры (FR-30). Границы повторены в `AdminSettings.bounds`.'),
+      .describe(
+        'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+      ),
     prompts: z
       .object({
         system: z.string().min(1).max(3000).describe('Системный промпт ответа.'),
@@ -245,38 +288,53 @@ export const adminSettingsSchema = z
       })
       .strict()
       .describe('Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.'),
+    promptTokens: z
+      .object({
+        exact: z.boolean(),
+        system: z.number().int().gte(0),
+        summarize: z.number().int().gte(0),
+        compact: z.number().int().gte(0),
+      })
+      .strict()
+      .describe(
+        'Длина действующих промптов в токенах (FR-51). `exact` — false, если токенизатор не загрузился\nи числа — оценка «символы / 3» (FR-53).\n',
+      ),
     defaults: z
       .object({
         values: z
           .object({
-            windowMaxPairs: z.number().int().gte(2).lte(20).describe('Окно, пар.'),
-            foldPairs: z.number().int().gte(1).lte(19).describe('Порция фолда, пар; меньше окна.'),
-            promptBudgetChars: z
+            promptBudgetTokens: z
               .number()
               .int()
-              .gte(4000)
-              .lte(24000)
-              .describe('Бюджет промпта ответа, символов (FR-31).'),
-            summaryMaxChars: z
+              .gte(2000)
+              .lte(12000)
+              .describe('Бюджет промпта ответа, токенов (FR-50).'),
+            windowMaxTokens: z
               .number()
               .int()
               .gte(500)
-              .lte(2000)
-              .describe('Длина сводки, символов.'),
-            maxMessageLength: z
+              .lte(8000)
+              .describe('Окно, токенов: при превышении — фолд (FR-45).'),
+            windowAfterFoldTokens: z
               .number()
               .int()
-              .gte(200)
-              .lte(2000)
-              .describe('Длина сообщения посетителя, символов.'),
+              .gte(0)
+              .lte(7900)
+              .describe('Окно после фолда, токенов; меньше окна хотя бы на 100.'),
+            summaryLengthTokens: z
+              .number()
+              .int()
+              .gte(150)
+              .lte(1000)
+              .describe('Длина сводки, токенов (FR-48).'),
+            maxMessageTokens: z
+              .number()
+              .int()
+              .gte(100)
+              .lte(600)
+              .describe('Длина сообщения посетителя, токенов (FR-49).'),
             replyMaxTokens: z.number().int().gte(100).lte(800).describe('max_tokens ответа.'),
             replyTemperature: z.number().gte(0).lte(1).describe('temperature ответа, шаг 0,1.'),
-            summaryMaxTokens: z
-              .number()
-              .int()
-              .gte(200)
-              .lte(1000)
-              .describe('max_tokens фолда и компактинга.'),
             summaryTemperature: z
               .number()
               .gte(0)
@@ -290,7 +348,9 @@ export const adminSettingsSchema = z
               .describe('Срок хранения разговора, дней.'),
           })
           .strict()
-          .describe('Изменяемые параметры (FR-30). Границы повторены в `AdminSettings.bounds`.'),
+          .describe(
+            'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+          ),
         prompts: z
           .object({
             system: z.string().min(1).max(3000).describe('Системный промпт ответа.'),
@@ -326,6 +386,11 @@ export const adminSettingsSchema = z
           .object({
             version: z.number().int().gte(1),
             changedAt: z.string().datetime({ offset: true }),
+            kind: z
+              .enum(['saved', 'convertedToTokens'])
+              .describe(
+                '`saved` — сохранение в админке; `convertedToTokens` — перевод настроек этапа 4 в токены\nпри первом чтении (FR-54).\n',
+              ),
             fields: z
               .array(
                 z
@@ -336,7 +401,7 @@ export const adminSettingsSchema = z
                   })
                   .strict(),
               )
-              .describe('Изменённые поля, например `values.windowMaxPairs` или `prompts.system`.'),
+              .describe('Изменённые поля, например `values.windowMaxTokens` или `prompts.system`.'),
           })
           .strict(),
       )
