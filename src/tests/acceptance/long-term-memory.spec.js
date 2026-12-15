@@ -1,0 +1,76 @@
+// Приёмочные тесты интерфейса этапа 6: настройка подгрузки и описание обработки данных.
+// Спецификация: docs/specs/long-term-memory.md. Изменять только по явному запросу инженера (DEV-03).
+// Тесты добавлены с разрешения инженера 2026-12-15.
+
+import { test, expect } from '@playwright/test';
+import { PRIVACY_NOTE } from './support/page.js';
+import {
+  ADMIN_PATH,
+  adminState,
+  stubAdmin,
+  stubAdminProblem,
+  field,
+  saveButton,
+} from './support/admin-page.js';
+
+// Состояние админки этапа 6: у параметров есть recallTokens (контракт 3.1.0).
+function stage6State() {
+  const state = adminState();
+  const values = { ...state.values, recallTokens: 500 };
+  return {
+    ...state,
+    values,
+    defaults: { ...state.defaults, values },
+    bounds: { ...state.bounds, recallTokens: { min: 0, max: 1000, step: 1 } },
+  };
+}
+
+test.describe('US-17. Настройка подгрузки', () => {
+  test('AC-75 Поле «Recall, tokens» сохраняется вместе с остальными параметрами', async ({
+    page,
+  }) => {
+    const saved = await stubAdmin(page, { state: stage6State() });
+    await page.goto(ADMIN_PATH);
+
+    const recall = field(page, 'Recall, tokens');
+    await expect(recall).toHaveValue('500');
+    await expect(page.getByText('0–1000', { exact: true })).toBeVisible();
+    const cost = page.getByText(/neurons per message/);
+    const costBefore = await cost.textContent();
+
+    await recall.fill('0');
+    await expect(cost).not.toHaveText(costBefore);
+    await saveButton(page).click();
+
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0].values.recallTokens).toBe(0);
+  });
+
+  test('AC-75 Значение вне границ отмечается у поля', async ({ page }) => {
+    await stubAdmin(page, {
+      state: stage6State(),
+      onSave: () =>
+        stubAdminProblem(400, 'VALIDATION_ERROR', {
+          field: 'values.recallTokens',
+          detail: 'Recall, tokens must be from 0 to 1000.',
+        }),
+    });
+    await page.goto(ADMIN_PATH);
+
+    await field(page, 'Recall, tokens').fill('1200');
+    await saveButton(page).click();
+
+    await expect(field(page, 'Recall, tokens')).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+test.describe('US-16. Описание обработки данных', () => {
+  test('AC-81 Описание обработки упоминает факты', async ({ page }) => {
+    await page.goto('/');
+
+    const note = page.getByText(PRIVACY_NOTE, { exact: false });
+    await expect(note).toContainText(
+      'simplegram is a personal, non-commercial study project. Your messages, a short summary and key facts from them are stored on Cloudflare',
+    );
+  });
+});
