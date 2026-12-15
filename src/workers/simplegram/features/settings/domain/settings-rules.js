@@ -1,6 +1,6 @@
 // Правила настроек чата (docs/specs/admin.md, docs/specs/tokens.md, ADR-0006, ADR-0007): границы,
 // согласование значений, журнал. Чистые функции: одна и та же проверка при сохранении и при каждом
-// чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44).
+// чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44); с этапа 6 — подгрузка (FR-65).
 
 export const SETTINGS_BOUNDS = Object.freeze({
   promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
@@ -13,6 +13,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   replyTemperature: { min: 0, max: 1, step: 0.1 },
   summaryTemperature: { min: 0, max: 1, step: 0.1 },
   retentionDays: { min: 1, max: 7, step: 1 },
+  recallTokens: { min: 0, max: 1000, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
@@ -33,6 +34,7 @@ const LABELS = Object.freeze({
   replyTemperature: 'Reply temperature',
   summaryTemperature: 'Summary temperature',
   retentionDays: 'Retention',
+  recallTokens: 'Recall',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -58,13 +60,14 @@ function checkPrompt(name, text) {
 }
 
 // Наименьший бюджет (FR-50, FM-007): системный промпт, сводка наибольшей длины, полное окно
-// и сообщение наибольшей длины, в токенах.
+// сообщение наибольшей длины и блок «Из памяти» (FR-65), в токенах.
 export function minimumPromptBudget(values, systemTokens) {
   return (
     systemTokens +
     values.summaryLengthTokens +
     values.windowMaxTokens +
     values.maxMessageTokens +
+    (values.recallTokens ?? 0) +
     BUDGET_RESERVE_TOKENS
   );
 }
@@ -83,7 +86,7 @@ function checkConsistency(values, prompts, countTokens) {
   if (values.promptBudgetTokens < minimum) {
     return invalid(
       'values.promptBudgetTokens',
-      `Prompt budget must be at least ${minimum} tokens: system prompt, summary, window and message must fit.`,
+      `Prompt budget must be at least ${minimum} tokens: system prompt, summary, window, message and recall must fit.`,
     );
   }
   return null;
@@ -130,6 +133,10 @@ export function diffSettings(before, after) {
 export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
 }
+
+// Настройки этапов 4–5 сохранены без recallTokens (этап 6): действует значение по умолчанию (FR-65).
+export const withRecallDefault = (values, defaults) =>
+  values.recallTokens === undefined ? { ...values, recallTokens: defaults.recallTokens } : values;
 
 // Значения этапа 4 (в символах и парах) узнаются по полю окна в парах (FR-54).
 export const isStage4Values = (values) =>

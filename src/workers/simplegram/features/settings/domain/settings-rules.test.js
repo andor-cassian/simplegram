@@ -6,6 +6,7 @@ import {
   isStage4Values,
   minimumPromptBudget,
   validateSettings,
+  withRecallDefault,
 } from './settings-rules.js';
 
 const values = {
@@ -18,6 +19,7 @@ const values = {
   replyTemperature: 0.3,
   summaryTemperature: 0.2,
   retentionDays: 7,
+  recallTokens: 500,
 };
 const prompts = { system: 'System.', summarize: 'Summarize.', compact: 'Compact.' };
 
@@ -80,8 +82,29 @@ describe('validateSettings (FR-30, FR-32, FR-44, FR-50)', () => {
     });
 
     expect(result).toMatchObject({ ok: false, field: 'values.promptBudgetTokens' });
-    expect(result.detail).toContain('4000');
-    expect(minimumPromptBudget(values, 2000)).toBe(2000 + 500 + 4000 + 400 + 100);
+    expect(result.detail).toContain('4500');
+    expect(minimumPromptBudget(values, 2000)).toBe(2000 + 500 + 4000 + 400 + 500 + 100);
+  });
+
+  it('counts the recall block in the minimum budget (FR-65)', () => {
+    const result = check({
+      values: { promptBudgetTokens: 6000, recallTokens: 1000 },
+      prompts: { system: 's'.repeat(265) },
+    });
+    expect(result).toMatchObject({ ok: false, field: 'values.promptBudgetTokens' });
+    expect(
+      check({
+        values: { promptBudgetTokens: 6000, recallTokens: 0 },
+        prompts: { system: 's'.repeat(265) },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it('keeps recall within 0–1000 tokens (FR-65)', () => {
+    expect(check({ values: { recallTokens: 1200 } })).toMatchObject({
+      field: 'values.recallTokens',
+    });
+    expect(check({ values: { recallTokens: -1 } })).toMatchObject({ field: 'values.recallTokens' });
   });
 
   it('skips the budget check without a token count, keeping saved settings (FR-53)', () => {
@@ -127,6 +150,15 @@ describe('change log (FR-38)', () => {
     expect(changes).toHaveLength(20);
     expect(changes[0].version).toBe(21);
     expect(changes.at(-1).version).toBe(2);
+  });
+});
+
+describe('settings saved before stage 6 (FR-65)', () => {
+  it('get the default recall, saved recall is kept', () => {
+    const { recallTokens, ...stage5 } = values;
+    expect(withRecallDefault(stage5, values)).toEqual(values);
+    expect(withRecallDefault({ ...values, recallTokens: 0 }, values).recallTokens).toBe(0);
+    expect(recallTokens).toBe(500);
   });
 });
 
