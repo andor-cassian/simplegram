@@ -3,7 +3,8 @@
 // модель здесь не вызывается.
 //
 // Формат промпта ответа (AI-09, AI-10): неизменный системный промпт первым; сводка — отдельным
-// сообщением system в виде JSON-данных; пары окна — сообщениями user и assistant; новый вопрос последним.
+// сообщением system в виде JSON-данных; блок «Из памяти» (этап 6, FR-63) — сообщением system после
+// сводки; пары окна — сообщениями user и assistant; новый вопрос последним.
 // Ответ ассистента передаётся тем же JSON {"reply": …}, что модель вернула, чтобы не сбивать формат.
 //
 // Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
@@ -30,10 +31,11 @@ const pairMessages = ({ text, reply }) => [
 ];
 
 // Сообщения для ответа модели на новый вопрос.
-export function buildReplyMessages({ systemPrompt, summary, window, question }) {
+export function buildReplyMessages({ systemPrompt, summary, recall, window, question }) {
   return [
     { role: 'system', content: systemPrompt },
     ...(summary ? [{ role: 'system', content: summaryContent(summary) }] : []),
+    ...(recall ? [{ role: 'system', content: recall }] : []),
     ...window.flatMap(pairMessages),
     { role: 'user', content: question },
   ];
@@ -54,14 +56,15 @@ export const summaryTokens = (countTokens, summary) =>
 export const windowTokens = (window) => window.reduce((total, { tokens }) => total + tokens, 0);
 
 // Токены промпта ответа из уже посчитанных частей:
-// { systemTokens, summaryTokens, window: [{ tokens }], questionTokens } — по messageTokens.
+// { systemTokens, summaryTokens, window: [{ tokens }], questionTokens, recallTokens? } — по messageTokens.
 export function replyPromptTokens(parts) {
   return (
     TOKEN_OVERHEAD.prompt +
     parts.systemTokens +
     parts.summaryTokens +
     windowTokens(parts.window) +
-    parts.questionTokens
+    parts.questionTokens +
+    (parts.recallTokens ?? 0)
   );
 }
 
