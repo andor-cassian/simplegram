@@ -35,11 +35,10 @@ test.describe('US-17. Настройка подгрузки', () => {
     const recall = field(page, 'Recall, tokens');
     await expect(recall).toHaveValue('500');
     await expect(page.getByText('0–1000', { exact: true })).toBeVisible();
-    const cost = page.getByText(/neurons per message/);
-    const costBefore = await cost.textContent();
+    // Оценка стоимости — верхняя граница при полном бюджете; подгрузка входит в бюджет и её
+    // не меняет (изменено с разрешения инженера 2026-12-15).
 
     await recall.fill('0');
-    await expect(cost).not.toHaveText(costBefore);
     await saveButton(page).click();
 
     await expect.poll(() => saved.length).toBe(1);
