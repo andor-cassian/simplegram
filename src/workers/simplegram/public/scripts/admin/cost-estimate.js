@@ -5,8 +5,9 @@
 
 export const NEURONS_PER_MILLION = Object.freeze({ input: 24_545, output: 77_273 });
 export const DAILY_FREE_NEURONS = 10_000;
-// max_tokens вызова сводки — длина сводки + 100 (FR-44).
-const SUMMARY_MAX_TOKENS_RESERVE = 100;
+// max_tokens вызова сводки — длина сводки + 100 (FR-44) + 700 на факты (этап 6, FR-66).
+// Блок «Из памяти» входит в бюджет промпта ответа (FR-65), поэтому верхнюю оценку не меняет.
+const SUMMARY_MAX_TOKENS_RESERVE = 100 + 700;
 
 const neurons = (inputTokens, outputTokens) =>
   (inputTokens * NEURONS_PER_MILLION.input + outputTokens * NEURONS_PER_MILLION.output) / 1_000_000;
