@@ -141,10 +141,19 @@ export const settingsValuesSchema = z
       .lte(1)
       .describe('temperature фолда и компактинга, шаг 0,1.'),
     retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
+    recallTokens: z
+      .number()
+      .int()
+      .gte(0)
+      .lte(1000)
+      .describe(
+        'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+      )
+      .optional(),
   })
   .strict()
   .describe(
-    'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
   );
 
 export const promptsSchema = z
@@ -203,10 +212,19 @@ export const updateSettingsRequestSchema = z
           .lte(1)
           .describe('temperature фолда и компактинга, шаг 0,1.'),
         retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
+        recallTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(1000)
+          .describe(
+            'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -275,10 +293,19 @@ export const adminSettingsSchema = z
           .lte(1)
           .describe('temperature фолда и компактинга, шаг 0,1.'),
         retentionDays: z.number().int().gte(1).lte(7).describe('Срок хранения разговора, дней.'),
+        recallTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(1000)
+          .describe(
+            'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -346,10 +373,19 @@ export const adminSettingsSchema = z
               .gte(1)
               .lte(7)
               .describe('Срок хранения разговора, дней.'),
+            recallTokens: z
+              .number()
+              .int()
+              .gte(0)
+              .lte(1000)
+              .describe(
+                'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+              )
+              .optional(),
           })
           .strict()
           .describe(
-            'Изменяемые параметры (FR-30, FR-44). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100.\n',
+            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
           ),
         prompts: z
           .object({
@@ -376,7 +412,12 @@ export const adminSettingsSchema = z
         browserTimeoutSeconds: z.number().int(),
         rateLimitRequests: z.number().int(),
         rateLimitPeriodSeconds: z.number().int(),
-        historyMaxPairs: z.number().int(),
+        historyMaxPairs: z
+          .number()
+          .int()
+          .describe(
+            'Сколько последних пар показывает история; хранятся все пары разговора (FR-56, FR-57).',
+          ),
       })
       .strict()
       .describe('Параметры только для чтения (FR-33).'),
