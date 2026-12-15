@@ -214,15 +214,17 @@ export class ConversationTables {
     return row?.reply ?? null;
   }
 
-  // Последние limit пар от старых к новым и признак, что есть более ранние (FR-57).
+  // Последние limit пар от старых к новым и признак, что были более ранние (FR-57). Номер самой
+  // ранней пары больше 0 — пары удалены прежним лимитом 100 этапов 3–5 (FR-67, AUD-2026-005).
   history(limit) {
     const rows = this.#exec(
-      `SELECT text, reply FROM pairs ORDER BY seq DESC LIMIT ?`,
+      `SELECT seq, text, reply FROM pairs ORDER BY seq DESC LIMIT ?`,
       limit + 1,
     ).toArray();
+    const shown = rows.slice(0, limit).reverse();
     return {
-      messages: rows.slice(0, limit).reverse(),
-      truncated: rows.length > limit,
+      messages: shown.map(({ text, reply }) => ({ text, reply })),
+      truncated: rows.length > limit || (shown[0]?.seq ?? 0) > 0,
     };
   }
 

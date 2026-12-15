@@ -145,6 +145,8 @@ describe('ConversationTables', () => {
         { text: 'q2', reply: 'a2' },
       ]);
       expect(await storage.list()).toEqual(new Map());
+      // Пара 0 была удалена прежним лимитом 100: история отмечает, что были более ранние.
+      expect(tables.history(10).truncated).toBe(true);
     });
   });
 });
