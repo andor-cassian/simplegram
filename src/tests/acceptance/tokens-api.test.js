@@ -7,6 +7,7 @@
 
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
+import { seedStage5Conversation, sql } from './support/memory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import summarizePrompt from '../../prompts/web-chat/summarize.md';
 import compactPrompt from '../../prompts/web-chat/compact.md';
@@ -32,7 +33,6 @@ afterEach(async () => {
 });
 
 const replyInputs = (ai) => inputsOf(ai).filter((input) => !isSummaryCall(input));
-const conversationStub = (id) => env.CONVERSATIONS.get(env.CONVERSATIONS.idFromString(id));
 const logEvents = (spy) =>
   spy.mock.calls
     .map(([line]) => {
@@ -73,7 +73,8 @@ describe('US-12. Лимиты памяти в токенах', () => {
     expect(ai.run).toHaveBeenCalledTimes(2);
     const [fold, reply] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
-    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100);
+    // + 700 — запас на факты (этап 6, FR-66; изменено с разрешения инженера 2026-12-15).
+    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100 + 700);
     const foldText = JSON.stringify(fold.messages);
     for (const question of numbered(1, 3)) expect(foldText).toContain(question);
     expect(foldText).not.toContain('question 04');
@@ -198,19 +199,15 @@ describe('US-13. Длина сообщения в токенах', () => {
   });
 
   it('AC-61 разговор, начатый до этапа 5: пары считаются без лишних вызовов модели', async () => {
-    const id = await chat(scriptedAi(), ['My name is Ann', 'I live in Berlin']);
-    const stub = conversationStub(id);
-    // Как у разговора этапов 3–4: у пар и сводки нет числа токенов.
-    await runInDurableObject(stub, async (_, state) => {
-      const window = await state.storage.get('window');
-      await state.storage.put(
-        'window',
-        window.map(({ text, reply }) => ({ text, reply })),
-      );
-      const meta = await state.storage.get('meta');
-      delete meta.summaryTokens;
-      await state.storage.put('meta', meta);
-    });
+    // Как у разговора этапов 3–4: прежнее хранилище key-value, у пар и сводки нет числа токенов.
+    // Подготовка изменена на этапе 6 с разрешения инженера 2026-12-15: окно теперь в таблице state.
+    const id = await seedStage5Conversation(
+      [
+        { text: 'My name is Ann', reply: 'Nice to meet you, Ann.' },
+        { text: 'I live in Berlin', reply: 'Berlin is a great city.' },
+      ],
+      { windowSize: 2 },
+    );
 
     const ai = scriptedAi();
     expect((await request(ai, { text: 'What is my name?', conversationId: id })).status).toBe(200);
@@ -221,7 +218,8 @@ describe('US-13. Длина сообщения в токенах', () => {
       'I live in Berlin',
       'What is my name?',
     ]);
-    const window = await runInDurableObject(stub, (_, state) => state.storage.get('window'));
+    const [row] = await sql(id, "SELECT value FROM state WHERE key = 'window'");
+    const window = JSON.parse(row.value);
     expect(window).toHaveLength(3);
     for (const pair of window) expect(pair.tokens).toBeGreaterThan(0);
   });

@@ -82,6 +82,43 @@ describe('buildReplyMessages (FR-10, AI-09, AI-10)', () => {
   });
 });
 
+describe('recall block in the reply prompt (FR-63, ADR-0008)', () => {
+  it('goes as a system message after the summary and before the window', () => {
+    const messages = buildReplyMessages({
+      systemPrompt: 'system',
+      summary: 'Earlier summary.',
+      recall: 'Recalled block',
+      window: pairs(1),
+      question: 'q2',
+    });
+    expect(messages.map(({ role }) => role)).toEqual([
+      'system',
+      'system',
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(messages[2]).toEqual({ role: 'system', content: 'Recalled block' });
+  });
+
+  it('is left out when empty', () => {
+    const messages = buildReplyMessages({
+      systemPrompt: 'system',
+      summary: '',
+      recall: '',
+      window: [],
+      question: 'q',
+    });
+    expect(messages).toHaveLength(2);
+  });
+
+  it('adds its tokens to the reply prompt', () => {
+    const base = parts(pairs(2));
+    expect(replyPromptTokens({ ...base, recallTokens: 300 })).toBe(replyPromptTokens(base) + 300);
+  });
+});
+
 describe('token counts (FR-43, FR-46)', () => {
   it('adds the per-message overhead to the content', () => {
     expect(messageTokens(countChars, 'Hello')).toBe(5 + TOKEN_OVERHEAD.message);

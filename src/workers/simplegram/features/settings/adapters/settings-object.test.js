@@ -131,3 +131,60 @@ describe('Settings', () => {
     );
   });
 });
+
+describe('Settings: recall (stage 6, FR-65)', () => {
+  const put = (body) =>
+    app.request(
+      'http://localhost/api/v1/admin/settings',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': IP },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+  const read = async () =>
+    (await app.request('http://localhost/api/v1/admin/settings', {}, env)).json();
+
+  it('gives settings saved before stage 6 the default recall', async () => {
+    const { recallTokens, ...stage5Values } = DEFAULT_SETTINGS.values;
+    await runInDurableObject(settingsStub(env.SETTINGS), (_, state) =>
+      state.storage.put('state', {
+        version: 3,
+        updatedAt: '2026-12-14T10:00:00.000Z',
+        values: { ...stage5Values, windowMaxTokens: 3000 },
+        prompts: DEFAULT_SETTINGS.prompts,
+      }),
+    );
+
+    const state = await read();
+
+    expect(state.version).toBe(3);
+    expect(state.values).toMatchObject({ windowMaxTokens: 3000, recallTokens });
+  });
+
+  it('keeps the saved recall when a save does not send it', async () => {
+    const first = await read();
+    expect(
+      (
+        await put({
+          version: first.version,
+          values: { ...first.values, recallTokens: 200 },
+          prompts: first.prompts,
+        })
+      ).status,
+    ).toBe(200);
+
+    const second = await read();
+    const { recallTokens, ...withoutRecall } = second.values;
+    expect(recallTokens).toBe(200);
+    const saved = await put({
+      version: second.version,
+      values: { ...withoutRecall, windowMaxTokens: 3000 },
+      prompts: second.prompts,
+    });
+
+    expect(saved.status).toBe(200);
+    expect((await read()).values).toMatchObject({ windowMaxTokens: 3000, recallTokens: 200 });
+  });
+});

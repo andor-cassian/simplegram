@@ -2,7 +2,8 @@
 // Хранит версию, время, значения, промпты и журнал 20 изменений. Методы вызываются по RPC
 // и возвращают результат данными, как у объекта разговора (ADR-0005).
 // С этапа 5 параметры памяти — в токенах; настройки этапа 4 переводятся при первом чтении (FR-54),
-// длины промптов считаются токенизатором (FR-51, ADR-0007).
+// длины промптов считаются токенизатором (FR-51, ADR-0007). С этапа 6 — подгрузка recallTokens (FR-65):
+// у сохранённых раньше настроек — значение по умолчанию; не переданное при сохранении — прежнее.
 
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
@@ -14,6 +15,7 @@ import {
   diffSettings,
   isStage4Values,
   validateSettings,
+  withRecallDefault,
 } from '../domain/settings-rules.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 
@@ -57,6 +59,7 @@ export class Settings extends DurableObject {
     let stored = await storage.get(STATE_KEY);
     if (!stored) return { ...defaultState(), fallback: false };
     if (isStage4Values(stored.values)) stored = await this.#convertStage4(stored, storage);
+    stored = { ...stored, values: withRecallDefault(stored.values, DEFAULT_SETTINGS.values) };
     const checked = validateSettings(stored, tokenizer.exact ? tokenizer.count : null);
     if (checked.ok) return { ...stored, ...checked.settings, fallback: false };
     return {
@@ -92,8 +95,13 @@ export class Settings extends DurableObject {
   // RPC: сохранить. { status: 'ok', state, fields } | { status: 'invalid', field, detail } | { status: 'conflict' }.
   // Проверка версии, запись настроек и журнала — одна транзакция (FR-35, FM-014, TM-022).
   // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
-  async save({ version, values, prompts }) {
+  async save({ version, values: sent, prompts }) {
     const tokenizer = openTokenizer();
+    // recallTokens необязателен в запросе (контракт 3.1.0): если его нет — сохраняется прежнее значение.
+    const values =
+      sent.recallTokens === undefined
+        ? { ...sent, recallTokens: (await this.#current(tokenizer)).values.recallTokens }
+        : sent;
     const checked = validateSettings({ values, prompts }, tokenizer.count);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
 

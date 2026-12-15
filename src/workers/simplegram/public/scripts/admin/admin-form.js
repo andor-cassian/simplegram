@@ -1,9 +1,17 @@
 // Форма админки: поля параметров и промптов, заполнение, чтение, ошибки у полей (FR-29…FR-32).
 // С этапа 5 параметры памяти — в токенах, под промптом — его длина в токенах (FR-44, FR-51).
 // Тексты промптов выводятся только как значение поля ввода, без разбора HTML (TM-021).
+// С этапа 6 — подгрузка из долговременной памяти (FR-65). Поле, которого сервер не прислал
+// (сервер старше этапа 6), скрывается и не отправляется (контракт 3.1.0: recallTokens необязателен).
 
 export const FIELD_GROUPS = Object.freeze({
-  memory: ['promptBudgetTokens', 'windowMaxTokens', 'windowAfterFoldTokens', 'summaryLengthTokens'],
+  memory: [
+    'promptBudgetTokens',
+    'windowMaxTokens',
+    'windowAfterFoldTokens',
+    'summaryLengthTokens',
+    'recallTokens',
+  ],
   limits: ['maxMessageTokens', 'retentionDays'],
   model: ['replyMaxTokens', 'replyTemperature', 'summaryTemperature'],
 });
@@ -80,6 +88,10 @@ const promptInput = (root, name) => root.querySelector(`#prompt-${name}`);
 export function fillForm(root, { values, prompts, bounds, promptTokens }, texts) {
   for (const name of VALUE_NAMES) {
     const input = valueInput(root, name);
+    const known = name in bounds && values[name] !== undefined;
+    input.closest('.field').hidden = !known;
+    input.disabled = !known;
+    if (!known) continue;
     const { min, max, step } = bounds[name];
     Object.assign(input, { min, max, step, value: String(values[name]) });
     root.querySelector(`#${name}-range`).textContent = texts.range(min, max);
@@ -99,7 +111,7 @@ export function setPrompt(root, name, text) {
 
 export function fillValues(root, values) {
   VALUE_NAMES.forEach((name) => {
-    valueInput(root, name).value = String(values[name]);
+    if (values[name] !== undefined) valueInput(root, name).value = String(values[name]);
   });
 }
 
@@ -109,7 +121,10 @@ const toNumber = (text) => (text.trim() === '' ? null : Number(text));
 export function readForm(root) {
   return {
     values: Object.fromEntries(
-      VALUE_NAMES.map((name) => [name, toNumber(valueInput(root, name).value)]),
+      VALUE_NAMES.filter((name) => !valueInput(root, name).disabled).map((name) => [
+        name,
+        toNumber(valueInput(root, name).value),
+      ]),
     ),
     prompts: Object.fromEntries(PROMPT_NAMES.map((name) => [name, promptInput(root, name).value])),
   };

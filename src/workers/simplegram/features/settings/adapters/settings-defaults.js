@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     replyTemperature: reply.temperature,
     summaryTemperature: fold.temperature,
     retentionDays: MEMORY_POLICY.retentionDays,
+    recallTokens: MEMORY_POLICY.recallTokens,
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
@@ -43,13 +44,15 @@ export const READ_ONLY = Object.freeze({
   historyMaxPairs: MEMORY_POLICY.historyMaxPairs,
 });
 
-// Запас max_tokens вызова сводки сверх длины сводки — на JSON-обёртку ответа (FR-44).
+// Запас max_tokens вызова сводки сверх длины сводки — на JSON-обёртку ответа (FR-44)
+// и на список фактов долговременной памяти (этап 6, FR-66).
 export const SUMMARY_MAX_TOKENS_RESERVE = 100;
+export const FACTS_MAX_TOKENS_RESERVE = 700;
 
 // Настройки в виде, который понимает чат: политика памяти, промпты, параметры вызовов модели.
 export function toChatSettings({ values, prompts }) {
   const summaryCall = {
-    maxTokens: values.summaryLengthTokens + SUMMARY_MAX_TOKENS_RESERVE,
+    maxTokens: values.summaryLengthTokens + SUMMARY_MAX_TOKENS_RESERVE + FACTS_MAX_TOKENS_RESERVE,
     temperature: values.summaryTemperature,
   };
   return {
@@ -61,6 +64,7 @@ export function toChatSettings({ values, prompts }) {
       summaryLengthTokens: values.summaryLengthTokens,
       maxMessageTokens: values.maxMessageTokens,
       retentionDays: values.retentionDays,
+      recallTokens: values.recallTokens,
     },
     prompts,
     modelConfig: {

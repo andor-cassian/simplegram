@@ -1,0 +1,262 @@
+// Таблицы SQLite Durable Object разговора (этап 6, ADR-0008): протокол всех пар, факты,
+// индекс поиска FTS5 и состояние (метаданные и окно). Только этот модуль пишет SQL.
+//
+// Все значения передаются в sql.exec параметрами, SQL без склейки текста (SEC-04, TM-029).
+// Сообщение записывается одной синхронной транзакцией: пара, факты, индекс и состояние вместе
+// или ничего (FR-60, FM-033). Разговоры этапов 3–5 в хранилище key-value переносятся при первом
+// обращении (FR-67, FM-032).
+
+import { estimateTokens } from '../../../../../platform/tokenizer/estimate.js';
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS pairs (
+     seq INTEGER PRIMARY KEY,
+     text TEXT NOT NULL,
+     reply TEXT NOT NULL,
+     tokens INTEGER,
+     idempotency_key TEXT
+   )`,
+  `CREATE INDEX IF NOT EXISTS pairs_idempotency_key ON pairs (idempotency_key)`,
+  `CREATE TABLE IF NOT EXISTS facts (
+     id INTEGER PRIMARY KEY,
+     kind TEXT NOT NULL,
+     text TEXT NOT NULL,
+     norm TEXT NOT NULL UNIQUE,
+     tokens INTEGER NOT NULL,
+     first_pair INTEGER NOT NULL,
+     last_pair INTEGER NOT NULL
+   )`,
+  `CREATE VIRTUAL TABLE IF NOT EXISTS memory_index USING fts5(
+     body, source UNINDEXED, ref UNINDEXED,
+     tokenize = 'unicode61 remove_diacritics 2'
+   )`,
+];
+
+// Сколько записей отдаёт поиск: дальше отбор по бюджету в домене (FR-62, FM-036).
+const SEARCH_LIMIT = 20;
+// Ключи хранилища key-value этапов 3–5 (ADR-0005).
+const LEGACY_META = 'meta';
+const LEGACY_WINDOW = 'window';
+const LEGACY_PAIR_PREFIX = 'pair:';
+// Пара без сохранённого числа токенов (запасной режим, FR-53): оценка сверху для отбора.
+const PAIR_ESTIMATE_OVERHEAD = 20;
+
+const pairBody = ({ text, reply }) => `${text}\n${reply}`;
+
+export class ConversationTables {
+  #storage;
+  #ready = false;
+
+  constructor(storage) {
+    this.#storage = storage;
+  }
+
+  #exec(query, ...bindings) {
+    return this.#storage.sql.exec(query, ...bindings);
+  }
+
+  #ensureSchema() {
+    if (this.#ready) return;
+    this.#storage.transactionSync(() => {
+      for (const statement of SCHEMA) this.#exec(statement);
+    });
+    this.#ready = true;
+  }
+
+  // После deleteAll таблиц больше нет: схема создаётся заново при следующем обращении.
+  forget() {
+    this.#ready = false;
+  }
+
+  // Таблицы ещё не созданы: разговора нет. Чтение их не создаёт — неизвестный разговор
+  // остаётся пустым (TM-011).
+  #hasSchema() {
+    if (this.#ready) return true;
+    const [row] = this.#exec(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'state'`,
+    ).toArray();
+    this.#ready = Boolean(row);
+    return this.#ready;
+  }
+
+  #readState() {
+    if (!this.#hasSchema()) return null;
+    const rows = this.#exec(`SELECT key, value FROM state`).toArray();
+    const state = Object.fromEntries(rows.map(({ key, value }) => [key, JSON.parse(value)]));
+    return state.meta ? { meta: state.meta, window: state.window ?? [] } : null;
+  }
+
+  // Состояние разговора { meta, window } или null. Разговор этапов 3–5 сначала переносится.
+  // Возвращает и migratedPairs — число перенесённых пар (для журнала), если перенос был.
+  async load() {
+    const state = this.#readState();
+    const legacyMeta = await this.#storage.get(LEGACY_META);
+    if (!legacyMeta) return { state, migratedPairs: undefined };
+    if (state) {
+      // Перенос уже записан, но старые ключи не удалились (FM-032): удалить сейчас.
+      await this.#deleteLegacy();
+      return { state, migratedPairs: undefined };
+    }
+    const migratedPairs = await this.#migrate(legacyMeta);
+    return { state: this.#readState(), migratedPairs };
+  }
+
+  async #migrate(legacyMeta) {
+    const window = (await this.#storage.get(LEGACY_WINDOW)) ?? [];
+    const legacyPairs = await this.#storage.list({ prefix: LEGACY_PAIR_PREFIX });
+    const pairs = [...legacyPairs].map(([key, pair]) => ({
+      seq: Number(key.slice(LEGACY_PAIR_PREFIX.length)),
+      ...pair,
+    }));
+    // firstSequence этапа 3 не нужен: протокол хранит все пары (FR-56).
+    const meta = { ...legacyMeta };
+    delete meta.firstSequence;
+    this.#ensureSchema();
+    this.#storage.transactionSync(() => {
+      for (const pair of pairs) this.#insertPair(pair);
+      this.#writeState(meta, window);
+    });
+    await this.#deleteLegacy();
+    return pairs.length;
+  }
+
+  async #deleteLegacy() {
+    const legacyPairs = await this.#storage.list({ prefix: LEGACY_PAIR_PREFIX });
+    await this.#storage.delete([LEGACY_META, LEGACY_WINDOW, ...legacyPairs.keys()]);
+  }
+
+  #writeState(meta, window) {
+    let rowsWritten = 0;
+    for (const [key, value] of [
+      ['meta', meta],
+      ['window', window],
+    ]) {
+      rowsWritten += this.#exec(
+        `INSERT INTO state (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        key,
+        JSON.stringify(value),
+      ).rowsWritten;
+    }
+    return rowsWritten;
+  }
+
+  #insertPair({ seq, text, reply, tokens, key }) {
+    const pair = this.#exec(
+      `INSERT OR IGNORE INTO pairs (seq, text, reply, tokens, idempotency_key)
+       VALUES (?, ?, ?, ?, ?) RETURNING seq`,
+      seq,
+      text,
+      reply,
+      tokens ?? null,
+      key ?? null,
+    );
+    const inserted = pair.toArray().length > 0;
+    let rowsWritten = pair.rowsWritten;
+    if (inserted) {
+      rowsWritten += this.#exec(
+        `INSERT INTO memory_index (body, source, ref) VALUES (?, 'pair', ?)`,
+        pairBody({ text, reply }),
+        seq,
+      ).rowsWritten;
+    }
+    return rowsWritten;
+  }
+
+  // Новые факты; повтор по нормализованному тексту не сохраняется (FR-59). Возвращает число новых.
+  #insertFacts(facts, range) {
+    let saved = 0;
+    let rowsWritten = 0;
+    for (const fact of facts) {
+      const cursor = this.#exec(
+        `INSERT OR IGNORE INTO facts (kind, text, norm, tokens, first_pair, last_pair)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+        fact.kind,
+        fact.text,
+        fact.norm,
+        fact.tokens,
+        range.first,
+        range.last,
+      );
+      const [row] = cursor.toArray();
+      rowsWritten += cursor.rowsWritten;
+      if (!row) continue;
+      saved += 1;
+      rowsWritten += this.#exec(
+        `INSERT INTO memory_index (body, source, ref) VALUES (?, 'fact', ?)`,
+        fact.text,
+        row.id,
+      ).rowsWritten;
+    }
+    return { saved, rowsWritten };
+  }
+
+  // Сообщение одной транзакцией (FR-60). message: { meta, window, pair: { seq, text, reply,
+  // tokens?, key? }, facts: [{ kind, text, norm, tokens }], factRange: { first, last } }.
+  // → { factsSaved, rowsWritten }.
+  saveMessage({ meta, window, pair, facts = [], factRange }) {
+    this.#ensureSchema();
+    return this.#storage.transactionSync(() => {
+      let rowsWritten = this.#insertPair(pair);
+      const inserted = facts.length > 0 ? this.#insertFacts(facts, factRange) : { saved: 0 };
+      rowsWritten += (inserted.rowsWritten ?? 0) + this.#writeState(meta, window);
+      return { factsSaved: inserted.saved, rowsWritten };
+    });
+  }
+
+  // Сохранённый ответ на запрос с этим Idempotency-Key или null (FR-69).
+  findReplyByKey(key) {
+    const [row] = this.#exec(
+      `SELECT reply FROM pairs WHERE idempotency_key = ? LIMIT 1`,
+      key,
+    ).toArray();
+    return row?.reply ?? null;
+  }
+
+  // Последние limit пар от старых к новым и признак, что были более ранние (FR-57). Номер самой
+  // ранней пары больше 0 — пары удалены прежним лимитом 100 этапов 3–5 (FR-67, AUD-2026-005).
+  history(limit) {
+    const rows = this.#exec(
+      `SELECT seq, text, reply FROM pairs ORDER BY seq DESC LIMIT ?`,
+      limit + 1,
+    ).toArray();
+    const shown = rows.slice(0, limit).reverse();
+    return {
+      messages: shown.map(({ text, reply }) => ({ text, reply })),
+      truncated: rows.length > limit || (shown[0]?.seq ?? 0) > 0,
+    };
+  }
+
+  // Поиск FTS5 по фактам и парам с номером меньше beforeSequence (вне окна), по релевантности
+  // (FR-61). expression — выражение MATCH из домена, передаётся параметром.
+  search(expression, beforeSequence) {
+    const rows = this.#exec(
+      `SELECT m.source AS source, p.text AS pair_text, p.reply AS reply, p.tokens AS pair_tokens,
+              f.text AS fact_text, f.tokens AS fact_tokens
+       FROM memory_index AS m
+       LEFT JOIN pairs AS p ON m.source = 'pair' AND p.seq = m.ref
+       LEFT JOIN facts AS f ON m.source = 'fact' AND f.id = m.ref
+       WHERE memory_index MATCH ? AND NOT (m.source = 'pair' AND m.ref >= ?)
+       ORDER BY m.rank
+       LIMIT ?`,
+      expression,
+      beforeSequence,
+      SEARCH_LIMIT,
+    ).toArray();
+    return rows.map(toHit).filter(Boolean);
+  }
+}
+
+function toHit(row) {
+  if (row.source === 'fact' && row.fact_text !== null) {
+    return { source: 'fact', text: row.fact_text, tokens: row.fact_tokens };
+  }
+  if (row.source === 'pair' && row.pair_text !== null) {
+    const tokens =
+      row.pair_tokens ??
+      estimateTokens(pairBody({ text: row.pair_text, reply: row.reply })) + PAIR_ESTIMATE_OVERHEAD;
+    return { source: 'pair', text: row.pair_text, reply: row.reply, tokens };
+  }
+  return null;
+}

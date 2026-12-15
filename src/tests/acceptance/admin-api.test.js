@@ -114,7 +114,8 @@ describe('US-09. Параметры меняются без выпуска', () 
   });
 
   it('AC-41 бюджет промпта меньше системного промпта, сводки, окна и сообщения', async () => {
-    // Системный промпт 2 000 токенов + сводка 500 + окно 1 000 + сообщение 400 + 100 = 4 000.
+    // Системный промпт 2 000 токенов + сводка 500 + окно 1 000 + сообщение 400 + подгрузка 500
+    // + 100 = 4 500 (подгрузка — этап 6, FR-65; изменено с разрешения инженера 2026-12-15).
     const response = await saveSettings({
       values: {
         promptBudgetTokens: 3000,
@@ -128,7 +129,7 @@ describe('US-09. Параметры меняются без выпуска', () 
 
     const problem = await expectProblem(response, 400, 'VALIDATION_ERROR');
     expect(problem.field).toBe('values.promptBudgetTokens');
-    expect(problem.detail).toContain('4000');
+    expect(problem.detail).toContain('4500');
     expect((await adminState()).version).toBe(0);
   });
 

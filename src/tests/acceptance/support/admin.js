@@ -10,6 +10,7 @@ import { API, nextIp } from './api.js';
 export const ADMIN_SETTINGS = `${API}/admin/settings`;
 
 // Значения по умолчанию и границы этапа 5 — в токенах (docs/specs/tokens.md, FR-44).
+// Этап 6: recallTokens (docs/specs/long-term-memory.md, FR-65), добавлено с разрешения инженера 2026-12-15.
 export const DEFAULT_VALUES = Object.freeze({
   promptBudgetTokens: 8000,
   windowMaxTokens: 4000,
@@ -20,6 +21,7 @@ export const DEFAULT_VALUES = Object.freeze({
   replyTemperature: 0.3,
   summaryTemperature: 0.2,
   retentionDays: 7,
+  recallTokens: 500,
 });
 
 export const BOUNDS = Object.freeze({
@@ -32,6 +34,7 @@ export const BOUNDS = Object.freeze({
   replyTemperature: { min: 0, max: 1 },
   summaryTemperature: { min: 0, max: 1 },
   retentionDays: { min: 1, max: 7 },
+  recallTokens: { min: 0, max: 1000 },
 });
 
 export const readAdmin = () => app.request(ADMIN_SETTINGS, {}, env);

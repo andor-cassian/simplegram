@@ -25,11 +25,14 @@ describe('buildModelInput', () => {
     for (const kind of ['fold', 'compact']) {
       const input = buildModelInput({ kind, messages: MESSAGES });
 
-      expect(input.max_tokens).toBe(600);
+      // Сводка 500 + 100 на JSON + 700 на факты (FR-66).
+      expect(input.max_tokens).toBe(1300);
       expect(input.temperature).toBe(0.2);
       expect(input.response_format.json_schema.required).toEqual(['summary']);
       // Защита от бесконечного ответа; длину сводки задают токены (FR-48).
       expect(input.response_format.json_schema.properties.summary.maxLength).toBe(4000);
+      // Факты долговременной памяти — необязательный список до 10 (FR-58).
+      expect(input.response_format.json_schema.properties.facts.maxItems).toBe(10);
     }
   });
 
