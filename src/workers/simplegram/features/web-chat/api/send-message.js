@@ -51,6 +51,11 @@ function resultLogFields(result) {
     windowTokens: result.windowTokens,
     summaryTokens: result.summaryTokens,
     tokenizerExact: result.tokenizerExact,
+    // Долговременная память (FR-70): число и токены подгруженного, новые факты; без текстов.
+    recallHits: result.recallHits,
+    recallTokens: result.recallTokens,
+    recallSkipped: result.recallSkipped,
+    factsSaved: result.factsSaved,
     replayed: result.replayed,
     failedCall: result.kind,
   };

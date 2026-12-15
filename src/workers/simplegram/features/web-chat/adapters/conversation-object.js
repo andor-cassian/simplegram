@@ -1,6 +1,7 @@
 // Durable Object «Разговор»: один объект на разговор, хранилище SQLite (ADR-0005, FR-06).
-// Хранит сводку, окно и историю для показа; выстраивает сообщения разговора в очередь;
-// удаляет разговор через срок хранения из настроек после последнего сообщения.
+// Хранит сводку, окно, протокол всех пар и факты долговременной памяти (этап 6, ADR-0008);
+// выстраивает сообщения разговора в очередь; удаляет разговор через срок хранения из настроек
+// после последнего сообщения. SQL — в conversation-tables.js.
 //
 // Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
 // с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
@@ -19,7 +20,9 @@ import { ModelBadOutputError, ModelUnavailableError } from '../application/model
 import { replyInConversation } from '../application/reply-in-conversation.js';
 import { windowTokens } from '../domain/conversation-context.js';
 import { MEMORY_POLICY, retentionMs } from '../domain/memory-policy.js';
+import { matchExpression } from '../domain/memory-recall.js';
 import { InvalidMessageTextError } from '../domain/message-text.js';
+import { ConversationTables } from './conversation-tables.js';
 import { MODEL_CONFIG } from './model-config.js';
 
 const PROMPTS = Object.freeze({
@@ -27,13 +30,6 @@ const PROMPTS = Object.freeze({
   summarize: summarizePrompt,
   compact: compactPrompt,
 });
-
-// Ключи хранилища. Каждая пара истории — отдельный ключ: так разговор не упирается в предел
-// размера одного значения, а старые пары удаляются по одной (NFR-12).
-const META_KEY = 'meta';
-const WINDOW_KEY = 'window';
-const PAIR_PREFIX = 'pair:';
-const pairKey = (sequence) => `${PAIR_PREFIX}${String(sequence).padStart(12, '0')}`;
 
 function failureFrom(error) {
   const details = { kind: error.kind, usage: error.usage };
@@ -49,6 +45,7 @@ function failureFrom(error) {
 
 export class Conversation extends DurableObject {
   #queue = Promise.resolve();
+  #tables = new ConversationTables(this.ctx.storage);
 
   // Запросы, меняющие разговор, выполняются строго по одному, включая вызовы модели
   // (FR-25, TM-013): иначе во время ожидания модели второй запрос прочитал бы старое окно.
@@ -58,70 +55,71 @@ export class Conversation extends DurableObject {
     return run;
   }
 
-  // Метаданные разговора или null. Истёкший разговор удаляется на месте, даже если
-  // будильник не сработал (FM-009): просроченные данные не показываются и не используются.
-  async #loadMeta(policy) {
-    const meta = await this.ctx.storage.get(META_KEY);
-    if (!meta) return null;
-    if (Date.now() - meta.lastMessageAt < retentionMs(policy)) return meta;
+  // Состояние разговора { meta, window } или null. Истёкший разговор удаляется на месте, даже
+  // если будильник не сработал (FM-009): просроченные данные не показываются и не используются.
+  async #load(policy, requestId) {
+    const { state, migratedPairs } = await this.#tables.load();
+    if (migratedPairs !== undefined) {
+      logEvent('info', 'conversation.migrated', { requestId, pairs: migratedPairs });
+    }
+    if (!state) return null;
+    if (Date.now() - state.meta.lastMessageAt < retentionMs(policy)) return state;
     await this.#erase('conversation.expired');
     return null;
   }
 
+  // deleteAll удаляет и таблицы SQLite: пары, факты, индекс и состояние (FR-68).
   async #erase(event) {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.#tables.forget();
     logEvent('info', event);
   }
 
-  async #findReplyByKey(idempotencyKey) {
-    const pairs = await this.ctx.storage.list({ prefix: PAIR_PREFIX });
-    return [...pairs.values()].find(({ key }) => key === idempotencyKey)?.reply ?? null;
-  }
-
-  // Пара, окно, сводка и метаданные записываются одной транзакцией (FM-008).
-  async #save(meta, result, idempotencyKey, policy) {
+  // Пара, факты, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008).
+  // Факт ссылается на пары, ушедшие в этот вызов сводки, — первые foldedCount пар прежнего окна.
+  async #save(state, result, idempotencyKey, policy) {
     const now = Date.now();
-    const sequence = meta?.nextSequence ?? 0;
-    let firstSequence = meta?.firstSequence ?? 0;
-    const evicted = [];
-    while (sequence + 1 - firstSequence > policy.historyMaxPairs) {
-      evicted.push(pairKey(firstSequence));
-      firstSequence += 1;
-    }
-    const { text, reply } = result.window.at(-1);
-    await this.ctx.storage.transaction(async (txn) => {
-      await txn.put({
-        [META_KEY]: {
-          lastMessageAt: now,
-          summary: result.summary,
-          summaryTokens: result.summaryTokens,
-          nextSequence: sequence + 1,
-          firstSequence,
-        },
-        [WINDOW_KEY]: result.window,
-        [pairKey(sequence)]: { text, reply, key: idempotencyKey ?? null },
-      });
-      if (evicted.length > 0) await txn.delete(evicted);
+    const sequence = state?.meta.nextSequence ?? 0;
+    const windowStart = sequence - (state?.window.length ?? 0);
+    const { text, reply, tokens } = result.window.at(-1);
+    const saved = this.#tables.saveMessage({
+      meta: {
+        lastMessageAt: now,
+        summary: result.summary,
+        summaryTokens: result.summaryTokens,
+        nextSequence: sequence + 1,
+      },
+      window: result.window,
+      pair: { seq: sequence, text, reply, tokens, key: idempotencyKey },
+      facts: result.facts,
+      factRange: { first: windowStart, last: windowStart + result.foldedCount - 1 },
     });
     await this.ctx.storage.setAlarm(now + retentionMs(policy));
+    return saved;
   }
 
   // Повтор с тем же Idempotency-Key возвращает сохранённый ответ без вызова модели (CON-07, FM-012).
-  async #replayed(meta, idempotencyKey) {
-    if (!meta || !idempotencyKey) return null;
-    const savedReply = await this.#findReplyByKey(idempotencyKey);
+  #replayed(state, idempotencyKey) {
+    if (!state || !idempotencyKey) return null;
+    const savedReply = this.#tables.findReplyByKey(idempotencyKey);
     return savedReply ? { status: 'ok', reply: savedReply, replayed: true } : null;
   }
 
-  async #answer(meta, { text, idempotencyKey, policy, prompts, requestId }, askModel) {
-    const window = meta ? ((await this.ctx.storage.get(WINDOW_KEY)) ?? []) : [];
+  // Поиск в долговременной памяти вне окна (FR-61): окно — последние пары протокола.
+  #recallFor(state) {
+    const nextSequence = state?.meta.nextSequence ?? 0;
+    return async (terms, { windowSize }) =>
+      this.#tables.search(matchExpression(terms), nextSequence - windowSize);
+  }
+
+  async #answer(state, { text, idempotencyKey, policy, prompts, requestId }, askModel) {
     const tokenizer = openTokenizer({ requestId });
     // summaryTokens нет у разговоров до этапа 5 — тогда сводка досчитывается (FR-47).
     const conversation = {
-      summary: meta?.summary ?? '',
-      summaryTokens: meta?.summaryTokens,
-      window,
+      summary: state?.meta.summary ?? '',
+      summaryTokens: state?.meta.summaryTokens,
+      window: state?.window ?? [],
     };
     const result = await replyInConversation(conversation, text, {
       askModel,
@@ -129,8 +127,13 @@ export class Conversation extends DurableObject {
       prompts,
       policy,
       attempts: MODEL_CONFIG.attempts,
+      recall: this.#recallFor(state),
     });
-    await this.#save(meta, result, idempotencyKey, policy);
+    if (result.recall.failed) {
+      // warn: ответ всё равно приходит, без блока «Из памяти» (FR-64).
+      logEvent('warn', 'memory.recall_failed', { requestId, errorName: result.recall.failed });
+    }
+    const { factsSaved } = await this.#save(state, result, idempotencyKey, policy);
     return {
       status: 'ok',
       reply: result.reply,
@@ -145,16 +148,20 @@ export class Conversation extends DurableObject {
       summaryTokens: result.summaryTokens,
       tokenizeMs: tokenizer.elapsedMs(),
       tokenizerExact: tokenizer.exact,
+      recallHits: result.recall.hits,
+      recallTokens: result.recall.tokens,
+      recallSkipped: result.recall.skipped,
+      factsSaved,
     };
   }
 
   async #reply(message, askModel) {
-    const meta = await this.#loadMeta(message.policy);
-    if (!meta && !message.isNew) return { status: 'not_found' };
-    const replayed = await this.#replayed(meta, message.idempotencyKey);
+    const state = await this.#load(message.policy, message.requestId);
+    if (!state && !message.isNew) return { status: 'not_found' };
+    const replayed = this.#replayed(state, message.idempotencyKey);
     if (replayed) return replayed;
     try {
-      return await this.#answer(meta, message, askModel);
+      return await this.#answer(state, message, askModel);
     } catch (error) {
       return failureFrom(error);
     }
@@ -168,29 +175,24 @@ export class Conversation extends DurableObject {
     return this.#serialize(() => this.#reply(withSettings, askModel));
   }
 
-  // RPC: история для показа, от старых пар к новым (FR-22, NFR-12). Только чтение.
+  // RPC: последние пары для показа, от старых к новым (FR-22, FR-57). Только чтение.
   // retentionDays — действующий срок хранения из настроек (FR-40, ADR-0006).
   async getHistory({ retentionDays } = MEMORY_POLICY) {
-    const meta = await this.#loadMeta({ retentionDays });
-    if (!meta) return { status: 'not_found' };
-    const pairs = await this.ctx.storage.list({ prefix: PAIR_PREFIX });
-    return {
-      status: 'ok',
-      messages: [...pairs.values()].map(({ text, reply }) => ({ text, reply })),
-      truncated: meta.firstSequence > 0,
-    };
+    const state = await this.#load({ retentionDays });
+    if (!state) return { status: 'not_found' };
+    return { status: 'ok', ...this.#tables.history(MEMORY_POLICY.historyMaxPairs) };
   }
 
   // RPC: New chat (FR-23). В очереди, чтобы не воскресить разговор записью идущего сообщения.
   remove({ retentionDays } = MEMORY_POLICY) {
     return this.#serialize(async () => {
-      if (!(await this.#loadMeta({ retentionDays }))) return { status: 'not_found' };
+      if (!(await this.#load({ retentionDays }))) return { status: 'not_found' };
       await this.#erase('conversation.deleted');
       return { status: 'ok' };
     });
   }
 
-  // Будильник ставится на 7 дней после последнего сообщения (NFR-04, FM-009).
+  // Будильник ставится на срок хранения после последнего сообщения (NFR-04, FM-009).
   async alarm() {
     await this.#erase('conversation.expired');
   }

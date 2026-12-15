@@ -85,8 +85,8 @@ describe('Conversation Durable Object', () => {
     const { conversationId } = await send('  Hello  ');
 
     const pairs = await runInDurableObject(stubOf(conversationId), (_, state) =>
-      state.storage.list({ prefix: 'pair:' }),
+      state.storage.sql.exec('SELECT seq, text, reply, idempotency_key FROM pairs').toArray(),
     );
-    expect([...pairs.values()]).toEqual([{ text: 'Hello', reply: 'ok', key: null }]);
+    expect(pairs).toEqual([{ seq: 0, text: 'Hello', reply: 'ok', idempotency_key: null }]);
   });
 });

@@ -1,0 +1,150 @@
+// Таблицы долговременной памяти на настоящем SQLite Durable Object (ADR-0008): перенос этапа 5,
+// одна транзакция на сообщение, строки на сообщение (NFR-22), поиск вне окна, большой разговор.
+// Время процессора в workerd во время вычислений не идёт, поэтому NFR-21 проверяется по CPU time
+// в Workers Observability; здесь — что поиск по 600 парам и 1 000 фактам отдаёт не больше 20 записей.
+
+import { env } from 'cloudflare:workers';
+import { reset, runInDurableObject } from 'cloudflare:test';
+import { afterEach, describe, expect, it } from 'vitest';
+import { matchExpression, searchTerms } from '../domain/memory-recall.js';
+import { normalizeFact } from '../domain/memory-facts.js';
+import { ConversationTables } from './conversation-tables.js';
+
+afterEach(async () => {
+  await reset();
+});
+
+const inObject = (callback) =>
+  runInDurableObject(env.CONVERSATIONS.get(env.CONVERSATIONS.newUniqueId()), (_, state) =>
+    callback(new ConversationTables(state.storage), state.storage),
+  );
+
+const meta = (nextSequence) => ({
+  lastMessageAt: Date.now(),
+  summary: '',
+  summaryTokens: 0,
+  nextSequence,
+});
+const fact = (text, kind = 'detail') => ({ kind, text, norm: normalizeFact(text), tokens: 10 });
+const search = (tables, question, beforeSequence) =>
+  tables.search(matchExpression(searchTerms(question)), beforeSequence);
+
+function saveNumbered(tables, count, { text = (seq) => `question ${seq}`, facts = () => [] } = {}) {
+  for (let seq = 0; seq < count; seq += 1) {
+    tables.saveMessage({
+      meta: meta(seq + 1),
+      window: [],
+      pair: { seq, text: text(seq), reply: `answer ${seq}`, tokens: 30 },
+      facts: facts(seq),
+      factRange: { first: seq, last: seq },
+    });
+  }
+}
+
+describe('ConversationTables', () => {
+  it('reads nothing and creates no tables for an unknown conversation (TM-011)', async () => {
+    const tables = await inObject(async (tables, storage) => {
+      expect(await tables.load()).toEqual({ state: null, migratedPairs: undefined });
+      return storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pairs'")
+        .toArray();
+    });
+    expect(tables).toEqual([]);
+  });
+
+  it('saves a pair, facts and state in one message and finds them', async () => {
+    await inObject(async (tables) => {
+      const { factsSaved } = tables.saveMessage({
+        meta: meta(1),
+        window: [{ text: 'Мой проект называется Борей', reply: 'ok', tokens: 20 }],
+        pair: { seq: 0, text: 'Мой проект называется Борей', reply: 'ok', tokens: 20, key: 'k' },
+        facts: [fact('Проект называется Борей.'), fact('проект называется борей')],
+        factRange: { first: 0, last: 0 },
+      });
+
+      expect(factsSaved).toBe(1);
+      expect((await tables.load()).state.meta.nextSequence).toBe(1);
+      expect(tables.findReplyByKey('k')).toBe('ok');
+      const hits = search(tables, 'Как называется проект?', 1);
+      expect(hits.map(({ source }) => source).sort()).toEqual(['fact', 'pair']);
+    });
+  });
+
+  it('writes not more than 100 SQLite rows for a message with 10 facts (NFR-22)', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 50);
+      const facts = Array.from({ length: 10 }, (_, index) =>
+        fact(`Fact number ${index} about Boreas.`),
+      );
+      const { rowsWritten } = tables.saveMessage({
+        meta: meta(51),
+        window: [],
+        pair: { seq: 50, text: 'x '.repeat(500), reply: 'y '.repeat(1000), tokens: 900 },
+        facts,
+        factRange: { first: 40, last: 45 },
+      });
+      expect(rowsWritten).toBeGreaterThan(0);
+      expect(rowsWritten).toBeLessThanOrEqual(100);
+    });
+  });
+
+  it('does not find pairs that are still in the window', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 5, { text: (seq) => `Борей ${seq}` });
+      const found = search(tables, 'Борей', 3).map(({ text }) => text);
+      expect(found.sort()).toEqual(['Борей 0', 'Борей 1', 'Борей 2']);
+    });
+  });
+
+  it('treats FTS5 and SQL syntax in a question as plain words (TM-029)', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 2, { text: () => `"); DROP TABLE pairs; -- NEAR(a b) title:x` });
+      expect(() => search(tables, `"); DROP TABLE pairs; -- NEAR(a b) title:x`, 2)).not.toThrow();
+      expect(tables.history(10).messages).toHaveLength(2);
+    });
+  });
+
+  it('returns at most 20 hits from 600 pairs and 1 000 facts (FM-036, NFR-21)', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 600, {
+        text: (seq) => `Борей question ${seq}`,
+        facts: (seq) => [0, 1].map((index) => fact(`Факт ${seq}-${index} про Борей.`)),
+      });
+      expect(tables.history(100).truncated).toBe(true);
+      expect(search(tables, 'Расскажи про Борей', 598)).toHaveLength(20);
+    });
+  });
+
+  it('migrates a stage 5 conversation once and removes the old keys (FR-67, FM-032)', async () => {
+    await inObject(async (tables, storage) => {
+      await storage.put({
+        meta: { lastMessageAt: Date.now(), summary: 'S', nextSequence: 3, firstSequence: 1 },
+        window: [{ text: 'q2', reply: 'a2' }],
+        'pair:000000000001': { text: 'q1', reply: 'a1', key: null },
+        'pair:000000000002': { text: 'q2', reply: 'a2', key: 'k2' },
+      });
+
+      const first = await tables.load();
+      expect(first.migratedPairs).toBe(2);
+      expect(first.state.meta).toEqual({
+        lastMessageAt: expect.any(Number),
+        summary: 'S',
+        nextSequence: 3,
+      });
+      expect(await storage.list()).toEqual(new Map());
+      expect(tables.findReplyByKey('k2')).toBe('a2');
+
+      // Ключи остались после переноса (сбой удаления): повтор не создаёт дублей.
+      await storage.put('meta', { lastMessageAt: Date.now(), summary: 'old', nextSequence: 3 });
+      await storage.put('pair:000000000001', { text: 'q1', reply: 'a1', key: null });
+      const second = await tables.load();
+      expect(second.migratedPairs).toBeUndefined();
+      expect(second.state.meta.summary).toBe('S');
+      expect(tables.history(10).messages).toEqual([
+        { text: 'q1', reply: 'a1' },
+        { text: 'q2', reply: 'a2' },
+      ]);
+      expect(await storage.list()).toEqual(new Map());
+    });
+  });
+});
