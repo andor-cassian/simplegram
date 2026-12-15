@@ -73,7 +73,8 @@ describe('US-12. Лимиты памяти в токенах', () => {
     expect(ai.run).toHaveBeenCalledTimes(2);
     const [fold, reply] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
-    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100);
+    // + 700 — запас на факты (этап 6, FR-66; изменено с разрешения инженера 2026-12-15).
+    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100 + 700);
     const foldText = JSON.stringify(fold.messages);
     for (const question of numbered(1, 3)) expect(foldText).toContain(question);
     expect(foldText).not.toContain('question 04');
