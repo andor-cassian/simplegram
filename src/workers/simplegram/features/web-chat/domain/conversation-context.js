@@ -99,14 +99,6 @@ export const MEMORY_TRIGGER = Object.freeze({
   budget: 'budget',
 });
 
-// Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). parts — как у replyPromptTokens, плюс
-// recallReserveTokens — наибольший размер блока «Из памяти» (0, если подгрузка выключена): блок
-// добавляется после сжатия, поэтому в пороге считается по наибольшему размеру.
-// Бюджет проверяется раньше окна и порога, на сообщение не больше одного шага сжатия. Компактинг —
-// как раньше, без подгрузки: она занимает только остаток бюджета (FR-65). Фолд — если промпт с
-// подгрузкой больше порога compressAtPercent или окно больше своего бюджета, и только если фолд
-// убирает хотя бы одну пару; если даже промпт после фолда со сводкой наибольшей длины не помещается
-// в бюджет — компактинг. Возвращает { step, trigger?, fillPercent } — для журнала (FR-87).
 // Причина фолда: порог раннего сжатия важнее бюджета окна; null — сжимать не нужно.
 function foldTrigger(parts, withRecall, policy) {
   const threshold = (policy.promptBudgetTokens * (policy.compressAtPercent ?? 100)) / 100;
@@ -126,6 +118,14 @@ function foldFits(parts, index, policy) {
   return replyPromptTokens(folded) <= policy.promptBudgetTokens;
 }
 
+// Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). parts — как у replyPromptTokens, плюс
+// recallReserveTokens — наибольший размер блока «Из памяти» (0, если подгрузка выключена): блок
+// добавляется после сжатия, поэтому в пороге считается по наибольшему размеру.
+// Бюджет проверяется раньше окна и порога, на сообщение не больше одного шага сжатия. Компактинг —
+// как раньше, без подгрузки: она занимает только остаток бюджета (FR-65). Фолд — если промпт с
+// подгрузкой больше порога compressAtPercent или окно больше своего бюджета, и только если фолд
+// убирает хотя бы одну пару; если даже промпт после фолда со сводкой наибольшей длины не помещается
+// в бюджет — компактинг. Возвращает { step, trigger?, fillPercent } — для журнала (FR-87).
 export function memoryDecision(parts, policy = MEMORY_POLICY) {
   const prompt = replyPromptTokens({ ...parts, recallTokens: 0 });
   const withRecall = prompt + (parts.recallReserveTokens ?? 0);
