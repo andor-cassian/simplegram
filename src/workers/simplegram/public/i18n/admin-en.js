@@ -104,7 +104,7 @@ export const adminEn = {
     roughRatio: 'Actual / rough estimate',
     updatedAt: 'Last sample',
   },
-  samples: (count) => `${count} samples`,
+  samples: (count) => (count === 1 ? '1 sample' : `${count} samples`),
   ratioRange: (min, max) => `${min} … ${max}`,
   withinThreshold: (within, total, percent) => `${within} of ${total} within ${percent} %`,
   version: (version) => `Version ${version}`,

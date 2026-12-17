@@ -4,6 +4,11 @@
   box-sizing: border-box;
 }
 
+/* Атрибут hidden скрывает элемент всегда: правила display у классов его не перебивают (AUD-2026-007). */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;
