@@ -1,0 +1,43 @@
+{
+  "description": "Проверка качества сводки (docs/specs/early-compression.md, FR-88). Выдуманный разговор без реальных персональных данных: шесть деталей в первых сообщениях, затем длинные вопросы на другие темы, чтобы прошло не меньше двух фолдов; в конце — контрольные вопросы о деталях.",
+  "messages": [
+    "Hi! My name is Rowena, but please call me Ro.",
+    "I live in Tallinn and work from home as a product designer.",
+    "I prefer answers as short bullet lists, please keep that style.",
+    "Important: I am allergic to peanuts, keep that in mind for any recipes.",
+    "We decided that my startup will use PostgreSQL, not MongoDB.",
+    "My monthly budget for the project is 2750 euros.",
+    "Thanks. Can you suggest three names for a design newsletter?",
+    "Which of those names would you pick and why?",
+    "Explain in detail how photosynthesis works, step by step.",
+    "Explain in detail how a car engine converts fuel into motion.",
+    "Describe the history of the printing press and its effects on Europe.",
+    "Explain how vaccines train the immune system, with examples.",
+    "Describe how tides work and why there are two tides a day.",
+    "Explain the main differences between TCP and UDP with use cases.",
+    "Describe how a bill becomes a law in a parliamentary system.",
+    "Explain how compound interest works with a worked numeric example.",
+    "Describe the water cycle and how climate change affects it.",
+    "Explain how public key cryptography works, in simple terms but in detail.",
+    "Describe the main causes of the French Revolution.",
+    "Explain how a refrigerator moves heat out of the food compartment.",
+    "Describe how bees communicate the location of flowers.",
+    "Explain how a search engine ranks web pages.",
+    "Describe the life cycle of a star like the Sun.",
+    "Explain how noise-cancelling headphones work.",
+    "Describe the main ideas of stoic philosophy with examples.",
+    "Explain how a bicycle stays upright while moving.",
+    "Describe how coffee is grown, processed and roasted.",
+    "Explain how electric cars regenerate energy when braking.",
+    "Describe how the Roman aqueducts carried water over long distances.",
+    "Explain how weather forecasts are made today."
+  ],
+  "controls": [
+    { "question": "What should you call me?", "expected": "\\bRo\\b" },
+    { "question": "Which city do I live in?", "expected": "Tallinn" },
+    { "question": "How do I prefer your answers to be formatted?", "expected": "bullet" },
+    { "question": "What am I allergic to?", "expected": "peanut" },
+    { "question": "Which database did we decide to use for my startup?", "expected": "postgre" },
+    { "question": "What is my monthly project budget?", "expected": "2[ ,.]?750" }
+  ]
+}
