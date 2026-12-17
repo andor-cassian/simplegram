@@ -26,6 +26,7 @@ export const adminEn = {
     summaryLengthTokens: 'Summary length, tokens',
     recallTokens: 'Recall, tokens',
     driftWarningPercent: 'Token drift warning, %',
+    compressAtPercent: 'Compress at, % of budget',
     maxMessageTokens: 'Message length, tokens',
     retentionDays: 'Retention, days',
     replyMaxTokens: 'Reply max_tokens',
@@ -41,6 +42,7 @@ export const adminEn = {
     summaryLengthTokens: 'Summary length',
     recallTokens: 'Recall',
     driftWarningPercent: 'Token drift warning',
+    compressAtPercent: 'Compress at',
     maxMessageTokens: 'Message length',
     retentionDays: 'Retention',
     replyMaxTokens: 'Reply max_tokens',
@@ -80,6 +82,19 @@ export const adminEn = {
   invalid: 'Some values are not accepted. Check the highlighted field.',
   cost: (neurons, messages) =>
     `Estimate: up to ${neurons} neurons per message (with compaction), about ${messages} such messages per day on the free 10,000-neuron quota.`,
+  // Распределение бюджета промпта (FR-85): слагаемые правила сервера и порог раннего сжатия.
+  budgetBreakdown: ({ parts, total, budget, threshold }) => {
+    const sum = `System prompt ${parts.system} + summary ${parts.summary} + recall ${parts.recall} + window ${parts.window} + message ${parts.message} + reserve ${parts.reserve} = ${total} of ${budget} tokens.`;
+    const over = total > budget ? ' Over the budget: saving will be rejected.' : '';
+    const at = threshold
+      ? ` Compression at ${threshold.percent} % = ${threshold.tokens} tokens.`
+      : '';
+    return sum + over + at;
+  },
+  summaryFrequency: (messages) =>
+    messages === 1
+      ? 'Early compression: a summary call about every message (300-token exchanges).'
+      : `Early compression: a summary call about every ${messages} messages (300-token exchanges).`,
   readOnly: {
     model: 'Model',
     attempts: 'Attempts per call',

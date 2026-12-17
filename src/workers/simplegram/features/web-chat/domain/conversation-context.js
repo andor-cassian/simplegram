@@ -107,29 +107,39 @@ export const MEMORY_TRIGGER = Object.freeze({
 // подгрузкой больше порога compressAtPercent или окно больше своего бюджета, и только если фолд
 // убирает хотя бы одну пару; если даже промпт после фолда со сводкой наибольшей длины не помещается
 // в бюджет — компактинг. Возвращает { step, trigger?, fillPercent } — для журнала (FR-87).
-export function memoryDecision(parts, policy = MEMORY_POLICY) {
-  const budget = policy.promptBudgetTokens;
-  const prompt = replyPromptTokens({ ...parts, recallTokens: 0 });
-  const withRecall = prompt + (parts.recallReserveTokens ?? 0);
-  const fillPercent = Math.round((withRecall / budget) * 100);
-  const decide = (step, trigger) =>
-    trigger ? { step, trigger, fillPercent } : { step, fillPercent };
-  const { window } = parts;
-  if (window.length === 0) return decide(MEMORY_STEP.reply);
-  if (prompt > budget) return decide(MEMORY_STEP.compact, MEMORY_TRIGGER.budget);
-  const overThreshold = withRecall > (budget * (policy.compressAtPercent ?? 100)) / 100;
-  const overWindow = windowTokens(window) > policy.windowMaxTokens;
-  if (!overThreshold && !overWindow) return decide(MEMORY_STEP.reply);
-  const index = foldSplitIndex(window, policy);
-  if (index === 0) return decide(MEMORY_STEP.reply);
+// Причина фолда: порог раннего сжатия важнее бюджета окна; null — сжимать не нужно.
+function foldTrigger(parts, withRecall, policy) {
+  const threshold = (policy.promptBudgetTokens * (policy.compressAtPercent ?? 100)) / 100;
+  if (withRecall > threshold) return MEMORY_TRIGGER.threshold;
+  if (windowTokens(parts.window) > policy.windowMaxTokens) return MEMORY_TRIGGER.window;
+  return null;
+}
+
+// Помещается ли промпт после фолда со сводкой наибольшей длины в бюджет.
+function foldFits(parts, index, policy) {
   const folded = {
     ...parts,
     recallTokens: 0,
     summaryTokens: summaryReserveTokens(policy),
-    window: window.slice(index),
+    window: parts.window.slice(index),
   };
-  if (replyPromptTokens(folded) > budget) return decide(MEMORY_STEP.compact, MEMORY_TRIGGER.budget);
-  return decide(MEMORY_STEP.fold, overThreshold ? MEMORY_TRIGGER.threshold : MEMORY_TRIGGER.window);
+  return replyPromptTokens(folded) <= policy.promptBudgetTokens;
+}
+
+export function memoryDecision(parts, policy = MEMORY_POLICY) {
+  const prompt = replyPromptTokens({ ...parts, recallTokens: 0 });
+  const withRecall = prompt + (parts.recallReserveTokens ?? 0);
+  const fillPercent = Math.round((withRecall / policy.promptBudgetTokens) * 100);
+  const reply = { step: MEMORY_STEP.reply, fillPercent };
+  const compact = { step: MEMORY_STEP.compact, trigger: MEMORY_TRIGGER.budget, fillPercent };
+  if (parts.window.length === 0) return reply;
+  if (prompt > policy.promptBudgetTokens) return compact;
+  const trigger = foldTrigger(parts, withRecall, policy);
+  const index = trigger ? foldSplitIndex(parts.window, policy) : 0;
+  if (index === 0) return reply;
+  return foldFits(parts, index, policy)
+    ? { step: MEMORY_STEP.fold, trigger, fillPercent }
+    : compact;
 }
 
 export const chooseMemoryStep = (parts, policy = MEMORY_POLICY) =>
