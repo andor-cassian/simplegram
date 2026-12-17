@@ -45,7 +45,13 @@ export function setupTokenAccuracy(root, texts) {
     const result = await loadTokenAccuracy();
     if (!result.ok) return show(error);
     if (result.accuracy.samples === 0) return show(empty);
-    renderFacts(list, accuracyFacts(result.accuracy, texts));
+    try {
+      renderFacts(list, accuracyFacts(result.accuracy, texts));
+    } catch (failure) {
+      // Ответ не по контракту (нет чисел): ошибка с Retry вместо вечной загрузки.
+      console.warn('Unexpected token accuracy response.', failure.name);
+      return show(error);
+    }
     show(list);
   }
 
