@@ -12,6 +12,7 @@ export const ADMIN_SETTINGS = `${API}/admin/settings`;
 // Значения по умолчанию и границы этапа 5 — в токенах (docs/specs/tokens.md, FR-44).
 // Этап 6: recallTokens (docs/specs/long-term-memory.md, FR-65), добавлено с разрешения инженера 2026-12-15.
 // Этап 7: driftWarningPercent (docs/specs/token-accuracy.md, FR-81), добавлено с разрешения инженера 2026-12-17.
+// Этап 8: compressAtPercent (docs/specs/early-compression.md, FR-82), добавлено с разрешения инженера 2026-12-17.
 export const DEFAULT_VALUES = Object.freeze({
   promptBudgetTokens: 8000,
   windowMaxTokens: 4000,
@@ -24,6 +25,7 @@ export const DEFAULT_VALUES = Object.freeze({
   retentionDays: 7,
   recallTokens: 500,
   driftWarningPercent: 3,
+  compressAtPercent: 60,
 });
 
 export const BOUNDS = Object.freeze({
@@ -38,6 +40,7 @@ export const BOUNDS = Object.freeze({
   retentionDays: { min: 1, max: 7 },
   recallTokens: { min: 0, max: 1000 },
   driftWarningPercent: { min: 1, max: 20 },
+  compressAtPercent: { min: 50, max: 70 },
 });
 
 export const readAdmin = () => app.request(ADMIN_SETTINGS, {}, env);
