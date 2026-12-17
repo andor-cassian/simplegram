@@ -15,8 +15,8 @@
 | Спринт | Разделы задания | Статус |
 | --- | --- | --- |
 | [00. Организация работы](00-organization/README.md) | 1 | Завершён (PR #13) |
-| [01. Токены и usage](01-tokens-usage/README.md) | 2 | В работе |
-| [02. Бюджеты и раннее сжатие](02-budgets/README.md) | 3 | Не начат |
+| [01. Токены и usage](01-tokens-usage/README.md) | 2 | Завершён (PR #14–#16) |
+| [02. Бюджеты и раннее сжатие](02-budgets/README.md) | 3 | В работе |
 | [03. Роли и закреплённые факты](03-roles-pinned-facts/README.md) | 4 (порядок сообщений, промпт), 5 | Не начат |
 | [04. Агентный цикл и search_history](04-agent-loop-search/README.md) | 4 (цикл), 6 | Не начат |
 | [05. AI Gateway и просмотр в админке](05-gateway-admin/README.md) | 7 | Отложен |
