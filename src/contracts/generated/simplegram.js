@@ -150,10 +150,19 @@ export const settingsValuesSchema = z
         'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
       )
       .optional(),
+    driftWarningPercent: z
+      .number()
+      .int()
+      .gte(1)
+      .lte(20)
+      .describe(
+        'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
+      )
+      .optional(),
   })
   .strict()
   .describe(
-    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
+    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
   );
 
 export const promptsSchema = z
@@ -221,10 +230,19 @@ export const updateSettingsRequestSchema = z
             'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
           )
           .optional(),
+        driftWarningPercent: z
+          .number()
+          .int()
+          .gte(1)
+          .lte(20)
+          .describe(
+            'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -302,10 +320,19 @@ export const adminSettingsSchema = z
             'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
           )
           .optional(),
+        driftWarningPercent: z
+          .number()
+          .int()
+          .gte(1)
+          .lte(20)
+          .describe(
+            'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -382,10 +409,19 @@ export const adminSettingsSchema = z
                 'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
               )
               .optional(),
+            driftWarningPercent: z
+              .number()
+              .int()
+              .gte(1)
+              .lte(20)
+              .describe(
+                'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
+              )
+              .optional(),
           })
           .strict()
           .describe(
-            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующее значение. В ответах сервера он есть всегда.\n',
+            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
           ),
         prompts: z
           .object({
@@ -452,6 +488,30 @@ export const adminSettingsSchema = z
       ),
   })
   .strict();
+
+export const tokenAccuracySchema = z
+  .object({
+    samples: z.number().int().gte(0).lte(100),
+    tokenizerRatio: z.union([z.number().gt(0), z.null()]),
+    roughRatio: z.union([z.number().gt(0), z.null()]),
+    minRatio: z.union([z.number().gt(0), z.null()]),
+    maxRatio: z.union([z.number().gt(0), z.null()]),
+    driftWarningPercent: z.number().int().gte(1).lte(20).describe('Действующий порог (FR-81).'),
+    withinThreshold: z.number().int().gte(0).lte(100),
+    updatedAt: z
+      .union([
+        z
+          .string()
+          .datetime({ offset: true })
+          .describe('Время последнего образца; null, если образцов нет.'),
+        z.null().describe('Время последнего образца; null, если образцов нет.'),
+      ])
+      .describe('Время последнего образца; null, если образцов нет.'),
+  })
+  .strict()
+  .describe(
+    'Точность подсчёта токенов по последним ответам (FR-79). Отношения округлены до трёх знаков.\n`tokenizerRatio` = Σ факт / Σ токенизатор; `roughRatio` = Σ факт / Σ грубая оценка;\n`minRatio` и `maxRatio` — по отдельным ответам «факт / токенизатор»;\n`withinThreshold` — ответы, где |факт / токенизатор − 1| не больше `driftWarningPercent` / 100.\n',
+  );
 
 export const problemSchema = z
   .object({

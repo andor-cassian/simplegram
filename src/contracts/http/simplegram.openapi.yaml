@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.1.0
+  version: 3.2.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -19,6 +19,9 @@ info:
     Этап 5 (docs/specs/tokens.md, ADR-0007): параметры памяти и длина сообщения задаются в токенах
     модели Llama 4 Scout; сервер считает их токенизатором той же модели (FR-42). Версия 3.0.0:
     несовместимо меняются поля настроек админки (`SettingsValues`); операции чата совместимы.
+
+    Этап 7 (docs/specs/token-accuracy.md): точность подсчёта токенов. Версия 3.2.0, совместимо:
+    операция `GET /api/v1/admin/token-accuracy` и необязательный параметр `driftWarningPercent`.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -433,6 +436,66 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/admin/token-accuracy:
+    get:
+      operationId: getTokenAccuracy
+      summary: Точность подсчёта токенов для админки
+      description: |
+        Сводка по последним 100 ответам модели (FR-76, FR-79): сколько образцов, отношение фактического
+        числа входных токенов вызова ответа (`usage.prompt_tokens`) к оценке токенизатором и к грубой
+        оценке «байты UTF-8 / 1,5», наименьшее и наибольшее отношение по отдельным ответам, сколько ответов
+        в пределах порога `driftWarningPercent`. Коэффициенты — отношения сумм. Число в пределах порога
+        считается при чтении по действующему порогу. Образец — три числа без текста, идентификатора
+        разговора и IP-адреса. Образцы пишет сервер после ответа посетителю; изменяющей операции нет.
+
+        Модель не вызывается, ограничения частоты нет, пагинации нет (не больше 100 образцов).
+        Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
+      x-side-effects: none
+      security: []
+      responses:
+        '200':
+          description: Сводка. Без образцов — `samples` 0, отношения и время — null.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenAccuracy'
+              examples:
+                twoSamples:
+                  value:
+                    samples: 2
+                    tokenizerRatio: 1.017
+                    roughRatio: 0.324
+                    minRatio: 1
+                    maxRatio: 1.03
+                    driftWarningPercent: 3
+                    withinThreshold: 2
+                    updatedAt: '2026-12-17T10:00:00.000Z'
+                empty:
+                  value:
+                    samples: 0
+                    tokenizerRatio: null
+                    roughRatio: null
+                    minRatio: null
+                    maxRatio: null
+                    driftWarningPercent: 3
+                    withinThreshold: 0
+                    updatedAt: null
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: Хранилище настроек недоступно. Код `SETTINGS_UNAVAILABLE` (AC-93).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   headers:
     X-Request-Id:
@@ -582,8 +645,8 @@ components:
       description: |
         Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.
         `max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).
-        `recallTokens` (этап 6) необязателен в запросе для совместимости: если его нет, сохраняется
-        действующее значение. В ответах сервера он есть всегда.
+        `recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:
+        если поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.
       required:
         - promptBudgetTokens
         - windowMaxTokens
@@ -649,6 +712,13 @@ components:
             minimum: 0,
             maximum: 1000,
             description: 'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+          }
+        driftWarningPercent:
+          {
+            type: integer,
+            minimum: 1,
+            maximum: 20,
+            description: 'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
           }
     Prompts: &prompts
       type: object
@@ -772,6 +842,38 @@ components:
                     field: { type: string }
                     from: { type: [number, string] }
                     to: { type: [number, string] }
+    TokenAccuracy:
+      type: object
+      additionalProperties: false
+      description: |
+        Точность подсчёта токенов по последним ответам (FR-79). Отношения округлены до трёх знаков.
+        `tokenizerRatio` = Σ факт / Σ токенизатор; `roughRatio` = Σ факт / Σ грубая оценка;
+        `minRatio` и `maxRatio` — по отдельным ответам «факт / токенизатор»;
+        `withinThreshold` — ответы, где |факт / токенизатор − 1| не больше `driftWarningPercent` / 100.
+      required:
+        [
+          samples,
+          tokenizerRatio,
+          roughRatio,
+          minRatio,
+          maxRatio,
+          driftWarningPercent,
+          withinThreshold,
+          updatedAt,
+        ]
+      properties:
+        samples: { type: integer, minimum: 0, maximum: 100 }
+        tokenizerRatio: { type: [number, 'null'], exclusiveMinimum: 0 }
+        roughRatio: { type: [number, 'null'], exclusiveMinimum: 0 }
+        minRatio: { type: [number, 'null'], exclusiveMinimum: 0 }
+        maxRatio: { type: [number, 'null'], exclusiveMinimum: 0 }
+        driftWarningPercent:
+          { type: integer, minimum: 1, maximum: 20, description: 'Действующий порог (FR-81).' }
+        withinThreshold: { type: integer, minimum: 0, maximum: 100 }
+        updatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Время последнего образца; null, если образцов нет.
     Problem:
       type: object
       description: Ошибка в формате RFC 9457 (CON-05).
