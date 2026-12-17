@@ -158,6 +158,24 @@ async function recallFromMemory(question, memory, fixed, deps) {
   return { content: recallContent(records), tokens, hits: found };
 }
 
+// Вызов ответа. Кроме ответа — грубая оценка его промпта и фактическое число входных токенов
+// принятого вызова по usage (FR-73, FR-74): для замера точности подсчёта.
+async function answer({ question, memory, recall }, deps, usage) {
+  const messages = buildReplyMessages({
+    systemPrompt: deps.prompts.system,
+    ...memory,
+    recall: recall.content,
+    question,
+  });
+  const { value, attempts, inputTokens } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  return {
+    reply: value,
+    attempts,
+    roughTokens: messagesTokens(estimateTokens, messages),
+    replyInputTokens: inputTokens,
+  };
+}
+
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }] }.
 // deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact },
 //   attempts, policy?, recall? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
@@ -181,17 +199,11 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   const memory = await compressMemory(step, stored, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
   const recall = await recallFromMemory(question, memory, fixed, deps);
-  const messages = buildReplyMessages({
-    systemPrompt: deps.prompts.system,
-    ...memory,
-    recall: recall.content,
-    question,
-  });
-  const {
-    value: reply,
-    attempts,
-    inputTokens: replyInputTokens,
-  } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  const { reply, attempts, roughTokens, replyInputTokens } = await answer(
+    { question, memory, recall },
+    deps,
+    usage,
+  );
   const pair = { text: question, reply, tokens: pairTokens(count, { text: question, reply }) };
   counted.add(pair);
   const saved = forStorage(
@@ -207,7 +219,7 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     usage,
     textLength: question.length,
     promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: recall.tokens }),
-    roughTokens: messagesTokens(estimateTokens, messages),
+    roughTokens,
     replyInputTokens,
     summary: memory.summary,
     facts: memory.facts,

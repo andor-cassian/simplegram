@@ -3,6 +3,7 @@
 // Тексты промптов выводятся только как значение поля ввода, без разбора HTML (TM-021).
 // С этапа 6 — подгрузка из долговременной памяти (FR-65). Поле, которого сервер не прислал
 // (сервер старше этапа 6), скрывается и не отправляется (контракт 3.1.0: recallTokens необязателен).
+// С этапа 7 так же — порог предупреждения о расхождении токенов (FR-81, контракт 3.2.0).
 
 export const FIELD_GROUPS = Object.freeze({
   memory: [
@@ -11,6 +12,7 @@ export const FIELD_GROUPS = Object.freeze({
     'windowAfterFoldTokens',
     'summaryLengthTokens',
     'recallTokens',
+    'driftWarningPercent',
   ],
   limits: ['maxMessageTokens', 'retentionDays'],
   model: ['replyMaxTokens', 'replyTemperature', 'summaryTemperature'],

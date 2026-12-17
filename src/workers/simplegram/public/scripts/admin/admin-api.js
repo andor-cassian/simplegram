@@ -1,18 +1,19 @@
 // Клиент API админки: единственное место, где страница админки обращается к серверу (UI-08).
-// Контракт: src/contracts/http/simplegram.openapi.yaml, операции getAdminSettings и updateAdminSettings.
+// Контракт: src/contracts/http/simplegram.openapi.yaml, операции getAdminSettings, updateAdminSettings и getTokenAccuracy.
 
 const SETTINGS_URL = '/api/v1/admin/settings';
+const TOKEN_ACCURACY_URL = '/api/v1/admin/token-accuracy';
 const TIMEOUT_MS = 15_000;
 
-async function call(options) {
+async function call(options, url = SETTINGS_URL) {
   try {
-    return await fetch(SETTINGS_URL, {
+    return await fetch(url, {
       cache: 'no-store',
       ...options,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {
-    console.warn('Settings request failed.', error.name);
+    console.warn('Admin request failed.', error.name);
     return null;
   }
 }
@@ -51,4 +52,11 @@ export async function saveAdminSettings(body) {
   if (reason !== 'invalid') return { ok: false, reason };
   const problem = await readJson(response);
   return { ok: false, reason, field: problem?.field, detail: problem?.detail };
+}
+
+// Точность подсчёта токенов (FR-79). { ok: true, accuracy } | { ok: false }.
+export async function loadTokenAccuracy() {
+  const response = await call({}, TOKEN_ACCURACY_URL);
+  const accuracy = response?.ok ? await readJson(response) : null;
+  return accuracy ? { ok: true, accuracy } : { ok: false };
 }

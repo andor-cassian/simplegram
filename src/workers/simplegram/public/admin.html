@@ -93,6 +93,27 @@
           <dl class="admin__facts" id="read-only-list"></dl>
         </section>
 
+        <section
+          class="admin__accuracy"
+          id="token-accuracy"
+          aria-labelledby="token-accuracy-title"
+          hidden
+        >
+          <h2 class="admin__title" id="token-accuracy-title" data-i18n="groupAccuracy"></h2>
+          <p class="admin__loading" id="token-accuracy-loading" data-i18n="accuracyLoading"></p>
+          <p class="admin__empty" id="token-accuracy-empty" data-i18n="accuracyEmpty" hidden></p>
+          <div class="admin__load-error" id="token-accuracy-error" hidden>
+            <p data-i18n="accuracyLoadFailed"></p>
+            <button
+              type="button"
+              class="admin__button"
+              id="token-accuracy-retry"
+              data-i18n="retry"
+            ></button>
+          </div>
+          <dl class="admin__facts" id="token-accuracy-list" hidden></dl>
+        </section>
+
         <section class="admin__changes" id="changes" aria-labelledby="changes-title" hidden>
           <h2 class="admin__title" id="changes-title" data-i18n="groupChanges"></h2>
           <p class="admin__empty" id="changes-empty" data-i18n="noChanges"></p>
