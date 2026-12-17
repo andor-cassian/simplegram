@@ -4,6 +4,7 @@
 // С этапа 5 параметры памяти — в токенах; настройки этапа 4 переводятся при первом чтении (FR-54),
 // длины промптов считаются токенизатором (FR-51, ADR-0007). С этапа 6 — подгрузка recallTokens (FR-65):
 // у сохранённых раньше настроек — значение по умолчанию; не переданное при сохранении — прежнее.
+// С этапа 8 — порог раннего сжатия compressAtPercent (FR-82) так же; правило FR-84 — только при сохранении.
 // С этапа 7 — порог driftWarningPercent (FR-81) так же и образцы точности подсчёта токенов
 // отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
 
@@ -13,6 +14,7 @@ import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.
 import {
   PROMPT_NAMES,
   appendChange,
+  checkCompressionRoom,
   convertStage4Values,
   diffSettings,
   isStage4Values,
@@ -120,11 +122,17 @@ export class Settings extends DurableObject {
   // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
   async save({ version, values: sent, prompts }) {
     const tokenizer = openTokenizer();
-    // recallTokens и driftWarningPercent необязательны в запросе (контракт 3.1.0, 3.2.0):
+    // recallTokens, driftWarningPercent и compressAtPercent необязательны в запросе (контракт 3.1.0–3.3.0):
     // если поля нет — сохраняется прежнее значение.
     const values = withOptionalValues(sent, (await this.#current(tokenizer)).values);
     const checked = validateSettings({ values, prompts }, tokenizer.count);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
+    // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).
+    const room = checkCompressionRoom(
+      checked.settings.values,
+      tokenizer.count(checked.settings.prompts.system),
+    );
+    if (room) return { status: 'invalid', field: room.field, detail: room.detail };
 
     return this.ctx.storage.transaction(async (txn) => {
       const before = await this.#current(tokenizer, txn);

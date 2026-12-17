@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     retentionDays: MEMORY_POLICY.retentionDays,
     recallTokens: MEMORY_POLICY.recallTokens,
     driftWarningPercent: DRIFT_WARNING_PERCENT,
+    compressAtPercent: MEMORY_POLICY.compressAtPercent,
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
@@ -70,6 +71,7 @@ export function toChatSettings({ values, prompts }) {
       retentionDays: values.retentionDays,
       recallTokens: values.recallTokens,
       driftWarningPercent: values.driftWarningPercent,
+      compressAtPercent: values.compressAtPercent,
     },
     prompts,
     modelConfig: {

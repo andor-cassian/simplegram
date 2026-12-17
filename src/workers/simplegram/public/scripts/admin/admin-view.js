@@ -93,3 +93,9 @@ export function renderChanges({ list, empty }, changes, texts) {
 export function renderCost(element, cost, texts) {
   element.textContent = texts.cost(cost.neurons, cost.messagesPerDay);
 }
+
+// Распределение бюджета (FR-85) и частота сводки (FR-86); без порога — строки частоты нет.
+export function renderBudget({ breakdown, frequency }, { budget, foldEvery }, texts) {
+  breakdown.textContent = texts.budgetBreakdown(budget);
+  frequency.textContent = foldEvery === null ? '' : texts.summaryFrequency(foldEvery);
+}

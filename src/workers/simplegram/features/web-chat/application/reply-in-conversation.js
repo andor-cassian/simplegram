@@ -15,7 +15,7 @@ import {
   MEMORY_STEP,
   buildReplyMessages,
   buildSummaryMessages,
-  chooseMemoryStep,
+  memoryDecision,
   messageTokens,
   messagesTokens,
   pairTokens,
@@ -176,6 +176,15 @@ async function answer({ question, memory, recall }, deps, usage) {
   };
 }
 
+// Итог подгрузки для журнала: без текста блока (FR-27).
+const recallReport = ({ hits, tokens, skipped, failed }) => ({ hits, tokens, skipped, failed });
+
+// Выбор шага памяти (FR-83): подгрузка в пороге — по наибольшему размеру, её блок собирается после сжатия.
+function decideStep(fixed, stored, deps) {
+  const recallReserveTokens = deps.recall ? deps.policy.recallTokens : 0;
+  return memoryDecision({ ...fixed, ...stored, recallReserveTokens }, deps.policy);
+}
+
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }] }.
 // deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact },
 //   attempts, policy?, recall? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
@@ -195,7 +204,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     systemTokens: messageTokens(count, deps.prompts.system),
     questionTokens: messageTokens(count, question),
   };
-  const step = chooseMemoryStep({ ...fixed, ...stored }, deps.policy);
+  const decision = decideStep(fixed, stored, deps);
+  const { step } = decision;
   const memory = await compressMemory(step, stored, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
   const recall = await recallFromMemory(question, memory, fixed, deps);
@@ -215,6 +225,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   return {
     reply,
     step,
+    memoryTrigger: decision.trigger,
+    promptFillPercent: decision.fillPercent,
     attempts,
     usage,
     textLength: question.length,
@@ -224,12 +236,7 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     summary: memory.summary,
     facts: memory.facts,
     foldedCount: memory.foldedCount,
-    recall: {
-      hits: recall.hits,
-      tokens: recall.tokens,
-      skipped: recall.skipped,
-      failed: recall.failed,
-    },
+    recall: recallReport(recall),
     ...saved,
   };
 }

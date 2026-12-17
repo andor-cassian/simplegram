@@ -13,7 +13,8 @@ import {
   setPrompt,
   showFieldError,
 } from './admin-form.js';
-import { renderChanges, renderCost, renderReadOnly } from './admin-view.js';
+import { renderBudget, renderChanges, renderCost, renderReadOnly } from './admin-view.js';
+import { budgetBreakdown, foldEveryMessages } from './budget-breakdown.js';
 import { estimateCost } from './cost-estimate.js';
 import { setupTokenAccuracy } from './token-accuracy.js';
 
@@ -27,6 +28,8 @@ const elements = {
   statusText: byId('save-status-text'),
   reload: byId('reload'),
   cost: byId('cost-estimate'),
+  breakdown: byId('budget-breakdown'),
+  frequency: byId('summary-frequency'),
   readOnly: byId('read-only'),
   readOnlyList: byId('read-only-list'),
   changes: byId('changes'),
@@ -57,7 +60,15 @@ function updateCost() {
   const { values } = readForm(elements.form);
   const isComplete = Object.values(values).every(Number.isFinite);
   // Длины промптов в токенах — последние посчитанные сервером (FR-51).
-  if (isComplete) renderCost(elements.cost, estimateCost(values, state.promptTokens), texts);
+  if (!isComplete) return;
+  renderCost(elements.cost, estimateCost(values, state.promptTokens), texts);
+  // Распределение бюджета и частота сводки по значениям формы (FR-85, FR-86).
+  const system = state.promptTokens.system;
+  renderBudget(
+    elements,
+    { budget: budgetBreakdown(values, system), foldEvery: foldEveryMessages(values, system) },
+    texts,
+  );
 }
 
 // Отличается ли хоть одно поле формы от сохранённого. По ключам формы: порядок ключей в ответе

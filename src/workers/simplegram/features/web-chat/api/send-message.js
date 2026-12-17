@@ -46,6 +46,9 @@ function resultLogFields(result) {
     inputTokens: result.usage?.inputTokens,
     outputTokens: result.usage?.outputTokens,
     memoryStep: result.memoryStep,
+    // Причина сжатия и заполнение промпта до сжатия, % бюджета (FR-87, ADR-0010).
+    memoryTrigger: result.memoryTrigger,
+    promptFillPercent: result.promptFillPercent,
     // promptTokens — оценка токенизатором рядом с фактическим inputTokens (FR-52, NFR-17).
     promptTokens: result.promptTokens,
     // Точность подсчёта (FR-75): грубая оценка того же промпта и факт вызова ответа.

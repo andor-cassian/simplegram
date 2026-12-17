@@ -138,6 +138,8 @@ export class Conversation extends DurableObject {
       status: 'ok',
       reply: result.reply,
       memoryStep: result.step,
+      memoryTrigger: result.memoryTrigger,
+      promptFillPercent: result.promptFillPercent,
       attempts: result.attempts,
       usage: result.usage,
       textLength: result.textLength,

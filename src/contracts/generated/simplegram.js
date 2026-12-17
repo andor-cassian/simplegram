@@ -159,10 +159,19 @@ export const settingsValuesSchema = z
         'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
       )
       .optional(),
+    compressAtPercent: z
+      .number()
+      .int()
+      .gte(50)
+      .lte(70)
+      .describe(
+        'Порог раннего сжатия: фолд, если промпт ответа с подгрузкой наибольшего размера больше этой доли бюджета, процентов; по умолчанию 60 (FR-82, FR-83).',
+      )
+      .optional(),
   })
   .strict()
   .describe(
-    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7) и `compressAtPercent` (этап 8) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
   );
 
 export const promptsSchema = z
@@ -239,10 +248,19 @@ export const updateSettingsRequestSchema = z
             'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
           )
           .optional(),
+        compressAtPercent: z
+          .number()
+          .int()
+          .gte(50)
+          .lte(70)
+          .describe(
+            'Порог раннего сжатия: фолд, если промпт ответа с подгрузкой наибольшего размера больше этой доли бюджета, процентов; по умолчанию 60 (FR-82, FR-83).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7) и `compressAtPercent` (этап 8) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -329,10 +347,19 @@ export const adminSettingsSchema = z
             'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
           )
           .optional(),
+        compressAtPercent: z
+          .number()
+          .int()
+          .gte(50)
+          .lte(70)
+          .describe(
+            'Порог раннего сжатия: фолд, если промпт ответа с подгрузкой наибольшего размера больше этой доли бюджета, процентов; по умолчанию 60 (FR-82, FR-83).',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7) и `compressAtPercent` (этап 8) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -418,10 +445,19 @@ export const adminSettingsSchema = z
                 'Порог предупреждения tokens.accuracy_drift: расхождение токенизатора с usage.prompt_tokens, процентов; по умолчанию 3 (FR-78, FR-81).',
               )
               .optional(),
+            compressAtPercent: z
+              .number()
+              .int()
+              .gte(50)
+              .lte(70)
+              .describe(
+                'Порог раннего сжатия: фолд, если промпт ответа с подгрузкой наибольшего размера больше этой доли бюджета, процентов; по умолчанию 60 (FR-82, FR-83).',
+              )
+              .optional(),
           })
           .strict()
           .describe(
-            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6) и `driftWarningPercent` (этап 7) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7) и `compressAtPercent` (этап 8) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
           ),
         prompts: z
           .object({

@@ -56,9 +56,10 @@ describe('US-12. Лимиты памяти в токенах', () => {
     expect(state.bounds).not.toHaveProperty('summaryMaxTokens');
   });
 
-  it('AC-53 фолд по токенам: старшие пары уходят в сводку, пока окно не станет не больше 2 000', async () => {
+  it('AC-53 фолд по токенам: старшие пары уходят в сводку, пока окно не станет не больше 1 500', async () => {
     // Пара — около 910 токенов: четыре пары (~3 640) помещаются в окно 4 000, пять — нет;
-    // две пары (~1 820) помещаются в 2 000 после фолда, три — нет.
+    // одна пара (~910) помещается в 1 500 после фолда, две — нет (с этапа 8 окно после фолда —
+    // 1 500, изменено с разрешения инженера 2026-12-17).
     const summary = 'The visitor asked five numbered questions.';
     const ai = scriptedAi({
       replies: [modelAnswer(emojiTokens(900))],
@@ -76,11 +77,11 @@ describe('US-12. Лимиты памяти в токенах', () => {
     // + 700 — запас на факты (этап 6, FR-66; изменено с разрешения инженера 2026-12-15).
     expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100 + 700);
     const foldText = JSON.stringify(fold.messages);
-    for (const question of numbered(1, 3)) expect(foldText).toContain(question);
-    expect(foldText).not.toContain('question 04');
+    for (const question of numbered(1, 4)) expect(foldText).toContain(question);
+    expect(foldText).not.toContain('question 05');
 
     expect(reply.messages[1].content).toContain(summary);
-    expect(userTexts(reply)).toEqual(['question 04', 'question 05', 'question 06']);
+    expect(userTexts(reply)).toEqual(['question 05', 'question 06']);
   });
 
   it('AC-54 компактинг по токенам: промпт больше 8 000 — всё окно сворачивается в одну сводку', async () => {
