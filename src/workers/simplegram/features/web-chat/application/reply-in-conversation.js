@@ -5,15 +5,19 @@
 // Длины — в токенах (ADR-0007): токенизатор приходит зависимостью, в запасном режиме — оценка.
 // Этап 6 (ADR-0008): вызов сводки возвращает ещё и факты; после сжатия памяти сценарий ищет в
 // долговременной памяти (зависимость recall) и добавляет найденное блоком «Из памяти».
+// Этап 7 (ADR-0009): для сравнения с фактом модели — грубая оценка того же промпта и
+// usage.prompt_tokens последнего вызова ответа, без фолда и повторов (FR-73, FR-74).
 
 import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
 import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
+import { estimateTokens } from '../../../../../platform/tokenizer/estimate.js';
 import {
   MEMORY_STEP,
   buildReplyMessages,
   buildSummaryMessages,
   chooseMemoryStep,
   messageTokens,
+  messagesTokens,
   pairTokens,
   replyPromptTokens,
   splitForStep,
@@ -70,7 +74,9 @@ async function askValid(kind, messages, { askModel, attempts }, usage) {
     usage.inputTokens += result.usage?.prompt_tokens ?? 0;
     usage.outputTokens += result.usage?.completion_tokens ?? 0;
     const parsed = PARSER_BY_KIND[kind](result.output);
-    if (parsed.value) return { ...parsed, attempts: attempt };
+    // inputTokens — usage.prompt_tokens принятого вызова, без прежних попыток (FR-74, FM-038).
+    if (parsed.value)
+      return { ...parsed, attempts: attempt, inputTokens: result.usage?.prompt_tokens };
   }
   throw Object.assign(new ModelBadOutputError(attempts), { kind, usage });
 }
@@ -181,7 +187,11 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     recall: recall.content,
     question,
   });
-  const { value: reply, attempts } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  const {
+    value: reply,
+    attempts,
+    inputTokens: replyInputTokens,
+  } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
   const pair = { text: question, reply, tokens: pairTokens(count, { text: question, reply }) };
   counted.add(pair);
   const saved = forStorage(
@@ -197,6 +207,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     usage,
     textLength: question.length,
     promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: recall.tokens }),
+    roughTokens: messagesTokens(estimateTokens, messages),
+    replyInputTokens,
     summary: memory.summary,
     facts: memory.facts,
     foldedCount: memory.foldedCount,

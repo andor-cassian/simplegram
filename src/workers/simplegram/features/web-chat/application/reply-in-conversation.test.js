@@ -235,3 +235,41 @@ describe('replyInConversation: estimated counts are not saved (AUD-2026-004, FR-
     expect(result.summaryTokens).toBeUndefined();
   });
 });
+
+describe('replyInConversation: token accuracy (FR-73, FR-74, ADR-0009)', () => {
+  it('takes the model input tokens of the accepted reply call, not of the fold or retries', async () => {
+    const askModel = vi.fn(async ({ kind }) => {
+      if (kind === 'fold') {
+        return { ok: true, output: { summary: 'S.' }, usage: { prompt_tokens: 900 } };
+      }
+      const calls = askModel.mock.calls.filter(([request]) => request.kind === 'reply').length;
+      return calls === 1
+        ? { ok: true, output: 'plain text', usage: { prompt_tokens: 777 } }
+        : { ok: true, output: { reply: 'Fine' }, usage: { prompt_tokens: 400 } };
+    });
+
+    const result = await run({ summary: '', window: pairs(10) }, 'Next?', askModel);
+
+    expect(result.step).toBe('fold');
+    expect(result.attempts).toBe(2);
+    expect(result.replyInputTokens).toBe(400);
+    expect(result.usage.inputTokens).toBe(900 + 777 + 400);
+  });
+
+  it('leaves the model input tokens undefined when the model sends no usage', async () => {
+    const askModel = vi.fn(async () => ({ ok: true, output: { reply: 'Fine' } }));
+
+    const result = await run(EMPTY, 'Hello', askModel);
+
+    expect(result.replyInputTokens).toBeUndefined();
+  });
+
+  it('estimates the same reply prompt as UTF-8 bytes / 1.5 with the template overheads', async () => {
+    const askModel = fakeModel();
+
+    const result = await run(EMPTY, 'Привет', askModel);
+
+    // SYSTEM: 6 байт → 4; «Привет»: 12 байт → 8; накладные 5 на промпт и по 5 на сообщение.
+    expect(result.roughTokens).toBe(5 + (4 + 5) + (8 + 5));
+  });
+});

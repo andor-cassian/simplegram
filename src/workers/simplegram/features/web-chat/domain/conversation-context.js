@@ -41,6 +41,14 @@ export function buildReplyMessages({ systemPrompt, summary, recall, window, ques
   ];
 }
 
+// Токены готового промпта по его сообщениям с теми же накладными (FR-43). С оценкой
+// «байты / 1,5» вместо токенизатора — грубая оценка промпта ответа для сравнения (FR-73).
+export const messagesTokens = (countTokens, messages) =>
+  messages.reduce(
+    (total, { content }) => total + countTokens(content) + TOKEN_OVERHEAD.message,
+    TOKEN_OVERHEAD.prompt,
+  );
+
 // Токены одного сообщения промпта; countTokens — подсчёт токенов текста.
 export const messageTokens = (countTokens, content) =>
   countTokens(content) + TOKEN_OVERHEAD.message;

@@ -10,6 +10,9 @@ import { MEMORY_POLICY } from '../../web-chat/domain/memory-policy.js';
 
 const { reply, fold } = MODEL_CONFIG.call;
 
+// Порог предупреждения tokens.accuracy_drift по умолчанию — допуск NFR-17 (FR-81).
+const DRIFT_WARNING_PERCENT = 3;
+
 export const DEFAULT_SETTINGS = Object.freeze({
   values: Object.freeze({
     promptBudgetTokens: MEMORY_POLICY.promptBudgetTokens,
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     summaryTemperature: fold.temperature,
     retentionDays: MEMORY_POLICY.retentionDays,
     recallTokens: MEMORY_POLICY.recallTokens,
+    driftWarningPercent: DRIFT_WARNING_PERCENT,
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
@@ -65,6 +69,7 @@ export function toChatSettings({ values, prompts }) {
       maxMessageTokens: values.maxMessageTokens,
       retentionDays: values.retentionDays,
       recallTokens: values.recallTokens,
+      driftWarningPercent: values.driftWarningPercent,
     },
     prompts,
     modelConfig: {

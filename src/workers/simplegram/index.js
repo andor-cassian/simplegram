@@ -11,6 +11,7 @@ import {
 import { sendMessage } from './features/web-chat/api/send-message.js';
 import {
   getAdminSettings,
+  getTokenAccuracy,
   getPublicSettings,
   updateAdminSettings,
 } from './features/settings/api/admin-settings.js';
@@ -36,6 +37,7 @@ app.delete('/api/v1/conversations/:conversationId', deleteConversation);
 // сохранения ограничены отдельным счётчиком частоты (FR-39).
 app.get('/api/v1/settings', getPublicSettings);
 app.get('/api/v1/admin/settings', getAdminSettings);
+app.get('/api/v1/admin/token-accuracy', getTokenAccuracy);
 app.put(
   '/api/v1/admin/settings',
   rateLimit({

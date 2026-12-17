@@ -17,6 +17,7 @@ import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 import { withModelCallLog } from './model-call-log.js';
+import { trackTokenAccuracy } from './token-accuracy-log.js';
 
 export const MAX_BODY_BYTES = 8192;
 const lengthDetail = (max) => `Message must contain 1 to ${max} characters.`;
@@ -47,6 +48,9 @@ function resultLogFields(result) {
     memoryStep: result.memoryStep,
     // promptTokens — оценка токенизатором рядом с фактическим inputTokens (FR-52, NFR-17).
     promptTokens: result.promptTokens,
+    // Точность подсчёта (FR-75): грубая оценка того же промпта и факт вызова ответа.
+    roughTokens: result.roughTokens,
+    replyInputTokens: result.replyInputTokens,
     windowSize: result.windowSize,
     windowTokens: result.windowTokens,
     summaryTokens: result.summaryTokens,
@@ -148,5 +152,9 @@ export async function sendMessage(c) {
     settingsMs: settings.settingsMs,
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
+  if (result.status === 'ok' && !result.replayed) {
+    // Без ExecutionContext (тесты) запись образца выполняется до ответа, иначе — после (FR-77).
+    await trackTokenAccuracy(c, result, policy.driftWarningPercent);
+  }
   return responseFor(c, result, conversation.conversationId);
 }
