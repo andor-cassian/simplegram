@@ -1,6 +1,8 @@
 // Приёмочные тесты API этапа 6: полный протокол, журнал и настройка подгрузки (US-16, US-17).
 // Спецификация: docs/specs/long-term-memory.md, ADR-0008. Изменять только по явному запросу
 // инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-15.
+// Лимит времени AC-64 поднят до 20 с с разрешения инженера 2026-12-17: с этапа 7 каждое из 120
+// сообщений ещё записывает образец точности подсчёта, и на раннере CI тест не укладывался в 5 с.
 
 import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -64,7 +66,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
     expect(body.messages).toHaveLength(100);
     expect(body.messages[0].text).toBe('question 21');
     expect(await pairCount(id)).toBe(120);
-  });
+  }, 20_000);
 
   it('AC-65 пара сохраняется с числом токенов и находится поиском после ухода из окна', async () => {
     await useSmallWindow();
