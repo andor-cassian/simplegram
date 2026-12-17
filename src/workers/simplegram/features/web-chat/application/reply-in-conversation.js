@@ -15,7 +15,7 @@ import {
   MEMORY_STEP,
   buildReplyMessages,
   buildSummaryMessages,
-  chooseMemoryStep,
+  memoryDecision,
   messageTokens,
   messagesTokens,
   pairTokens,
@@ -195,7 +195,10 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     systemTokens: messageTokens(count, deps.prompts.system),
     questionTokens: messageTokens(count, question),
   };
-  const step = chooseMemoryStep({ ...fixed, ...stored }, deps.policy);
+  // Подгрузка в пороге — по наибольшему размеру: её блок собирается после сжатия (FR-83).
+  const recallReserveTokens = deps.recall ? deps.policy.recallTokens : 0;
+  const decision = memoryDecision({ ...fixed, ...stored, recallReserveTokens }, deps.policy);
+  const { step } = decision;
   const memory = await compressMemory(step, stored, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
   const recall = await recallFromMemory(question, memory, fixed, deps);
@@ -215,6 +218,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   return {
     reply,
     step,
+    memoryTrigger: decision.trigger,
+    promptFillPercent: decision.fillPercent,
     attempts,
     usage,
     textLength: question.length,

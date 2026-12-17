@@ -16,7 +16,7 @@ export const ADMIN_SETTINGS = `${API}/admin/settings`;
 export const DEFAULT_VALUES = Object.freeze({
   promptBudgetTokens: 8000,
   windowMaxTokens: 4000,
-  windowAfterFoldTokens: 2000,
+  windowAfterFoldTokens: 1500,
   summaryLengthTokens: 500,
   maxMessageTokens: 400,
   replyMaxTokens: 400,

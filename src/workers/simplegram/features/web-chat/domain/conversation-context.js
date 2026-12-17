@@ -93,24 +93,47 @@ function foldSplitIndex(window, policy) {
   return index;
 }
 
-// Бюджет проверяется раньше окна, поэтому на сообщение не больше одного шага сжатия (FR-18, FR-45).
-// parts — как у replyPromptTokens. Фолд выполняется, только если убирает хотя бы одну пару; если
-// даже промпт после фолда со сводкой наибольшей длины не помещается в бюджет — компактинг.
-export function chooseMemoryStep(parts, policy = MEMORY_POLICY) {
-  const overBudget = (tokens) => tokens > policy.promptBudgetTokens;
+export const MEMORY_TRIGGER = Object.freeze({
+  threshold: 'threshold',
+  window: 'window',
+  budget: 'budget',
+});
+
+// Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). parts — как у replyPromptTokens, плюс
+// recallReserveTokens — наибольший размер блока «Из памяти» (0, если подгрузка выключена): блок
+// добавляется после сжатия, поэтому в пороге считается по наибольшему размеру.
+// Бюджет проверяется раньше окна и порога, на сообщение не больше одного шага сжатия. Компактинг —
+// как раньше, без подгрузки: она занимает только остаток бюджета (FR-65). Фолд — если промпт с
+// подгрузкой больше порога compressAtPercent или окно больше своего бюджета, и только если фолд
+// убирает хотя бы одну пару; если даже промпт после фолда со сводкой наибольшей длины не помещается
+// в бюджет — компактинг. Возвращает { step, trigger?, fillPercent } — для журнала (FR-87).
+export function memoryDecision(parts, policy = MEMORY_POLICY) {
+  const budget = policy.promptBudgetTokens;
+  const prompt = replyPromptTokens({ ...parts, recallTokens: 0 });
+  const withRecall = prompt + (parts.recallReserveTokens ?? 0);
+  const fillPercent = Math.round((withRecall / budget) * 100);
+  const decide = (step, trigger) =>
+    trigger ? { step, trigger, fillPercent } : { step, fillPercent };
   const { window } = parts;
-  if (window.length === 0) return MEMORY_STEP.reply;
-  if (overBudget(replyPromptTokens(parts))) return MEMORY_STEP.compact;
-  if (windowTokens(window) <= policy.windowMaxTokens) return MEMORY_STEP.reply;
+  if (window.length === 0) return decide(MEMORY_STEP.reply);
+  if (prompt > budget) return decide(MEMORY_STEP.compact, MEMORY_TRIGGER.budget);
+  const overThreshold = withRecall > (budget * (policy.compressAtPercent ?? 100)) / 100;
+  const overWindow = windowTokens(window) > policy.windowMaxTokens;
+  if (!overThreshold && !overWindow) return decide(MEMORY_STEP.reply);
   const index = foldSplitIndex(window, policy);
-  if (index === 0) return MEMORY_STEP.reply;
+  if (index === 0) return decide(MEMORY_STEP.reply);
   const folded = {
     ...parts,
+    recallTokens: 0,
     summaryTokens: summaryReserveTokens(policy),
     window: window.slice(index),
   };
-  return overBudget(replyPromptTokens(folded)) ? MEMORY_STEP.compact : MEMORY_STEP.fold;
+  if (replyPromptTokens(folded) > budget) return decide(MEMORY_STEP.compact, MEMORY_TRIGGER.budget);
+  return decide(MEMORY_STEP.fold, overThreshold ? MEMORY_TRIGGER.threshold : MEMORY_TRIGGER.window);
 }
+
+export const chooseMemoryStep = (parts, policy = MEMORY_POLICY) =>
+  memoryDecision(parts, policy).step;
 
 // Какие пары уходят в сводку и какие остаются в окне.
 export function splitForStep(step, window, policy = MEMORY_POLICY) {

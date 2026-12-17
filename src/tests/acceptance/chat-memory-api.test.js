@@ -43,9 +43,10 @@ describe('US-05. Память разговора', () => {
     expect(input.response_format.type).toBe('json_schema');
   });
 
-  it('AC-22 когда окно больше 4 000 токенов, старшие пары сворачиваются в сводку до 2 000', async () => {
+  it('AC-22 когда окно больше 4 000 токенов, старшие пары сворачиваются в сводку до 1 500', async () => {
     // Пара — около 410 токенов: девять пар помещаются в окно 4 000, десять — нет;
-    // после фолда в 2 000 помещаются четыре пары, пять — нет.
+    // после фолда в 1 500 помещаются три пары, четыре — нет (с этапа 8 окно после фолда — 1 500,
+    // изменено с разрешения инженера 2026-12-17).
     const summary = 'The visitor asked ten numbered questions.';
     const ai = scriptedAi({
       replies: [modelAnswer(emojiTokens(400))],
@@ -60,18 +61,18 @@ describe('US-05. Память разговора', () => {
     const [fold, reply] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
     const foldText = JSON.stringify(fold.messages);
-    for (const question of numbered(1, 6)) expect(foldText).toContain(question);
-    for (const question of numbered(7, 10)) expect(foldText).not.toContain(question);
+    for (const question of numbered(1, 7)) expect(foldText).toContain(question);
+    for (const question of numbered(8, 10)) expect(foldText).not.toContain(question);
 
     expect(isSummaryCall(reply)).toBe(false);
     expect(JSON.stringify(reply.messages)).toContain(summary);
-    expect(userTexts(reply)).toEqual([...numbered(7, 10), 'question 11']);
+    expect(userTexts(reply)).toEqual([...numbered(8, 10), 'question 11']);
 
     ai.run.mockClear();
     await chat(ai, ['question 12'], id);
 
     expect(ai.run).toHaveBeenCalledTimes(1);
-    expect(userTexts(inputsOf(ai)[0])).toEqual([...numbered(7, 11), 'question 12']);
+    expect(userTexts(inputsOf(ai)[0])).toEqual([...numbered(8, 11), 'question 12']);
   });
 
   it('AC-23 при превышении бюджета 8 000 токенов весь контекст сжимается в одну сводку', async () => {

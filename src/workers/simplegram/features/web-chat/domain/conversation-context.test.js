@@ -192,8 +192,9 @@ describe('chooseMemoryStep (FR-18, FR-45)', () => {
 describe('splitForStep (FR-45)', () => {
   it('fold summarizes the oldest pairs until the window is within the after-fold limit', () => {
     const { toSummarize, kept } = splitForStep(MEMORY_STEP.fold, pairs(10, 418));
-    expect(texts(toSummarize)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6']);
-    expect(texts(kept)).toEqual(['q7', 'q8', 'q9', 'q10']);
+    // Окно после фолда по умолчанию — 1 500 (этап 8): остаются три пары по 418.
+    expect(texts(toSummarize)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']);
+    expect(texts(kept)).toEqual(['q8', 'q9', 'q10']);
   });
 
   it('a window shrunk in settings folds all extra pairs at once (FR-37)', () => {

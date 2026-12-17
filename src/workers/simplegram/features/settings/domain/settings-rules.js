@@ -1,7 +1,8 @@
 // Правила настроек чата (docs/specs/admin.md, docs/specs/tokens.md, ADR-0006, ADR-0007): границы,
 // согласование значений, журнал. Чистые функции: одна и та же проверка при сохранении и при каждом
 // чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44); с этапа 6 — подгрузка (FR-65);
-// с этапа 7 — порог предупреждения о расхождении подсчёта токенов (FR-81).
+// с этапа 7 — порог предупреждения о расхождении подсчёта токенов (FR-81); с этапа 8 — порог раннего
+// сжатия (FR-82) и правило «окно после фолда под порогом», только при сохранении (FR-84).
 
 export const SETTINGS_BOUNDS = Object.freeze({
   promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
@@ -16,6 +17,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   retentionDays: { min: 1, max: 7, step: 1 },
   recallTokens: { min: 0, max: 1000, step: 1 },
   driftWarningPercent: { min: 1, max: 20, step: 1 },
+  compressAtPercent: { min: 50, max: 70, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
@@ -38,6 +40,7 @@ const LABELS = Object.freeze({
   retentionDays: 'Retention',
   recallTokens: 'Recall',
   driftWarningPercent: 'Token drift warning',
+  compressAtPercent: 'Compress at',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -72,6 +75,24 @@ export function minimumPromptBudget(values, systemTokens) {
     values.maxMessageTokens +
     (values.recallTokens ?? 0) +
     BUDGET_RESERVE_TOKENS
+  );
+}
+
+// Наибольший промпт сразу после фолда (FR-84): то же, что minimumPromptBudget, но с окном после фолда.
+export const promptAfterFold = (values, systemTokens) =>
+  minimumPromptBudget({ ...values, windowMaxTokens: values.windowAfterFoldTokens }, systemTokens);
+
+// Правило FR-84 — только при сохранении: после фолда промпт должен быть не больше порога раннего
+// сжатия, иначе фолд шёл бы на каждом сообщении (FM-044). При чтении не проверяется, чтобы
+// настройки, сохранённые до этапа 8, не сбрасывались к значениям по умолчанию (FM-047).
+export function checkCompressionRoom(values, systemTokens) {
+  const threshold = Math.floor((values.promptBudgetTokens * values.compressAtPercent) / 100);
+  const excess = promptAfterFold(values, systemTokens) - threshold;
+  if (excess <= 0) return null;
+  const fits = Math.max(values.windowAfterFoldTokens - excess, 0);
+  return invalid(
+    'values.windowAfterFoldTokens',
+    `Window after fold must be at most ${fits} tokens: with the system prompt, summary, recall and message it must stay under the compression threshold (${values.compressAtPercent} % of the budget, ${threshold} tokens).`,
   );
 }
 
@@ -137,9 +158,13 @@ export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
 }
 
-// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0, 3.2.0),
+// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.3.0),
 // у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81).
-export const OPTIONAL_VALUES = Object.freeze(['recallTokens', 'driftWarningPercent']);
+export const OPTIONAL_VALUES = Object.freeze([
+  'recallTokens',
+  'driftWarningPercent',
+  'compressAtPercent',
+]);
 
 // Недостающие необязательные параметры берутся из fallback: значений по умолчанию при чтении,
 // действующих настроек при сохранении.

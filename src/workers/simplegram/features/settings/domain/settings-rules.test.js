@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendChange,
+  checkCompressionRoom,
   convertStage4Values,
   diffSettings,
   isStage4Values,
   minimumPromptBudget,
+  promptAfterFold,
   validateSettings,
   withOptionalValues,
 } from './settings-rules.js';
@@ -21,6 +23,7 @@ const values = {
   retentionDays: 7,
   recallTokens: 500,
   driftWarningPercent: 3,
+  compressAtPercent: 60,
 };
 const prompts = { system: 'System.', summarize: 'Summarize.', compact: 'Compact.' };
 
@@ -178,6 +181,45 @@ describe('settings saved before stages 6 and 7 (FR-65, FR-81)', () => {
         validateSettings({ values: { ...values, driftWarningPercent }, prompts }),
       ).toMatchObject({ ok: false, field: 'values.driftWarningPercent' });
     }
+  });
+});
+
+describe('early compression threshold (FR-82, FR-84)', () => {
+  it('stage 7 settings get the default threshold', () => {
+    const { compressAtPercent, ...stage7 } = values;
+    expect(withOptionalValues(stage7, values)).toEqual(values);
+    expect(compressAtPercent).toBe(60);
+  });
+
+  it('rejects a threshold outside 50–70 %', () => {
+    for (const compressAtPercent of [49, 71, 55.5]) {
+      expect(validateSettings({ values: { ...values, compressAtPercent }, prompts })).toMatchObject(
+        {
+          ok: false,
+          field: 'values.compressAtPercent',
+        },
+      );
+    }
+  });
+
+  it('accepts the defaults: the prompt after a fold stays under 60 %', () => {
+    // 329 + 500 + 2 000 + 400 + 500 + 100 = 3 829 ≤ 4 800.
+    expect(promptAfterFold(values, 329)).toBe(3829);
+    expect(checkCompressionRoom(values, 329)).toBeNull();
+  });
+
+  it('rejects a window after fold that leaves the prompt over the threshold and names what fits', () => {
+    // 329 + 500 + 3 000 + 400 + 500 + 100 = 4 829 > 4 000: помещается 3 000 − 829 = 2 171.
+    const tight = { ...values, compressAtPercent: 50, windowAfterFoldTokens: 3000 };
+    const problem = checkCompressionRoom(tight, 329);
+    expect(problem).toMatchObject({ ok: false, field: 'values.windowAfterFoldTokens' });
+    expect(problem.detail).toContain('at most 2171 tokens');
+    expect(problem.detail).toContain('4000 tokens');
+  });
+
+  it('is not part of the read check: saved settings outside the rule stay valid (FM-047)', () => {
+    const tight = { ...values, compressAtPercent: 50, windowAfterFoldTokens: 3000 };
+    expect(validateSettings({ values: tight, prompts }, () => 329).ok).toBe(true);
   });
 });
 
