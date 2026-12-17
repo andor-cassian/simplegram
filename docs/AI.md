@@ -89,7 +89,7 @@ sequenceDiagram
   B->>W: POST /api/v1/messages {text, conversationId}
   W->>S: действующие настройки
   S-->>W: параметры памяти в токенах, три промпта, max_tokens, temperature
-  W->>W: токены вопроса; больше лимита — 400 «about N tokens»
+  W->>W: токены вопроса, больше лимита — 400 «about N tokens»
   W->>C: сообщение + настройки + функция «спросить модель»
   C->>C: прочитать сводку и окно с числами токенов, выбрать шаг памяти
   opt Шаг fold или compact
