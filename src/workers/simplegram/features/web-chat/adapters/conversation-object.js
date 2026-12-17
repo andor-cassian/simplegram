@@ -142,6 +142,8 @@ export class Conversation extends DurableObject {
       usage: result.usage,
       textLength: result.textLength,
       promptTokens: result.promptTokens,
+      roughTokens: result.roughTokens,
+      replyInputTokens: result.replyInputTokens,
       windowSize: result.window.length,
       // В запасном режиме числа токенов не сохраняются (AUD-2026-004).
       windowTokens: tokenizer.exact ? windowTokens(result.window) : undefined,

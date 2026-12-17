@@ -1,5 +1,5 @@
 // Отрисовка частей админки, которые не редактируются: параметры только для чтения, журнал
-// изменений, оценка стоимости. Тексты выводятся только через textContent (TM-021).
+// изменений, оценка стоимости, точность подсчёта токенов. Тексты выводятся только через textContent (TM-021).
 
 function createElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -26,6 +26,11 @@ export function renderReadOnly(list, readOnly, texts) {
     ],
     [texts.readOnly.history, texts.history(readOnly.historyMaxPairs)],
   ];
+  renderFacts(list, facts);
+}
+
+// Список «название — значение» в <dl>: параметры только для чтения, точность подсчёта.
+export function renderFacts(list, facts) {
   list.replaceChildren(
     ...facts.flatMap(([term, value]) => [
       createElement('dt', 'admin__fact-term', term),

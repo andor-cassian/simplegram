@@ -5,15 +5,19 @@
 // Длины — в токенах (ADR-0007): токенизатор приходит зависимостью, в запасном режиме — оценка.
 // Этап 6 (ADR-0008): вызов сводки возвращает ещё и факты; после сжатия памяти сценарий ищет в
 // долговременной памяти (зависимость recall) и добавляет найденное блоком «Из памяти».
+// Этап 7 (ADR-0009): для сравнения с фактом модели — грубая оценка того же промпта и
+// usage.prompt_tokens последнего вызова ответа, без фолда и повторов (FR-73, FR-74).
 
 import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
 import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
+import { estimateTokens } from '../../../../../platform/tokenizer/estimate.js';
 import {
   MEMORY_STEP,
   buildReplyMessages,
   buildSummaryMessages,
   chooseMemoryStep,
   messageTokens,
+  messagesTokens,
   pairTokens,
   replyPromptTokens,
   splitForStep,
@@ -70,7 +74,9 @@ async function askValid(kind, messages, { askModel, attempts }, usage) {
     usage.inputTokens += result.usage?.prompt_tokens ?? 0;
     usage.outputTokens += result.usage?.completion_tokens ?? 0;
     const parsed = PARSER_BY_KIND[kind](result.output);
-    if (parsed.value) return { ...parsed, attempts: attempt };
+    // inputTokens — usage.prompt_tokens принятого вызова, без прежних попыток (FR-74, FM-038).
+    if (parsed.value)
+      return { ...parsed, attempts: attempt, inputTokens: result.usage?.prompt_tokens };
   }
   throw Object.assign(new ModelBadOutputError(attempts), { kind, usage });
 }
@@ -152,6 +158,24 @@ async function recallFromMemory(question, memory, fixed, deps) {
   return { content: recallContent(records), tokens, hits: found };
 }
 
+// Вызов ответа. Кроме ответа — грубая оценка его промпта и фактическое число входных токенов
+// принятого вызова по usage (FR-73, FR-74): для замера точности подсчёта.
+async function answer({ question, memory, recall }, deps, usage) {
+  const messages = buildReplyMessages({
+    systemPrompt: deps.prompts.system,
+    ...memory,
+    recall: recall.content,
+    question,
+  });
+  const { value, attempts, inputTokens } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  return {
+    reply: value,
+    attempts,
+    roughTokens: messagesTokens(estimateTokens, messages),
+    replyInputTokens: inputTokens,
+  };
+}
+
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }] }.
 // deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact },
 //   attempts, policy?, recall? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
@@ -175,13 +199,11 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   const memory = await compressMemory(step, stored, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
   const recall = await recallFromMemory(question, memory, fixed, deps);
-  const messages = buildReplyMessages({
-    systemPrompt: deps.prompts.system,
-    ...memory,
-    recall: recall.content,
-    question,
-  });
-  const { value: reply, attempts } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
+  const { reply, attempts, roughTokens, replyInputTokens } = await answer(
+    { question, memory, recall },
+    deps,
+    usage,
+  );
   const pair = { text: question, reply, tokens: pairTokens(count, { text: question, reply }) };
   counted.add(pair);
   const saved = forStorage(
@@ -197,6 +219,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     usage,
     textLength: question.length,
     promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: recall.tokens }),
+    roughTokens,
+    replyInputTokens,
     summary: memory.summary,
     facts: memory.facts,
     foldedCount: memory.foldedCount,

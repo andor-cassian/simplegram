@@ -1,6 +1,7 @@
 // Правила настроек чата (docs/specs/admin.md, docs/specs/tokens.md, ADR-0006, ADR-0007): границы,
 // согласование значений, журнал. Чистые функции: одна и та же проверка при сохранении и при каждом
-// чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44); с этапа 6 — подгрузка (FR-65).
+// чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44); с этапа 6 — подгрузка (FR-65);
+// с этапа 7 — порог предупреждения о расхождении подсчёта токенов (FR-81).
 
 export const SETTINGS_BOUNDS = Object.freeze({
   promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
@@ -14,6 +15,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   summaryTemperature: { min: 0, max: 1, step: 0.1 },
   retentionDays: { min: 1, max: 7, step: 1 },
   recallTokens: { min: 0, max: 1000, step: 1 },
+  driftWarningPercent: { min: 1, max: 20, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
@@ -35,6 +37,7 @@ const LABELS = Object.freeze({
   summaryTemperature: 'Summary temperature',
   retentionDays: 'Retention',
   recallTokens: 'Recall',
+  driftWarningPercent: 'Token drift warning',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -134,9 +137,18 @@ export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
 }
 
-// Настройки этапов 4–5 сохранены без recallTokens (этап 6): действует значение по умолчанию (FR-65).
-export const withRecallDefault = (values, defaults) =>
-  values.recallTokens === undefined ? { ...values, recallTokens: defaults.recallTokens } : values;
+// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0, 3.2.0),
+// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81).
+export const OPTIONAL_VALUES = Object.freeze(['recallTokens', 'driftWarningPercent']);
+
+// Недостающие необязательные параметры берутся из fallback: значений по умолчанию при чтении,
+// действующих настроек при сохранении.
+export function withOptionalValues(values, fallback) {
+  const missing = OPTIONAL_VALUES.filter((name) => values[name] === undefined);
+  return missing.length === 0
+    ? values
+    : { ...values, ...Object.fromEntries(missing.map((name) => [name, fallback[name]])) };
+}
 
 // Значения этапа 4 (в символах и парах) узнаются по полю окна в парах (FR-54).
 export const isStage4Values = (values) =>

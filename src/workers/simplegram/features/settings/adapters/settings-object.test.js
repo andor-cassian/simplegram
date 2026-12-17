@@ -188,3 +188,49 @@ describe('Settings: recall (stage 6, FR-65)', () => {
     expect((await read()).values).toMatchObject({ windowMaxTokens: 3000, recallTokens: 200 });
   });
 });
+
+describe('Settings: token accuracy (stage 7, FR-76, FR-81, ADR-0009)', () => {
+  const read = async () =>
+    (await app.request('http://localhost/api/v1/admin/settings', {}, env)).json();
+
+  it('keeps the drift threshold when a save does not send it', async () => {
+    const first = await read();
+    expect(first.values.driftWarningPercent).toBe(3);
+    const { driftWarningPercent, ...withoutThreshold } = first.values;
+    expect(driftWarningPercent).toBe(3);
+
+    const saved = await app.request(
+      'http://localhost/api/v1/admin/settings',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': IP },
+        body: JSON.stringify({
+          version: first.version,
+          values: { ...withoutThreshold, windowMaxTokens: 3000 },
+          prompts: first.prompts,
+        }),
+      },
+      env,
+    );
+
+    expect(saved.status).toBe(200);
+    expect((await read()).values).toMatchObject({ windowMaxTokens: 3000, driftWarningPercent: 3 });
+  });
+
+  it('stores samples apart from the settings version and change log', async () => {
+    const stub = settingsStub(env.SETTINGS);
+    await Promise.all([
+      stub.recordTokenSample({ rough: 900, tokenizer: 300, actual: 300 }),
+      stub.recordTokenSample({ rough: 1200, tokenizer: 400, actual: 400 }),
+    ]);
+
+    const stored = await stub.getTokenAccuracy();
+    const state = await read();
+
+    expect(stored.samples).toHaveLength(2);
+    expect(stored.driftWarningPercent).toBe(3);
+    expect(stored.updatedAt).not.toBeNull();
+    expect(state.version).toBe(0);
+    expect(state.changes).toEqual([]);
+  });
+});

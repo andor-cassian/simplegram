@@ -1,5 +1,5 @@
 // Обработчики настроек (docs/specs/admin.md, ADR-0006). Контракт: src/contracts/http/simplegram.openapi.yaml,
-// операции getAdminSettings, updateAdminSettings, getPublicSettings.
+// операции getAdminSettings, updateAdminSettings, getPublicSettings, getTokenAccuracy (этап 7).
 // Аутентификации нет до ДЗ 3, раздел 3 (решение инженера, TM-016); частота сохранений
 // ограничена в index.js (FR-39).
 
@@ -9,6 +9,7 @@ import { logEvent } from '../../../../../platform/logger.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { pageMessageLength } from '../../web-chat/domain/memory-policy.js';
 import { SETTINGS_BOUNDS } from '../domain/settings-rules.js';
+import { summarizeAccuracy } from '../domain/token-accuracy.js';
 import { DEFAULT_SETTINGS, READ_ONLY } from '../adapters/settings-defaults.js';
 import { settingsStub } from '../adapters/settings-store.js';
 
@@ -43,6 +44,18 @@ export async function getAdminSettings(c) {
   }
   c.header('Cache-Control', 'no-store');
   return c.json(adminView(state));
+}
+
+// Точность подсчёта токенов по последним ответам (FR-79, ADR-0009). Только чтение.
+export async function getTokenAccuracy(c) {
+  let stored;
+  try {
+    stored = await settingsStub(c.env.SETTINGS).getTokenAccuracy();
+  } catch (error) {
+    return settingsUnavailable(c, error);
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json(summarizeAccuracy(stored, stored.driftWarningPercent));
 }
 
 async function sha256(text) {

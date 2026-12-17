@@ -6,7 +6,7 @@ import {
   isStage4Values,
   minimumPromptBudget,
   validateSettings,
-  withRecallDefault,
+  withOptionalValues,
 } from './settings-rules.js';
 
 const values = {
@@ -20,6 +20,7 @@ const values = {
   summaryTemperature: 0.2,
   retentionDays: 7,
   recallTokens: 500,
+  driftWarningPercent: 3,
 };
 const prompts = { system: 'System.', summarize: 'Summarize.', compact: 'Compact.' };
 
@@ -153,12 +154,30 @@ describe('change log (FR-38)', () => {
   });
 });
 
-describe('settings saved before stage 6 (FR-65)', () => {
+describe('settings saved before stages 6 and 7 (FR-65, FR-81)', () => {
   it('get the default recall, saved recall is kept', () => {
-    const { recallTokens, ...stage5 } = values;
-    expect(withRecallDefault(stage5, values)).toEqual(values);
-    expect(withRecallDefault({ ...values, recallTokens: 0 }, values).recallTokens).toBe(0);
+    const { recallTokens, driftWarningPercent, ...stage5 } = values;
+    expect(withOptionalValues(stage5, values)).toEqual(values);
+    expect(withOptionalValues({ ...values, recallTokens: 0 }, values).recallTokens).toBe(0);
     expect(recallTokens).toBe(500);
+    expect(driftWarningPercent).toBe(3);
+  });
+
+  it('gets the default drift threshold when only it is missing (stage 6 settings)', () => {
+    const { driftWarningPercent, ...stage6 } = values;
+    expect(withOptionalValues({ ...stage6, recallTokens: 0 }, values)).toEqual({
+      ...values,
+      recallTokens: 0,
+      driftWarningPercent,
+    });
+  });
+
+  it('rejects a drift threshold outside 1–20 % (FR-81)', () => {
+    for (const driftWarningPercent of [0, 21, 2.5]) {
+      expect(
+        validateSettings({ values: { ...values, driftWarningPercent }, prompts }),
+      ).toMatchObject({ ok: false, field: 'values.driftWarningPercent' });
+    }
   });
 });
 

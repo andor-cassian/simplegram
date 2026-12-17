@@ -15,6 +15,7 @@ import {
 } from './admin-form.js';
 import { renderChanges, renderCost, renderReadOnly } from './admin-view.js';
 import { estimateCost } from './cost-estimate.js';
+import { setupTokenAccuracy } from './token-accuracy.js';
 
 const byId = (id) => document.getElementById(id);
 const elements = {
@@ -31,7 +32,9 @@ const elements = {
   changes: byId('changes'),
   changeList: byId('change-list'),
   changesEmpty: byId('changes-empty'),
+  accuracy: byId('token-accuracy'),
 };
+const loadAccuracy = setupTokenAccuracy(elements.accuracy, texts);
 
 // Последнее состояние с сервера: версия для сохранения и значения по умолчанию для сброса.
 let state = null;
@@ -85,6 +88,7 @@ function showLoaded(isLoaded) {
   elements.form.hidden = !isLoaded;
   elements.readOnly.hidden = !isLoaded;
   elements.changes.hidden = !isLoaded;
+  elements.accuracy.hidden = !isLoaded;
 }
 
 // Загрузка при открытии, по Retry и по Reload после конфликта (AC-38, AC-42, AC-48).
@@ -95,6 +99,9 @@ async function load() {
   if (result.ok) showState(result.state);
   showLoaded(result.ok);
   setStatus('');
+  // Блок точности подсчёта грузится своим запросом: его сбой не мешает форме (AC-93). Пока
+  // настройки не загрузились, блок скрыт, и на странице одна кнопка Retry.
+  if (result.ok) loadAccuracy();
 }
 
 function setSaving(saving) {

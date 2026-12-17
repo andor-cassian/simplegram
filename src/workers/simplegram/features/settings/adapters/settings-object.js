@@ -4,6 +4,8 @@
 // С этапа 5 параметры памяти — в токенах; настройки этапа 4 переводятся при первом чтении (FR-54),
 // длины промптов считаются токенизатором (FR-51, ADR-0007). С этапа 6 — подгрузка recallTokens (FR-65):
 // у сохранённых раньше настроек — значение по умолчанию; не переданное при сохранении — прежнее.
+// С этапа 7 — порог driftWarningPercent (FR-81) так же и образцы точности подсчёта токенов
+// отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
 
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
@@ -15,12 +17,14 @@ import {
   diffSettings,
   isStage4Values,
   validateSettings,
-  withRecallDefault,
+  withOptionalValues,
 } from '../domain/settings-rules.js';
+import { appendSample } from '../domain/token-accuracy.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 
 const STATE_KEY = 'state';
 const CHANGES_KEY = 'changes';
+const ACCURACY_KEY = 'tokenAccuracy';
 const CHANGE_KIND = Object.freeze({ saved: 'saved', converted: 'convertedToTokens' });
 
 const defaultState = () => ({
@@ -59,7 +63,7 @@ export class Settings extends DurableObject {
     let stored = await storage.get(STATE_KEY);
     if (!stored) return { ...defaultState(), fallback: false };
     if (isStage4Values(stored.values)) stored = await this.#convertStage4(stored, storage);
-    stored = { ...stored, values: withRecallDefault(stored.values, DEFAULT_SETTINGS.values) };
+    stored = { ...stored, values: withOptionalValues(stored.values, DEFAULT_SETTINGS.values) };
     const checked = validateSettings(stored, tokenizer.exact ? tokenizer.count : null);
     if (checked.ok) return { ...stored, ...checked.settings, fallback: false };
     return {
@@ -92,16 +96,33 @@ export class Settings extends DurableObject {
     return { ...current, promptTokens: this.#promptTokens(current.prompts, tokenizer), changes };
   }
 
+  // RPC: образец точности подсчёта токенов { rough, tokenizer, actual } (FR-76, FR-77).
+  // Чтение, добавление и запись без ожидания других операций между ними: объект обрабатывает
+  // вызовы по очереди, одновременные ответы не затирают образцы друг друга (FM-040).
+  async recordTokenSample(sample) {
+    const stored = (await this.ctx.storage.get(ACCURACY_KEY)) ?? { samples: [], updatedAt: null };
+    const updatedAt = new Date().toISOString();
+    await this.ctx.storage.put(ACCURACY_KEY, {
+      samples: appendSample(stored.samples, sample),
+      updatedAt,
+    });
+  }
+
+  // RPC: образцы и действующий порог для админки (FR-79).
+  async getTokenAccuracy() {
+    const stored = (await this.ctx.storage.get(ACCURACY_KEY)) ?? { samples: [], updatedAt: null };
+    const { values } = await this.#current(openTokenizer());
+    return { ...stored, driftWarningPercent: values.driftWarningPercent };
+  }
+
   // RPC: сохранить. { status: 'ok', state, fields } | { status: 'invalid', field, detail } | { status: 'conflict' }.
   // Проверка версии, запись настроек и журнала — одна транзакция (FR-35, FM-014, TM-022).
   // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
   async save({ version, values: sent, prompts }) {
     const tokenizer = openTokenizer();
-    // recallTokens необязателен в запросе (контракт 3.1.0): если его нет — сохраняется прежнее значение.
-    const values =
-      sent.recallTokens === undefined
-        ? { ...sent, recallTokens: (await this.#current(tokenizer)).values.recallTokens }
-        : sent;
+    // recallTokens и driftWarningPercent необязательны в запросе (контракт 3.1.0, 3.2.0):
+    // если поля нет — сохраняется прежнее значение.
+    const values = withOptionalValues(sent, (await this.#current(tokenizer)).values);
     const checked = validateSettings({ values, prompts }, tokenizer.count);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
 
