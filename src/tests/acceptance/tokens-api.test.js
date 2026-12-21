@@ -1,5 +1,7 @@
 // Приёмочные тесты API этапа 5: лимиты памяти в токенах. Спецификация: docs/specs/tokens.md.
 // Изменять только по явному запросу инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-14.
+// Этап 9 (docs/specs/pinned-facts.md): AC-52 (max_tokens сводки без фактов) и AC-54 («Noted.» не
+// ответ окна) изменены с разрешения инженера 2026-12-21.
 //
 // Числа токенов задаются эмодзи (support/tokens.js): одно эмодзи — ровно 2 токена Llama 4.
 // Пара в окне — это вопрос и ответ в JSON со служебными токенами шаблона, поэтому её размер
@@ -23,6 +25,7 @@ import {
   chat,
   numbered,
   expectProblem,
+  windowAnswers,
 } from './support/api.js';
 import { DEFAULT_VALUES, BOUNDS, adminState, readAdmin, saveSettings } from './support/admin.js';
 import { emojiTokens, RUSSIAN_SENTENCE, ENGLISH_SENTENCE, textOfLength } from './support/tokens.js';
@@ -74,8 +77,9 @@ describe('US-12. Лимиты памяти в токенах', () => {
     expect(ai.run).toHaveBeenCalledTimes(2);
     const [fold, reply] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
-    // + 700 — запас на факты (этап 6, FR-66; изменено с разрешения инженера 2026-12-15).
-    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100 + 700);
+    // Этап 9 (FR-101): сводка больше не извлекает факты, запас 700 на факты убран — изменено
+    // с разрешения инженера 2026-12-21 (было + 700 с этапа 6, FR-66).
+    expect(fold.max_tokens).toBe(DEFAULT_VALUES.summaryLengthTokens + 100);
     const foldText = JSON.stringify(fold.messages);
     for (const question of numbered(1, 4)) expect(foldText).toContain(question);
     expect(foldText).not.toContain('question 05');
@@ -103,7 +107,7 @@ describe('US-12. Лимиты памяти в токенах', () => {
     expect(compaction.messages[0].content).toBe(compactPrompt.trim());
     expect(JSON.stringify(compaction.messages)).toContain('long-1');
     expect(JSON.stringify(compaction.messages)).toContain('long-2');
-    expect(reply.messages.some(({ role }) => role === 'assistant')).toBe(false);
+    expect(windowAnswers(reply)).toEqual([]);
     expect(userTexts(reply)).toEqual(['long-3']);
     expect(JSON.stringify(reply.messages)).toContain(summary);
   });

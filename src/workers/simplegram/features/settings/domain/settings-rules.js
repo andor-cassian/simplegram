@@ -2,7 +2,8 @@
 // согласование значений, журнал. Чистые функции: одна и та же проверка при сохранении и при каждом
 // чтении (FR-30…FR-32, FM-016). Параметры памяти — в токенах (FR-44); с этапа 6 — подгрузка (FR-65);
 // с этапа 7 — порог предупреждения о расхождении подсчёта токенов (FR-81); с этапа 8 — порог раннего
-// сжатия (FR-82) и правило «окно после фолда под порогом», только при сохранении (FR-84).
+// сжатия (FR-82) и правило «окно после фолда под порогом», только при сохранении (FR-84); с этапа 9 —
+// бюджет блока закреплённых фактов (FR-102) и промпт извлечения фактов (FR-103).
 
 export const SETTINGS_BOUNDS = Object.freeze({
   promptBudgetTokens: { min: 2000, max: 12000, step: 1 },
@@ -18,9 +19,10 @@ export const SETTINGS_BOUNDS = Object.freeze({
   recallTokens: { min: 0, max: 1000, step: 1 },
   driftWarningPercent: { min: 1, max: 20, step: 1 },
   compressAtPercent: { min: 50, max: 70, step: 1 },
+  pinnedFactsTokens: { min: 0, max: 1000, step: 1 },
 });
 
-export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
+export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact', 'extract']);
 export const PROMPT_MAX_LENGTH = 3000;
 // Запас бюджета на служебную разметку промпта: накладные шаблона и JSON сводки (FR-50).
 export const BUDGET_RESERVE_TOKENS = 100;
@@ -41,6 +43,7 @@ const LABELS = Object.freeze({
   recallTokens: 'Recall',
   driftWarningPercent: 'Token drift warning',
   compressAtPercent: 'Compress at',
+  pinnedFactsTokens: 'Pinned facts',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -78,9 +81,12 @@ export function minimumPromptBudget(values, systemTokens) {
   );
 }
 
-// Наибольший промпт сразу после фолда (FR-84): то же, что minimumPromptBudget, но с окном после фолда.
+// Наибольший промпт сразу после фолда (FR-84): то же, что minimumPromptBudget, но с окном после фолда
+// и с блоком закреплённых фактов по его бюджету (FR-94). В бюджет FR-50 блок не входит: промпт больше
+// бюджета сжимается компактингом.
 export const promptAfterFold = (values, systemTokens) =>
-  minimumPromptBudget({ ...values, windowMaxTokens: values.windowAfterFoldTokens }, systemTokens);
+  minimumPromptBudget({ ...values, windowMaxTokens: values.windowAfterFoldTokens }, systemTokens) +
+  (values.pinnedFactsTokens ?? 0);
 
 // Правило FR-84 — только при сохранении: после фолда промпт должен быть не больше порога раннего
 // сжатия, иначе фолд шёл бы на каждом сообщении (FM-044). При чтении не проверяется, чтобы
@@ -92,7 +98,7 @@ export function checkCompressionRoom(values, systemTokens) {
   const fits = Math.max(values.windowAfterFoldTokens - excess, 0);
   return invalid(
     'values.windowAfterFoldTokens',
-    `Window after fold must be at most ${fits} tokens: with the system prompt, summary, recall and message it must stay under the compression threshold (${values.compressAtPercent} % of the budget, ${threshold} tokens).`,
+    `Window after fold must be at most ${fits} tokens: with the system prompt, summary, recall, pinned facts and message it must stay under the compression threshold (${values.compressAtPercent} % of the budget, ${threshold} tokens).`,
   );
 }
 
@@ -158,12 +164,13 @@ export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
 }
 
-// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.3.0),
-// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81).
+// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.4.0),
+// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81, FR-82, FR-102).
 export const OPTIONAL_VALUES = Object.freeze([
   'recallTokens',
   'driftWarningPercent',
   'compressAtPercent',
+  'pinnedFactsTokens',
 ]);
 
 // Недостающие необязательные параметры берутся из fallback: значений по умолчанию при чтении,
@@ -173,6 +180,17 @@ export function withOptionalValues(values, fallback) {
   return missing.length === 0
     ? values
     : { ...values, ...Object.fromEntries(missing.map((name) => [name, fallback[name]])) };
+}
+
+// Промпты, добавленные после этапа 5: необязательны в запросе сохранения, у сохранённых раньше
+// настроек — значение по умолчанию (FR-103). Пустая строка не подменяется: её отклонит проверка.
+export const OPTIONAL_PROMPTS = Object.freeze(['extract']);
+
+export function withOptionalPrompts(prompts, fallback) {
+  const missing = OPTIONAL_PROMPTS.filter((name) => prompts?.[name] === undefined);
+  return missing.length === 0
+    ? prompts
+    : { ...prompts, ...Object.fromEntries(missing.map((name) => [name, fallback[name]])) };
 }
 
 // Значения этапа 4 (в символах и парах) узнаются по полю окна в парах (FR-54).

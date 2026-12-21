@@ -8,6 +8,7 @@ import {
   minimumPromptBudget,
   promptAfterFold,
   validateSettings,
+  withOptionalPrompts,
   withOptionalValues,
 } from './settings-rules.js';
 
@@ -24,8 +25,14 @@ const values = {
   recallTokens: 500,
   driftWarningPercent: 3,
   compressAtPercent: 60,
+  pinnedFactsTokens: 300,
 };
-const prompts = { system: 'System.', summarize: 'Summarize.', compact: 'Compact.' };
+const prompts = {
+  system: 'System.',
+  summarize: 'Summarize.',
+  compact: 'Compact.',
+  extract: 'Extract.',
+};
 
 // Подсчёт для тестов: токен — символ.
 const countChars = (text) => text.length;
@@ -203,23 +210,68 @@ describe('early compression threshold (FR-82, FR-84)', () => {
   });
 
   it('accepts the defaults: the prompt after a fold stays under 60 %', () => {
-    // 329 + 500 + 2 000 + 400 + 500 + 100 = 3 829 ≤ 4 800.
-    expect(promptAfterFold(values, 329)).toBe(3829);
+    // 329 + 500 + 2 000 + 400 + 500 + 300 (факты) + 100 = 4 129 ≤ 4 800.
+    expect(promptAfterFold(values, 329)).toBe(4129);
     expect(checkCompressionRoom(values, 329)).toBeNull();
   });
 
   it('rejects a window after fold that leaves the prompt over the threshold and names what fits', () => {
-    // 329 + 500 + 3 000 + 400 + 500 + 100 = 4 829 > 4 000: помещается 3 000 − 829 = 2 171.
+    // 329 + 500 + 3 000 + 400 + 500 + 300 + 100 = 5 129 > 4 000: помещается 3 000 − 1 129 = 1 871.
     const tight = { ...values, compressAtPercent: 50, windowAfterFoldTokens: 3000 };
     const problem = checkCompressionRoom(tight, 329);
     expect(problem).toMatchObject({ ok: false, field: 'values.windowAfterFoldTokens' });
-    expect(problem.detail).toContain('at most 2171 tokens');
+    expect(problem.detail).toContain('at most 1871 tokens');
     expect(problem.detail).toContain('4000 tokens');
   });
 
   it('is not part of the read check: saved settings outside the rule stay valid (FM-047)', () => {
     const tight = { ...values, compressAtPercent: 50, windowAfterFoldTokens: 3000 };
     expect(validateSettings({ values: tight, prompts }, () => 329).ok).toBe(true);
+  });
+});
+
+describe('pinned facts budget and extraction prompt (FR-94, FR-102, FR-103)', () => {
+  it('settings saved before stage 9 get the default budget and prompt, saved ones are kept', () => {
+    const { pinnedFactsTokens, ...stage8 } = values;
+    expect(withOptionalValues(stage8, values)).toEqual(values);
+    expect(withOptionalValues({ ...values, pinnedFactsTokens: 0 }, values).pinnedFactsTokens).toBe(
+      0,
+    );
+    expect(pinnedFactsTokens).toBe(300);
+    const { extract, ...stage8Prompts } = prompts;
+    expect(withOptionalPrompts(stage8Prompts, prompts)).toEqual(prompts);
+    expect(withOptionalPrompts({ ...prompts, extract: 'Mine.' }, prompts).extract).toBe('Mine.');
+    expect(extract).toBe('Extract.');
+  });
+
+  it('rejects a budget outside 0–1000 and an empty or too long extraction prompt', () => {
+    for (const pinnedFactsTokens of [-1, 1001, 1.5]) {
+      expect(check({ values: { pinnedFactsTokens } })).toMatchObject({
+        ok: false,
+        field: 'values.pinnedFactsTokens',
+      });
+    }
+    expect(check({ values: { pinnedFactsTokens: 0 } }).ok).toBe(true);
+    for (const extract of ['  ', 'e'.repeat(3001)]) {
+      expect(check({ prompts: { extract } })).toMatchObject({ field: 'prompts.extract' });
+    }
+  });
+
+  it('counts the block in the compression rule but not in the minimum budget', () => {
+    const withoutFacts = { ...values, pinnedFactsTokens: 0 };
+    expect(minimumPromptBudget(values, 329)).toBe(minimumPromptBudget(withoutFacts, 329));
+    expect(promptAfterFold(values, 329) - promptAfterFold(withoutFacts, 329)).toBe(300);
+  });
+
+  it('logs a changed budget and prompt', () => {
+    const after = {
+      values: { ...values, pinnedFactsTokens: 0 },
+      prompts: { ...prompts, extract: 'New.' },
+    };
+    expect(diffSettings({ values, prompts }, after)).toEqual([
+      { field: 'values.pinnedFactsTokens', from: 300, to: 0 },
+      { field: 'prompts.extract', from: 'Extract.', to: 'New.' },
+    ]);
   });
 });
 

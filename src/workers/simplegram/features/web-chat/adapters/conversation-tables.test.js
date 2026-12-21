@@ -35,9 +35,9 @@ function saveNumbered(tables, count, { text = (seq) => `question ${seq}`, facts 
       meta: meta(seq + 1),
       window: [],
       pair: { seq, text: text(seq), reply: `answer ${seq}`, tokens: 30 },
-      facts: facts(seq),
-      factRange: { first: seq, last: seq },
     });
+    const found = facts(seq);
+    if (found.length > 0) tables.saveFacts({ facts: found, outdated: [], sequence: seq });
   }
 }
 
@@ -52,17 +52,21 @@ describe('ConversationTables', () => {
     expect(tables).toEqual([]);
   });
 
-  it('saves a pair, facts and state in one message and finds them', async () => {
+  it('saves a pair with state, then facts of the pair, and finds them', async () => {
     await inObject(async (tables) => {
-      const { factsSaved } = tables.saveMessage({
+      tables.saveMessage({
         meta: meta(1),
         window: [{ text: 'Мой проект называется Борей', reply: 'ok', tokens: 20 }],
         pair: { seq: 0, text: 'Мой проект называется Борей', reply: 'ok', tokens: 20, key: 'k' },
+      });
+      const { saved } = tables.saveFacts({
         facts: [fact('Проект называется Борей.'), fact('проект называется борей')],
-        factRange: { first: 0, last: 0 },
+        outdated: [],
+        sequence: 0,
       });
 
-      expect(factsSaved).toBe(1);
+      expect(saved).toBe(1);
+      expect(tables.pairAt(0)).toEqual({ text: 'Мой проект называется Борей', reply: 'ok' });
       expect((await tables.load()).state.meta.nextSequence).toBe(1);
       expect(tables.findReplyByKey('k')).toBe('ok');
       const hits = search(tables, 'Как называется проект?', 1);
@@ -70,21 +74,92 @@ describe('ConversationTables', () => {
     });
   });
 
-  it('writes not more than 100 SQLite rows for a message with 10 facts (NFR-22)', async () => {
+  it('writes not more than 100 SQLite rows for a message (NFR-22)', async () => {
     await inObject(async (tables) => {
       saveNumbered(tables, 50);
-      const facts = Array.from({ length: 10 }, (_, index) =>
-        fact(`Fact number ${index} about Boreas.`),
-      );
       const { rowsWritten } = tables.saveMessage({
         meta: meta(51),
         window: [],
         pair: { seq: 50, text: 'x '.repeat(500), reply: 'y '.repeat(1000), tokens: 900 },
-        facts,
-        factRange: { first: 40, last: 45 },
       });
       expect(rowsWritten).toBeGreaterThan(0);
       expect(rowsWritten).toBeLessThanOrEqual(100);
+    });
+  });
+
+  it('marks outdated facts, keeps them stored and leaves them out of the block and search (FR-98)', async () => {
+    await inObject(async (tables, storage) => {
+      saveNumbered(tables, 2, {
+        facts: (seq) => [fact(seq === 0 ? 'Lives in Oslo.' : 'Prefers short answers.')],
+      });
+      const [newest, oldest] = tables.activeFacts();
+      expect([newest.text, oldest.text]).toEqual(['Prefers short answers.', 'Lives in Oslo.']);
+
+      const result = tables.saveFacts({
+        facts: [fact('Lives in Bergen.')],
+        outdated: [oldest.id, 999],
+        sequence: 1,
+      });
+
+      expect(result).toEqual({ saved: 1, outdated: 1 });
+      expect(tables.activeFacts().map(({ text }) => text)).toEqual([
+        'Lives in Bergen.',
+        'Prefers short answers.',
+      ]);
+      const stored = storage.sql.exec('SELECT text, outdated FROM facts ORDER BY id').toArray();
+      expect(stored).toContainEqual({ text: 'Lives in Oslo.', outdated: 1 });
+      const found = search(tables, 'Oslo', 2).map(({ text }) => text);
+      expect(found).not.toContain('Lives in Oslo.');
+    });
+  });
+
+  it('brings an outdated fact back when it is extracted again', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 1, { facts: () => [fact('Lives in Oslo.')] });
+      const [{ id }] = tables.activeFacts();
+      tables.saveFacts({ facts: [], outdated: [id], sequence: 0 });
+      expect(tables.activeFacts()).toEqual([]);
+
+      expect(
+        tables.saveFacts({ facts: [fact('lives in oslo')], outdated: [], sequence: 0 }),
+      ).toEqual({ saved: 1, outdated: 0 });
+      expect(tables.activeFacts().map((row) => row.id)).toEqual([id]);
+    });
+  });
+
+  it('two extractions of the same pair save a fact once and mark it outdated once (FM-055)', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 2, { facts: (seq) => (seq === 0 ? [fact('Lives in Oslo.')] : []) });
+      const [{ id }] = tables.activeFacts();
+      const extraction = { facts: [fact('Lives in Bergen.')], outdated: [id], sequence: 1 };
+
+      const first = tables.saveFacts(extraction);
+      const second = tables.saveFacts({ ...extraction, facts: [fact('lives in bergen')] });
+
+      expect(first).toEqual({ saved: 1, outdated: 1 });
+      expect(second).toEqual({ saved: 0, outdated: 0 });
+      expect(tables.activeFacts().map(({ text }) => text)).toEqual(['Lives in Bergen.']);
+    });
+  });
+
+  it('adds the outdated column to a facts table of stages 6–8', async () => {
+    await inObject(async (tables, storage) => {
+      saveNumbered(tables, 1, { facts: () => [fact('Lives in Oslo.')] });
+      storage.sql.exec('ALTER TABLE facts DROP COLUMN outdated');
+
+      const reopened = new ConversationTables(storage);
+
+      expect(reopened.activeFacts().map(({ text }) => text)).toEqual(['Lives in Oslo.']);
+    });
+  });
+
+  it('saves no facts for a deleted conversation', async () => {
+    await inObject(async (tables) => {
+      expect(tables.saveFacts({ facts: [fact('x y z')], outdated: [], sequence: 0 })).toEqual({
+        saved: 0,
+        outdated: 0,
+      });
+      expect(tables.activeFacts()).toEqual([]);
     });
   });
 

@@ -7,6 +7,7 @@
 // С этапа 8 — порог раннего сжатия compressAtPercent (FR-82) так же; правило FR-84 — только при сохранении.
 // С этапа 7 — порог driftWarningPercent (FR-81) так же и образцы точности подсчёта токенов
 // отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
+// С этапа 9 — бюджет фактов pinnedFactsTokens (FR-102) и промпт extract (FR-103) так же.
 
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
@@ -19,6 +20,7 @@ import {
   diffSettings,
   isStage4Values,
   validateSettings,
+  withOptionalPrompts,
   withOptionalValues,
 } from '../domain/settings-rules.js';
 import { appendSample } from '../domain/token-accuracy.js';
@@ -65,7 +67,11 @@ export class Settings extends DurableObject {
     let stored = await storage.get(STATE_KEY);
     if (!stored) return { ...defaultState(), fallback: false };
     if (isStage4Values(stored.values)) stored = await this.#convertStage4(stored, storage);
-    stored = { ...stored, values: withOptionalValues(stored.values, DEFAULT_SETTINGS.values) };
+    stored = {
+      ...stored,
+      values: withOptionalValues(stored.values, DEFAULT_SETTINGS.values),
+      prompts: withOptionalPrompts(stored.prompts, DEFAULT_SETTINGS.prompts),
+    };
     const checked = validateSettings(stored, tokenizer.exact ? tokenizer.count : null);
     if (checked.ok) return { ...stored, ...checked.settings, fallback: false };
     return {
@@ -120,11 +126,13 @@ export class Settings extends DurableObject {
   // RPC: сохранить. { status: 'ok', state, fields } | { status: 'invalid', field, detail } | { status: 'conflict' }.
   // Проверка версии, запись настроек и журнала — одна транзакция (FR-35, FM-014, TM-022).
   // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
-  async save({ version, values: sent, prompts }) {
+  async save({ version, values: sent, prompts: sentPrompts }) {
     const tokenizer = openTokenizer();
-    // recallTokens, driftWarningPercent и compressAtPercent необязательны в запросе (контракт 3.1.0–3.3.0):
+    // Параметры после этапа 5 и промпт extract необязательны в запросе (контракт 3.1.0–3.4.0):
     // если поля нет — сохраняется прежнее значение.
-    const values = withOptionalValues(sent, (await this.#current(tokenizer)).values);
+    const current = await this.#current(tokenizer);
+    const values = withOptionalValues(sent, current.values);
+    const prompts = withOptionalPrompts(sentPrompts, current.prompts);
     const checked = validateSettings({ values, prompts }, tokenizer.count);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
     // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).

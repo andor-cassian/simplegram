@@ -2,9 +2,10 @@
 // Чистые функции без ввода-вывода: текст промптов и подсчёт токенов приходят параметрами,
 // модель здесь не вызывается.
 //
-// Формат промпта ответа (AI-09, AI-10): неизменный системный промпт первым; сводка — отдельным
-// сообщением system в виде JSON-данных; блок «Из памяти» (этап 6, FR-63) — сообщением system после
-// сводки; пары окна — сообщениями user и assistant; новый вопрос последним.
+// Формат промпта ответа (AI-09, AI-10, этап 9 — FR-90, FR-91, ADR-0011): единственное сообщение
+// system — системный промпт; затем блоки контекста — закреплённые факты, сводка, найденное из памяти —
+// каждый сообщением user в своём теге и ответом assistant «Noted.»; пары окна — сообщениями user
+// и assistant; новый вопрос последним. Пустой блок пропускается вместе со своим «Noted.».
 // Ответ ассистента передаётся тем же JSON {"reply": …}, что модель вернула, чтобы не сбивать формат.
 //
 // Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
@@ -19,23 +20,48 @@ export const MEMORY_STEP = Object.freeze({ reply: 'reply', fold: 'fold', compact
 // ответа ассистента. Уточняются по журналу: promptTokens против inputTokens (NFR-17, FM-025).
 export const TOKEN_OVERHEAD = Object.freeze({ message: 5, prompt: 5 });
 
-// Запас на JSON-обёртку сводки в промпте: {"conversation_summary":"…"} и экранирование.
-const SUMMARY_WRAPPER_TOKENS = 20;
+// Ответ assistant на блок контекста (FR-90): по-английски, как все ответы чата.
+export const ACK = 'Noted.';
 
-const summaryContent = (summary) => JSON.stringify({ conversation_summary: summary });
+export const CONTEXT_TAG = Object.freeze({
+  pinned: 'pinned_facts',
+  summary: 'conversation_summary',
+  recalled: 'recalled',
+});
+
+// Запас на теги блока, перенос строк, экранирование и текст «Noted.» (без накладных сообщений).
+export const CONTEXT_WRAPPER_TOKENS = 20;
+
+// Закрывающий тег внутри текста экранируется, чтобы содержимое не закрыло блок (FR-91, FM-060).
+const CLOSING_TAG = new RegExp(`</(${Object.values(CONTEXT_TAG).join('|')})`, 'giu');
+export const escapeTags = (text) => text.replace(CLOSING_TAG, '<\\/$1');
+
+// Блок контекста в теге: это не XML — разметку читает только модель.
+export const tagged = (tag, text) => `<${tag}>\n${escapeTags(text)}\n</${tag}>`;
+
+const summaryContent = (summary) => tagged(CONTEXT_TAG.summary, summary);
 const replyContent = (reply) => JSON.stringify({ reply });
+
+const contextMessages = (content) =>
+  content
+    ? [
+        { role: 'user', content },
+        { role: 'assistant', content: ACK },
+      ]
+    : [];
 
 const pairMessages = ({ text, reply }) => [
   { role: 'user', content: text },
   { role: 'assistant', content: replyContent(reply) },
 ];
 
-// Сообщения для ответа модели на новый вопрос.
-export function buildReplyMessages({ systemPrompt, summary, recall, window, question }) {
+// Сообщения для ответа модели на новый вопрос. pinned и recall — готовые блоки в тегах или ''.
+export function buildReplyMessages({ systemPrompt, pinned, summary, recall, window, question }) {
   return [
     { role: 'system', content: systemPrompt },
-    ...(summary ? [{ role: 'system', content: summaryContent(summary) }] : []),
-    ...(recall ? [{ role: 'system', content: recall }] : []),
+    ...contextMessages(pinned),
+    ...contextMessages(summary ? summaryContent(summary) : ''),
+    ...contextMessages(recall),
     ...window.flatMap(pairMessages),
     { role: 'user', content: question },
   ];
@@ -57,18 +83,23 @@ export const messageTokens = (countTokens, content) =>
 export const pairTokens = (countTokens, { text, reply }) =>
   messageTokens(countTokens, text) + messageTokens(countTokens, replyContent(reply));
 
-// Токены сообщения сводки в промпте; пустая сводка в промпт не попадает.
+// Токены блока контекста вместе с ответом «Noted.»; пустой блок в промпт не попадает.
+export const contextTokens = (countTokens, content) =>
+  content ? messageTokens(countTokens, content) + messageTokens(countTokens, ACK) : 0;
+
+// Токены сводки в промпте: блок в теге и «Noted.».
 export const summaryTokens = (countTokens, summary) =>
-  summary ? messageTokens(countTokens, summaryContent(summary)) : 0;
+  summary ? contextTokens(countTokens, summaryContent(summary)) : 0;
 
 export const windowTokens = (window) => window.reduce((total, { tokens }) => total + tokens, 0);
 
-// Токены промпта ответа из уже посчитанных частей:
-// { systemTokens, summaryTokens, window: [{ tokens }], questionTokens, recallTokens? } — по messageTokens.
+// Токены промпта ответа из уже посчитанных частей: { systemTokens, pinnedTokens?, summaryTokens,
+// window: [{ tokens }], questionTokens, recallTokens? } — по messageTokens и contextTokens.
 export function replyPromptTokens(parts) {
   return (
     TOKEN_OVERHEAD.prompt +
     parts.systemTokens +
+    (parts.pinnedTokens ?? 0) +
     parts.summaryTokens +
     windowTokens(parts.window) +
     parts.questionTokens +
@@ -76,9 +107,9 @@ export function replyPromptTokens(parts) {
   );
 }
 
-// Наибольшая длина сообщения сводки в промпте после фолда или компактинга.
+// Наибольший размер блока сводки в промпте после фолда или компактинга: сводка, теги и «Noted.».
 export const summaryReserveTokens = (policy = MEMORY_POLICY) =>
-  policy.summaryLengthTokens + SUMMARY_WRAPPER_TOKENS + TOKEN_OVERHEAD.message;
+  policy.summaryLengthTokens + CONTEXT_WRAPPER_TOKENS + 2 * TOKEN_OVERHEAD.message;
 
 // Сколько старших пар уходит в сводку при фолде (FR-45): по одной, пока окно больше «окна после
 // фолда»; самая новая пара остаётся всегда. Если окно в админке уменьшили, лишние пары
@@ -118,7 +149,8 @@ function foldFits(parts, index, policy) {
   return replyPromptTokens(folded) <= policy.promptBudgetTokens;
 }
 
-// Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). parts — как у replyPromptTokens, плюс
+// Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). Блок фактов входит по фактическому размеру
+// (pinnedTokens, FR-94). parts — как у replyPromptTokens, плюс
 // recallReserveTokens — наибольший размер блока «Из памяти» (0, если подгрузка выключена): блок
 // добавляется после сжатия, поэтому в пороге считается по наибольшему размеру.
 // Бюджет проверяется раньше окна и порога, на сообщение не больше одного шага сжатия. Компактинг —
@@ -157,10 +189,12 @@ export function splitForStep(step, window, policy = MEMORY_POLICY) {
 
 // Сообщения для фолда или компактинга: инструкция — системным промптом, переписка — данными
 // в JSON отдельным сообщением user (AI-10), без склейки текста промпта в коде (AI-03).
-export function buildSummaryMessages({ summaryPrompt, previousSummary, pairs }) {
+// pinnedFacts — тексты блока фактов: сводка их не пересказывает (FR-101).
+export function buildSummaryMessages({ summaryPrompt, previousSummary, pairs, pinnedFacts = [] }) {
   const data = {
     previous_summary: previousSummary ?? '',
     conversation: pairs.map(({ text, reply }) => ({ visitor: text, assistant: reply })),
+    pinned_facts: pinnedFacts,
   };
   return [
     { role: 'system', content: summaryPrompt },

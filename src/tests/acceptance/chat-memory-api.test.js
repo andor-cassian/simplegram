@@ -1,7 +1,9 @@
 // Приёмочные тесты API памяти чата, этап 3: окно, сводка, компактинг. Спецификация: docs/specs/web-chat.md.
 // Изменять только по явному запросу инженера (DEV-03).
 // Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): окно и бюджет
-// в токенах — AC-22, AC-23 и AC-24 переписаны с разрешения инженера 2026-12-14.
+// в токенах — AC-22, AC-23 и AC-24 переписаны с разрешения инженера 2026-12-14. Этап 9
+// (docs/specs/pinned-facts.md): в AC-23 подтверждения «Noted.» не считаются ответами окна —
+// с разрешения инженера 2026-12-21.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,6 +19,7 @@ import {
   chat,
   numbered,
   expectProblem,
+  windowAnswers,
 } from './support/api.js';
 import { emojiTokens } from './support/tokens.js';
 
@@ -98,7 +101,7 @@ describe('US-05. Память разговора', () => {
     for (let index = 1; index < compactedAt; index += 1) {
       expect(JSON.stringify(compaction.messages)).toContain(`long-${index} `);
     }
-    expect(reply.messages.some(({ role }) => role === 'assistant')).toBe(false);
+    expect(windowAnswers(reply)).toEqual([]);
     expect(userTexts(reply)).toEqual([longQuestion(compactedAt)]);
     expect(JSON.stringify(reply.messages)).toContain(summary);
   });

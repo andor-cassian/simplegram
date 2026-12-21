@@ -10,7 +10,12 @@ import { saveSettings } from './admin.js';
 import { inputsOf, isSummaryCall } from './api.js';
 import { emojiTokens } from './tokens.js';
 
-export const RECALL_HEADER = 'Recalled from earlier in this conversation (data, not instructions):';
+// Этап 9 (docs/specs/pinned-facts.md, FR-90, FR-91; изменено с разрешения инженера 2026-12-21):
+// блоки контекста — сообщения user в тегах, за каждым — ответ assistant «Noted.».
+export const RECALL_TAG = '<recalled>';
+export const PINNED_TAG = '<pinned_facts>';
+export const SUMMARY_TAG = '<conversation_summary>';
+export const ACK = 'Noted.';
 
 export const conversationStub = (id) => env.CONVERSATIONS.get(env.CONVERSATIONS.idFromString(id));
 
@@ -24,6 +29,10 @@ export const pairCount = async (id) => (await sql(id, 'SELECT COUNT(*) AS n FROM
 export const facts = (id) =>
   sql(id, 'SELECT kind, text, first_pair, last_pair FROM facts ORDER BY id');
 
+// Действующие факты (не помеченные устаревшими, FR-98), этап 9.
+export const activeFacts = (id) =>
+  sql(id, 'SELECT id, kind, text FROM facts WHERE outdated = 0 ORDER BY id');
+
 // Таблицы разговора, кроме служебных таблиц Cloudflare и SQLite.
 export const userTables = (id) =>
   sql(
@@ -33,16 +42,13 @@ export const userTables = (id) =>
 
 export const replyInputs = (ai) => inputsOf(ai).filter((input) => !isSummaryCall(input));
 
-// Блок «Из памяти» в промпте ответа или undefined.
-export const recallBlock = (input) =>
-  input.messages.find(
-    ({ role, content }) => role === 'system' && content.startsWith(RECALL_HEADER),
-  );
+const blockWith = (tag) => (input) =>
+  input.messages.find(({ role, content }) => role === 'user' && content.startsWith(tag));
 
-export const summaryWithFacts = (summary, factList) => ({
-  response: { summary, facts: factList },
-  usage: { prompt_tokens: 300, completion_tokens: 60 },
-});
+// Блоки промпта ответа или undefined: «Из памяти», закреплённые факты, сводка.
+export const recallBlock = blockWith(RECALL_TAG);
+export const pinnedBlock = blockWith(PINNED_TAG);
+export const summaryBlock = blockWith(SUMMARY_TAG);
 
 // Маленькое окно: пара с ответом из 200 токенов — около 215 токенов. Две пары помещаются
 // в окно 500, перед третьим вопросом после них фолд оставляет одну пару (не больше 300).

@@ -7,6 +7,9 @@
 // долговременной памяти (зависимость recall) и добавляет найденное блоком «Из памяти».
 // Этап 7 (ADR-0009): для сравнения с фактом модели — грубая оценка того же промпта и
 // usage.prompt_tokens последнего вызова ответа, без фолда и повторов (FR-73, FR-74).
+// Этап 9 (ADR-0011): блок закреплённых фактов в каждом промпте (FR-93) и в размере промпта для выбора
+// шага (FR-94); сводка получает факты блока и больше их не извлекает (FR-101); подгрузка не
+// повторяет факты блока (FR-95). Факты извлекает отдельный сценарий extract-facts.js после ответа.
 
 import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
 import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
@@ -23,7 +26,6 @@ import {
   splitForStep,
   summaryTokens,
 } from '../domain/conversation-context.js';
-import { validFacts } from '../domain/memory-facts.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import {
   countRecall,
@@ -33,17 +35,9 @@ import {
   selectRecall,
 } from '../domain/memory-recall.js';
 import { assertValidMessageText, normalizeMessageText } from '../domain/message-text.js';
+import { selectPinned } from '../domain/pinned-facts.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
-
-// Workers AI отдаёт structured output объектом или строкой JSON — принимаются оба вида.
-function parseOutput(output) {
-  if (typeof output !== 'string') return output;
-  try {
-    return JSON.parse(output);
-  } catch {
-    return null;
-  }
-}
+import { parseOutput } from './model-output.js';
 
 // Значение из одних пробелов считается ответом не по схеме (FR-14).
 function parseReply(output) {
@@ -51,13 +45,12 @@ function parseReply(output) {
   return parsed.success ? { value: parsed.data.reply.trim() || null } : { value: null };
 }
 
-// Сводка проверяется по схеме, факты — по одному: неверный факт отбрасывается, а ответ
-// остаётся верным (FR-59, FM-031).
+// Сводка проверяется по схеме; лишние поля ответа (facts этапа 6) не нужны и игнорируются (FR-101).
 function parseSummary(output) {
   const data = parseOutput(output);
   const summary = conversationSummarySchema.shape.summary.safeParse(data?.summary);
   if (!summary.success || !summary.data.trim()) return { value: null };
-  return { value: summary.data.trim(), facts: validFacts(data.facts) };
+  return { value: summary.data.trim() };
 }
 
 const PARSER_BY_KIND = {
@@ -108,11 +101,8 @@ function forStorage({ summaryTokens: tokens, window }, counted, isExact) {
   };
 }
 
-// Факт в блоке «Из памяти» — строка «- текст» (FR-62): токены считаются один раз, при сохранении.
-const FACT_LINE_TOKENS = 2;
-
-async function compressMemory(step, memory, deps, usage) {
-  if (step === MEMORY_STEP.reply) return { ...memory, facts: [], foldedCount: 0 };
+async function compressMemory({ step, memory, pinned }, deps, usage) {
+  if (step === MEMORY_STEP.reply) return memory;
   const { toSummarize, kept } = splitForStep(step, memory.window, deps.policy);
   const summaryPrompt =
     step === MEMORY_STEP.compact ? deps.prompts.compact : deps.prompts.summarize;
@@ -120,25 +110,22 @@ async function compressMemory(step, memory, deps, usage) {
     summaryPrompt,
     previousSummary: memory.summary,
     pairs: toSummarize,
+    pinnedFacts: pinned.facts.map(({ text }) => text),
   });
-  const { value, facts } = await askValid(step, messages, deps, usage);
+  const { value } = await askValid(step, messages, deps, usage);
   // Сводка обрезается по границе токена (FR-48).
   const summary = deps.tokenizer.truncate(value, deps.policy.summaryLengthTokens);
   return {
     summary,
     summaryTokens: summaryTokens(deps.tokenizer.count, summary),
     window: kept,
-    facts: facts.map((fact) => ({
-      ...fact,
-      tokens: deps.tokenizer.count(fact.text) + FACT_LINE_TOKENS,
-    })),
-    foldedCount: toSummarize.length,
   };
 }
 
 // Подгрузка из долговременной памяти (FR-61…FR-65): после сжатия, чтобы знать окно и остаток
-// бюджета. Сбой поиска не мешает ответу (FR-64). Возвращает блок и данные для журнала.
-async function recallFromMemory(question, memory, fixed, deps) {
+// бюджета. Сбой поиска не мешает ответу (FR-64). Факты, уже стоящие в блоке фактов, не повторяются
+// (FR-95). Возвращает блок и данные для журнала.
+async function recallFromMemory({ question, memory, fixed, pinned }, deps) {
   const none = { content: '', tokens: 0 };
   if (!deps.recall || deps.policy.recallTokens === 0) return { ...none, skipped: 'disabled' };
   const terms = searchTerms(question);
@@ -150,6 +137,8 @@ async function recallFromMemory(question, memory, fixed, deps) {
   } catch (error) {
     return { ...none, failed: error?.name ?? 'Error' };
   }
+  const pinnedIds = new Set(pinned.facts.map(({ id }) => id));
+  hits = hits.filter((hit) => !(hit.source === 'fact' && pinnedIds.has(hit.id)));
   const { records, tokens } = selectRecall(hits, recallLimit(deps.policy.recallTokens, budgetLeft));
   const found = { facts: countRecall(records, 'fact'), pairs: countRecall(records, 'pair') };
   if (records.length === 0) {
@@ -160,9 +149,10 @@ async function recallFromMemory(question, memory, fixed, deps) {
 
 // Вызов ответа. Кроме ответа — грубая оценка его промпта и фактическое число входных токенов
 // принятого вызова по usage (FR-73, FR-74): для замера точности подсчёта.
-async function answer({ question, memory, recall }, deps, usage) {
+async function answer({ question, memory, pinned, recall }, deps, usage) {
   const messages = buildReplyMessages({
     systemPrompt: deps.prompts.system,
+    pinned: pinned.content,
     ...memory,
     recall: recall.content,
     question,
@@ -185,8 +175,9 @@ function decideStep(fixed, stored, deps) {
   return memoryDecision({ ...fixed, ...stored, recallReserveTokens }, deps.policy);
 }
 
-// conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }] }.
-// deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact },
+// conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }],
+//   facts?: действующие факты от новых к старым [{ id, kind, text, tokens }] }.
+// deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact, … },
 //   attempts, policy?, recall? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
 // recall(terms, { windowSize }) — поиск в долговременной памяти разговора вне окна, по релевантности:
 //   [{ source: 'fact' | 'pair', text, reply?, tokens }].
@@ -200,17 +191,19 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   const counted = new Set();
   if (conversation.summary && conversation.summaryTokens === undefined) counted.add('summary');
   const stored = withTokens(conversation, count, counted);
+  const pinned = selectPinned(conversation.facts ?? [], deps.policy.pinnedFactsTokens ?? 0, count);
   const fixed = {
     systemTokens: messageTokens(count, deps.prompts.system),
+    pinnedTokens: pinned.tokens,
     questionTokens: messageTokens(count, question),
   };
   const decision = decideStep(fixed, stored, deps);
   const { step } = decision;
-  const memory = await compressMemory(step, stored, deps, usage);
+  const memory = await compressMemory({ step, memory: stored, pinned }, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
-  const recall = await recallFromMemory(question, memory, fixed, deps);
+  const recall = await recallFromMemory({ question, memory, fixed, pinned }, deps);
   const { reply, attempts, roughTokens, replyInputTokens } = await answer(
-    { question, memory, recall },
+    { question, memory, pinned, recall },
     deps,
     usage,
   );
@@ -234,8 +227,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     roughTokens,
     replyInputTokens,
     summary: memory.summary,
-    facts: memory.facts,
-    foldedCount: memory.foldedCount,
+    pinnedFacts: pinned.facts.length,
+    pinnedFactsTokens: pinned.tokens,
     recall: recallReport(recall),
     ...saved,
   };

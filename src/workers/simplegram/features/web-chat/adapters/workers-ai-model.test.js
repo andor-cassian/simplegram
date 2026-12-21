@@ -25,20 +25,38 @@ describe('buildModelInput', () => {
     for (const kind of ['fold', 'compact']) {
       const input = buildModelInput({ kind, messages: MESSAGES });
 
-      // Сводка 500 + 100 на JSON + 700 на факты (FR-66).
-      expect(input.max_tokens).toBe(1300);
+      // Значение адаптера по умолчанию; в чате max_tokens задают настройки: сводка + 100 (FR-44).
+      expect(input.max_tokens).toBe(600);
       expect(input.temperature).toBe(0.2);
       expect(input.response_format.json_schema.required).toEqual(['summary']);
       // Защита от бесконечного ответа; длину сводки задают токены (FR-48).
       expect(input.response_format.json_schema.properties.summary.maxLength).toBe(4000);
-      // Факты долговременной памяти — необязательный список до 10 (FR-58).
-      expect(input.response_format.json_schema.properties.facts.maxItems).toBe(10);
+      // С этапа 9 сводка не возвращает факты (FR-101).
+      expect(input.response_format.json_schema.properties).not.toHaveProperty('facts');
     }
+  });
+
+  it('asks extraction for the pinned facts schema: at most 5 facts of 6 kinds and outdated numbers', () => {
+    const input = buildModelInput({ kind: 'extract', messages: MESSAGES });
+
+    expect(input.max_tokens).toBe(400);
+    expect(input.temperature).toBe(0.2);
+    const { properties } = input.response_format.json_schema;
+    expect(properties.facts.maxItems).toBe(5);
+    expect(properties.facts.items.properties.kind.enum).toEqual([
+      'visitor',
+      'preference',
+      'constraint',
+      'requirement',
+      'decision',
+      'detail',
+    ]);
+    expect(properties.outdated.items.type).toBe('integer');
   });
 
   it('sends no regex pattern to the model: Workers AI matches it against the whole string', () => {
     // Регрессия этапа 2: pattern "\S" заставил модель отвечать одним символом.
-    for (const kind of ['reply', 'fold', 'compact']) {
+    for (const kind of ['reply', 'fold', 'compact', 'extract']) {
       const schemaText = JSON.stringify(buildModelInput({ kind, messages: MESSAGES }));
       expect(schemaText).not.toContain('"pattern"');
     }

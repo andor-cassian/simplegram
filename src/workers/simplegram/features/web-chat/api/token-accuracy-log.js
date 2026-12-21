@@ -2,20 +2,10 @@
 // о расхождении сразу (FR-78), образец — в объект настроек после ответа посетителю (FR-76, FR-77).
 // Коэффициенты на бюджет не влияют; сбой здесь ответ посетителю не меняет (FM-039).
 
+import { executionContext } from '../../../../../platform/execution-context.js';
 import { logEvent } from '../../../../../platform/logger.js';
 import { settingsStub } from '../../settings/adapters/settings-store.js';
 import { accuracySample, isDrift, sampleRatio } from '../../settings/domain/token-accuracy.js';
-
-// waitUntil, если запрос пришёл от Workers. Без ExecutionContext (вызов app.request в тестах)
-// Hono бросает ошибку при обращении к c.executionCtx — тогда запись выполняется до ответа.
-function executionContext(c) {
-  try {
-    return c.executionCtx;
-  } catch (error) {
-    if (error instanceof Error) return null;
-    throw error;
-  }
-}
 
 async function recordSample(c, sample, requestId) {
   try {
@@ -41,6 +31,7 @@ export function trackTokenAccuracy(c, result, driftWarningPercent) {
     });
   }
   const recording = recordSample(c, sample, requestId);
+  // waitUntil, если запрос пришёл от Workers; без ExecutionContext (тесты) — запись до ответа.
   const ctx = executionContext(c);
   if (ctx) {
     ctx.waitUntil(recording);

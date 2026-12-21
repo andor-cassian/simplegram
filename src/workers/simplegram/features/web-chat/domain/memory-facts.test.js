@@ -39,7 +39,7 @@ describe('validFacts', () => {
     expect(facts).toHaveLength(1);
   });
 
-  it('keeps at most ten facts', () => {
+  it('keeps at most five facts', () => {
     const raw = Array.from({ length: 15 }, (_, index) => ({
       kind: 'detail',
       text: `Fact ${index}`,

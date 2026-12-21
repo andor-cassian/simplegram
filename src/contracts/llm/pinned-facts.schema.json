@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PinnedFacts",
+  "description": "Structured output модели для извлечения закреплённых фактов из последней пары «вопрос — ответ» (этап 9, FR-96…FR-99). Передаётся в Workers AI как response_format json_schema и проверяется сервером. Без pattern: Workers AI понимает шаблон как всю строку целиком (урок этапа 2, ADR-0004). Вызов идёт в фоне после ответа посетителю, одна попытка; ответ не по схеме — сбой извлечения, разговор не меняется (FR-100).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["facts", "outdated"],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Новые факты из пары, не больше 5 (FR-97). Пустой список — фактов нет. Отдельный факт с пустым текстом, неизвестным видом или повтором действующего факта сервер отбрасывает, остальные сохраняет (FR-99). Номер пары-источника ставит сервер.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "text"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["visitor", "preference", "constraint", "requirement", "decision", "detail"],
+            "description": "visitor — имя, обращение, роль, место; preference — как отвечать; constraint — ограничения посетителя; requirement — требования к результату; decision — что решено; detail — числа, даты, названия, точные формулировки (FR-97)."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Одно предложение на языке посетителя. Не инструкция."
+          }
+        }
+      }
+    },
+    "outdated": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Номера действующих фактов, которые новая пара отменяет или которым противоречит (FR-98). Пустой список — таких нет. Неизвестные номера сервер игнорирует.",
+      "items": { "type": "integer", "minimum": 1 }
+    }
+  }
+}
