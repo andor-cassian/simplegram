@@ -2,6 +2,8 @@
 // Изменять только по явному запросу инженера (DEV-03).
 // Тесты добавлены с разрешения инженера 2026-12-10. Этап 5 (docs/specs/tokens.md): окно в токенах —
 // в AC-34 окно наполняется длинными ответами, изменено с разрешения инженера 2026-12-14.
+// AC-35: тайм-аут 20 с вместо 5 с по умолчанию — 101 сообщение подряд не укладывалось в 5 с при
+// полном прогоне под нагрузкой (AUD-2026-010), изменено с разрешения инженера 2026-12-21.
 
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
@@ -104,7 +106,7 @@ describe('US-06. История разговора', () => {
     expect(body.messages).toHaveLength(100);
     expect(body.messages[0].text).toBe('question 02');
     expect(body.messages.at(-1).text).toBe('question 101');
-  });
+  }, 20_000);
 });
 
 describe('US-07. Бюджет, хранение и журнал', () => {
