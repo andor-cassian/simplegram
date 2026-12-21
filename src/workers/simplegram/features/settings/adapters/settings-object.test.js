@@ -82,7 +82,10 @@ describe('Settings', () => {
     const response = await sendMessage({ ...env, AI: model, SETTINGS: broken });
 
     expect(response.status).toBe(200);
-    expect(model.run.mock.calls[0][1].messages[0].content).toBe(DEFAULT_SETTINGS.prompts.system);
+    // С поиском к системному промпту добавлено описание инструмента (ADR-0012, п. 3).
+    expect(
+      model.run.mock.calls[0][1].messages[0].content.startsWith(DEFAULT_SETTINGS.prompts.system),
+    ).toBe(true);
     expect(events(errors).map(({ event }) => event)).toContain('settings.fallback');
   });
 
@@ -125,7 +128,9 @@ describe('Settings', () => {
 
     expect((await sendMessage({ ...env, AI: model })).status).toBe(200);
 
-    expect(model.run.mock.calls[0][1].messages[0].content).toBe(DEFAULT_SETTINGS.prompts.system);
+    expect(
+      model.run.mock.calls[0][1].messages[0].content.startsWith(DEFAULT_SETTINGS.prompts.system),
+    ).toBe(true);
     expect(events(errors)).toContainEqual(
       expect.objectContaining({ event: 'settings.fallback', reason: 'invalid', version: 3 }),
     );

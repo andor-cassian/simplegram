@@ -1,8 +1,9 @@
 // Таблицы SQLite Durable Object разговора (этап 6, ADR-0008): протокол всех пар, факты,
 // индекс поиска FTS5 и состояние (метаданные и окно). Только этот модуль пишет SQL.
 // Этап 9 (ADR-0011): факты пишет отдельная транзакция извлечения; устаревший факт помечается
-// (outdated = 1) и не удаляется до удаления разговора (FR-98). Колонка добавляется в таблицы
-// этапов 6–8 при первом обращении.
+// (outdated = 1) и не удаляется до удаления разговора (FR-98).
+// Этап 10 (ADR-0012): у пары и факта время записи created_at (ISO 8601 UTC, FR-119); у записей
+// до этапа 10 — NULL (FR-120). Недостающие колонки добавляются при первом обращении.
 //
 // Все значения передаются в sql.exec параметрами, SQL без склейки текста (SEC-04, TM-029).
 // Сообщение записывается одной синхронной транзакцией: пара, индекс и состояние вместе
@@ -18,7 +19,8 @@ const SCHEMA = [
      text TEXT NOT NULL,
      reply TEXT NOT NULL,
      tokens INTEGER,
-     idempotency_key TEXT
+     idempotency_key TEXT,
+     created_at TEXT
    )`,
   `CREATE INDEX IF NOT EXISTS pairs_idempotency_key ON pairs (idempotency_key)`,
   `CREATE TABLE IF NOT EXISTS facts (
@@ -29,7 +31,8 @@ const SCHEMA = [
      tokens INTEGER NOT NULL,
      first_pair INTEGER NOT NULL,
      last_pair INTEGER NOT NULL,
-     outdated INTEGER NOT NULL DEFAULT 0
+     outdated INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT
    )`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS memory_index USING fts5(
      body, source UNINDEXED, ref UNINDEXED,
@@ -45,6 +48,13 @@ const LEGACY_WINDOW = 'window';
 const LEGACY_PAIR_PREFIX = 'pair:';
 // Пара без сохранённого числа токенов (запасной режим, FR-53): оценка сверху для отбора.
 const PAIR_ESTIMATE_OVERHEAD = 20;
+
+// Колонки, которых нет в таблицах прежних этапов: [таблица, колонка, определение].
+const ADDED_COLUMNS = [
+  ['facts', 'outdated', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pairs', 'created_at', 'TEXT'],
+  ['facts', 'created_at', 'TEXT'],
+];
 
 const pairBody = ({ text, reply }) => `${text}\n${reply}`;
 
@@ -70,14 +80,17 @@ export class ConversationTables {
     this.#upgrade();
   }
 
-  // Таблица фактов этапов 6–8 без колонки outdated получает её один раз на экземпляр объекта.
+  // Таблицы прежних этапов получают недостающие колонки один раз на экземпляр объекта (FR-120).
+  // Имена таблиц и колонок — константы модуля, не ввод.
   #upgrade() {
     if (this.#upgraded) return;
-    const [row] = this.#exec(
-      `SELECT COUNT(*) AS n FROM pragma_table_info('facts') WHERE name = 'outdated'`,
-    ).toArray();
-    if (row.n === 0) {
-      this.#exec(`ALTER TABLE facts ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0`);
+    for (const [table, column, definition] of ADDED_COLUMNS) {
+      const [row] = this.#exec(
+        `SELECT COUNT(*) AS n FROM pragma_table_info(?) WHERE name = ?`,
+        table,
+        column,
+      ).toArray();
+      if (row.n === 0) this.#exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
     this.#upgraded = true;
   }
@@ -162,15 +175,16 @@ export class ConversationTables {
     return rowsWritten;
   }
 
-  #insertPair({ seq, text, reply, tokens, key }) {
+  #insertPair({ seq, text, reply, tokens, key, createdAt }) {
     const pair = this.#exec(
-      `INSERT OR IGNORE INTO pairs (seq, text, reply, tokens, idempotency_key)
-       VALUES (?, ?, ?, ?, ?) RETURNING seq`,
+      `INSERT OR IGNORE INTO pairs (seq, text, reply, tokens, idempotency_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?) RETURNING seq`,
       seq,
       text,
       reply,
       tokens ?? null,
       key ?? null,
+      createdAt ?? null,
     );
     const inserted = pair.toArray().length > 0;
     let rowsWritten = pair.rowsWritten;
@@ -186,7 +200,7 @@ export class ConversationTables {
 
   // Новый факт; повтор действующего факта по нормализованному тексту не сохраняется (FR-99), а такой
   // же устаревший факт снова становится действующим. Возвращает true, если факт добавлен или возвращён.
-  #insertFact(fact, sequence) {
+  #insertFact(fact, sequence, createdAt) {
     const [existing] = this.#exec(
       `SELECT id, outdated FROM facts WHERE norm = ?`,
       fact.norm,
@@ -201,14 +215,15 @@ export class ConversationTables {
       return true;
     }
     const [row] = this.#exec(
-      `INSERT INTO facts (kind, text, norm, tokens, first_pair, last_pair)
-       VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO facts (kind, text, norm, tokens, first_pair, last_pair, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       fact.kind,
       fact.text,
       fact.norm,
       fact.tokens,
       sequence,
       sequence,
+      createdAt ?? null,
     ).toArray();
     this.#exec(
       `INSERT INTO memory_index (body, source, ref) VALUES (?, 'fact', ?)`,
@@ -219,7 +234,7 @@ export class ConversationTables {
   }
 
   // Сообщение одной транзакцией (FR-60). message: { meta, window, pair: { seq, text, reply,
-  // tokens?, key? } }. → { rowsWritten }.
+  // tokens?, key?, createdAt? } }. → { rowsWritten }.
   saveMessage({ meta, window, pair }) {
     this.#ensureSchema();
     return this.#storage.transactionSync(() => ({
@@ -228,9 +243,9 @@ export class ConversationTables {
   }
 
   // Итог извлечения одной транзакцией (FR-98, FR-99, FM-055): сначала пометки устаревших, затем новые
-  // факты с парой-источником sequence. Разговор удалён — ничего не пишется.
+  // факты с парой-источником sequence и временем createdAt (FR-119). Разговор удалён — ничего не пишется.
   // → { saved, outdated } — сколько фактов добавлено и сколько помечено устаревшими.
-  saveFacts({ facts, outdated, sequence }) {
+  saveFacts({ facts, outdated, sequence, createdAt }) {
     if (!this.#hasSchema()) return { saved: 0, outdated: 0 };
     return this.#storage.transactionSync(() => {
       let marked = 0;
@@ -241,7 +256,7 @@ export class ConversationTables {
         ).rowsWritten;
       }
       let saved = 0;
-      for (const fact of facts) if (this.#insertFact(fact, sequence)) saved += 1;
+      for (const fact of facts) if (this.#insertFact(fact, sequence, createdAt)) saved += 1;
       return { saved, outdated: marked };
     });
   }
@@ -285,11 +300,14 @@ export class ConversationTables {
   }
 
   // Поиск FTS5 по фактам и парам с номером меньше beforeSequence (вне окна), по релевантности
-  // (FR-61). expression — выражение MATCH из домена, передаётся параметром.
+  // (FR-108). expression — выражение MATCH из домена, передаётся параметром. Пара — с номером и
+  // временем, факт — с номером исходной пары и временем (FR-109).
   search(expression, beforeSequence) {
     const rows = this.#exec(
-      `SELECT m.source AS source, p.text AS pair_text, p.reply AS reply, p.tokens AS pair_tokens,
-              f.id AS fact_id, f.text AS fact_text, f.tokens AS fact_tokens
+      `SELECT m.source AS source, p.seq AS seq, p.text AS pair_text, p.reply AS reply,
+              p.tokens AS pair_tokens, p.created_at AS pair_created_at,
+              f.id AS fact_id, f.text AS fact_text, f.tokens AS fact_tokens,
+              f.first_pair AS first_pair, f.created_at AS fact_created_at
        FROM memory_index AS m
        LEFT JOIN pairs AS p ON m.source = 'pair' AND p.seq = m.ref
        LEFT JOIN facts AS f ON m.source = 'fact' AND f.id = m.ref
@@ -307,13 +325,27 @@ export class ConversationTables {
 
 function toHit(row) {
   if (row.source === 'fact' && row.fact_text !== null) {
-    return { source: 'fact', id: row.fact_id, text: row.fact_text, tokens: row.fact_tokens };
+    return {
+      source: 'fact',
+      id: row.fact_id,
+      text: row.fact_text,
+      tokens: row.fact_tokens,
+      firstPair: row.first_pair,
+      createdAt: row.fact_created_at,
+    };
   }
   if (row.source === 'pair' && row.pair_text !== null) {
     const tokens =
       row.pair_tokens ??
       estimateTokens(pairBody({ text: row.pair_text, reply: row.reply })) + PAIR_ESTIMATE_OVERHEAD;
-    return { source: 'pair', text: row.pair_text, reply: row.reply, tokens };
+    return {
+      source: 'pair',
+      seq: row.seq,
+      text: row.pair_text,
+      reply: row.reply,
+      tokens,
+      createdAt: row.pair_created_at,
+    };
   }
   return null;
 }

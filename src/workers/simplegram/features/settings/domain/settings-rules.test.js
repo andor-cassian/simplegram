@@ -26,6 +26,7 @@ const values = {
   driftWarningPercent: 3,
   compressAtPercent: 60,
   pinnedFactsTokens: 300,
+  historySearches: 2,
 };
 const prompts = {
   system: 'System.',

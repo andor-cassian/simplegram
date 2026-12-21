@@ -10,8 +10,9 @@
 // Этап 9 (ADR-0011): блок закреплённых фактов в каждом промпте (FR-93) и в размере промпта для выбора
 // шага (FR-94); сводка получает факты блока и больше их не извлекает (FR-101); подгрузка не
 // повторяет факты блока (FR-95). Факты извлекает отдельный сценарий extract-facts.js после ответа.
+// Этап 10 (ADR-0012): автоматической подгрузки нет — ответ идёт агентным циклом agent-loop.js,
+// модель сама вызывает search_history (FR-111…FR-117).
 
-import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
 import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
 import { estimateTokens } from '../../../../../platform/tokenizer/estimate.js';
 import {
@@ -27,23 +28,11 @@ import {
   summaryTokens,
 } from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
-import {
-  countRecall,
-  recallContent,
-  recallLimit,
-  searchTerms,
-  selectRecall,
-} from '../domain/memory-recall.js';
 import { assertValidMessageText, normalizeMessageText } from '../domain/message-text.js';
 import { selectPinned } from '../domain/pinned-facts.js';
+import { answerWithTools, joinPrompts } from './agent-loop.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
 import { parseOutput } from './model-output.js';
-
-// Значение из одних пробелов считается ответом не по схеме (FR-14).
-function parseReply(output) {
-  const parsed = chatReplySchema.safeParse(parseOutput(output));
-  return parsed.success ? { value: parsed.data.reply.trim() || null } : { value: null };
-}
 
 // Сводка проверяется по схеме; лишние поля ответа (facts этапа 6) не нужны и игнорируются (FR-101).
 function parseSummary(output) {
@@ -54,12 +43,11 @@ function parseSummary(output) {
 }
 
 const PARSER_BY_KIND = {
-  [MEMORY_STEP.reply]: parseReply,
   [MEMORY_STEP.fold]: parseSummary,
   [MEMORY_STEP.compact]: parseSummary,
 };
 
-// Один вызов с повтором при ответе не по схеме. usage накапливается по всем вызовам сообщения.
+// Вызов сводки с повтором при ответе не по схеме. usage накапливается по всем вызовам сообщения.
 async function askValid(kind, messages, { askModel, attempts }, usage) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const result = await askModel({ kind, messages });
@@ -122,67 +110,45 @@ async function compressMemory({ step, memory, pinned }, deps, usage) {
   };
 }
 
-// Подгрузка из долговременной памяти (FR-61…FR-65): после сжатия, чтобы знать окно и остаток
-// бюджета. Сбой поиска не мешает ответу (FR-64). Факты, уже стоящие в блоке фактов, не повторяются
-// (FR-95). Возвращает блок и данные для журнала.
-async function recallFromMemory({ question, memory, fixed, pinned }, deps) {
-  const none = { content: '', tokens: 0 };
-  if (!deps.recall || deps.policy.recallTokens === 0) return { ...none, skipped: 'disabled' };
-  const terms = searchTerms(question);
-  if (terms.length === 0) return { ...none, skipped: 'no_terms' };
-  const budgetLeft = deps.policy.promptBudgetTokens - replyPromptTokens({ ...fixed, ...memory });
-  let hits;
-  try {
-    hits = await deps.recall(terms, { windowSize: memory.window.length });
-  } catch (error) {
-    return { ...none, failed: error?.name ?? 'Error' };
-  }
-  const pinnedIds = new Set(pinned.facts.map(({ id }) => id));
-  hits = hits.filter((hit) => !(hit.source === 'fact' && pinnedIds.has(hit.id)));
-  const { records, tokens } = selectRecall(hits, recallLimit(deps.policy.recallTokens, budgetLeft));
-  const found = { facts: countRecall(records, 'fact'), pairs: countRecall(records, 'pair') };
-  if (records.length === 0) {
-    return { ...none, hits: found, skipped: hits.length > 0 ? 'no_budget' : undefined };
-  }
-  return { content: recallContent(records), tokens, hits: found };
-}
-
-// Вызов ответа. Кроме ответа — грубая оценка его промпта и фактическое число входных токенов
-// принятого вызова по usage (FR-73, FR-74): для замера точности подсчёта.
-async function answer({ question, memory, pinned, recall }, deps, usage) {
+// Ответ агентным циклом (FR-111…FR-117). Кроме ответа — грубая оценка промпта последнего шага
+// и фактическое число входных токенов принятого вызова по usage (FR-73, FR-74).
+async function answer({ question, memory, pinned }, deps, usage) {
   const messages = buildReplyMessages({
     systemPrompt: deps.prompts.system,
     pinned: pinned.content,
     ...memory,
-    recall: recall.content,
     question,
   });
-  const { value, attempts, inputTokens } = await askValid(MEMORY_STEP.reply, messages, deps, usage);
-  return {
-    reply: value,
-    attempts,
-    roughTokens: messagesTokens(estimateTokens, messages),
-    replyInputTokens: inputTokens,
+  const context = {
+    windowSize: memory.window.length,
+    excludeFactIds: new Set(pinned.facts.map(({ id }) => id)),
   };
+  const result = await answerWithTools(messages, context, deps, usage);
+  return { ...result, roughTokens: messagesTokens(estimateTokens, result.messages) };
 }
 
-// Итог подгрузки для журнала: без текста блока (FR-27).
-const recallReport = ({ hits, tokens, skipped, failed }) => ({ hits, tokens, skipped, failed });
+// Инструмент включён (FR-113): тогда его описание входит в системный промпт, а бюджет результатов —
+// в порог сжатия (FR-110).
+const toolEnabled = (deps) =>
+  Boolean(deps.searchHistory && deps.toolPrompt) &&
+  (deps.policy.historySearches ?? 0) > 0 &&
+  deps.policy.recallTokens > 0;
 
-// Выбор шага памяти (FR-83): подгрузка в пороге — по наибольшему размеру, её блок собирается после сжатия.
+// Выбор шага памяти (FR-83): результаты поиска в пороге — по наибольшему размеру.
 function decideStep(fixed, stored, deps) {
-  const recallReserveTokens = deps.recall ? deps.policy.recallTokens : 0;
+  const recallReserveTokens = toolEnabled(deps) ? deps.policy.recallTokens : 0;
   return memoryDecision({ ...fixed, ...stored, recallReserveTokens }, deps.policy);
 }
 
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }],
 //   facts?: действующие факты от новых к старым [{ id, kind, text, tokens }] }.
 // deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact, … },
-//   attempts, policy?, recall? }. Лимит сообщения в токенах проверяет воркер до вызова (FR-49).
-// recall(terms, { windowSize }) — поиск в долговременной памяти разговора вне окна, по релевантности:
-//   [{ source: 'fact' | 'pair', text, reply?, tokens }].
+//   attempts, policy?, searchHistory?, toolPrompt?, finalPrompt?, startedAt? }. Лимит сообщения
+// в токенах проверяет воркер до вызова (FR-49).
+// searchHistory(terms, { windowSize }) — поиск в памяти разговора вне окна, по релевантности:
+//   [{ source: 'fact' | 'pair', id?, seq?, text, reply?, tokens, createdAt?, firstPair? }].
 export async function replyInConversation(conversation, rawQuestion, dependencies) {
-  const deps = { policy: MEMORY_POLICY, ...dependencies };
+  const deps = { policy: MEMORY_POLICY, startedAt: Date.now(), ...dependencies };
   const question = normalizeMessageText(rawQuestion);
   assertValidMessageText(question);
 
@@ -193,7 +159,11 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   const stored = withTokens(conversation, count, counted);
   const pinned = selectPinned(conversation.facts ?? [], deps.policy.pinnedFactsTokens ?? 0, count);
   const fixed = {
-    systemTokens: messageTokens(count, deps.prompts.system),
+    // Описание инструмента — часть системного промпта на шагах с инструментом (FR-110).
+    systemTokens: messageTokens(
+      count,
+      toolEnabled(deps) ? joinPrompts(deps.prompts.system, deps.toolPrompt) : deps.prompts.system,
+    ),
     pinnedTokens: pinned.tokens,
     questionTokens: messageTokens(count, question),
   };
@@ -201,9 +171,8 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   const { step } = decision;
   const memory = await compressMemory({ step, memory: stored, pinned }, deps, usage);
   if (step !== MEMORY_STEP.reply) counted.add('summary');
-  const recall = await recallFromMemory({ question, memory, fixed, pinned }, deps);
-  const { reply, attempts, roughTokens, replyInputTokens } = await answer(
-    { question, memory, pinned, recall },
+  const { reply, attempts, roughTokens, inputTokens, agent, calls } = await answer(
+    { question, memory, pinned },
     deps,
     usage,
   );
@@ -223,13 +192,14 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     attempts,
     usage,
     textLength: question.length,
-    promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: recall.tokens }),
+    promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: agent.toolTokens }),
     roughTokens,
-    replyInputTokens,
+    replyInputTokens: inputTokens,
     summary: memory.summary,
     pinnedFacts: pinned.facts.length,
     pinnedFactsTokens: pinned.tokens,
-    recall: recallReport(recall),
+    agent,
+    toolCalls: calls,
     ...saved,
   };
 }

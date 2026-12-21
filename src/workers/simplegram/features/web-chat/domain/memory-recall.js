@@ -1,15 +1,11 @@
-// Подгрузка из долговременной памяти (FR-61…FR-63, ADR-0008). Чистые функции: слова для поиска,
-// выражение FTS5, отбор найденного по бюджету и текст блока «Из памяти». Сам поиск — в адаптере.
+// Поиск в долговременной памяти (FR-61, ADR-0008; с этапа 10 — инструмент search_history, FR-108,
+// ADR-0012). Чистые функции: слова для поиска, выражение FTS5, отбор найденного по бюджету и текст
+// результата. Сам поиск — в адаптере.
 //
 // Выражение поиска собирается только из букв и цифр вопроса и передаётся в SQL параметром,
 // поэтому кавычки и операторы FTS5 из вопроса в запрос не попадают (TM-029).
 
-import {
-  CONTEXT_TAG,
-  CONTEXT_WRAPPER_TOKENS,
-  TOKEN_OVERHEAD,
-  tagged,
-} from './conversation-context.js';
+import { CONTEXT_TAG, tagged } from './conversation-context.js';
 
 const MIN_TERM_LENGTH = 3;
 const PREFIX_LENGTH = 5;
@@ -160,7 +156,7 @@ const STOP_WORDS = new Set(
   ].map((word) => word.toLowerCase()),
 );
 
-// Слова вопроса для поиска: от 3 символов, без служебных; длинные — префиксом из 5 букв,
+// Слова запроса для поиска: от 3 символов, без служебных; длинные — префиксом из 5 букв,
 // чтобы находить другие формы слова («проекта» → «проек»). Не больше 12.
 export function searchTerms(question) {
   const terms = [];
@@ -176,15 +172,18 @@ export function searchTerms(question) {
 // Выражение FTS5 MATCH: каждое слово — в кавычках с префиксом, через OR.
 export const matchExpression = (terms) => terms.map((term) => `"${term}"*`).join(' OR ');
 
-// Сколько токенов можно отдать блоку: лимит из настроек, но не больше остатка бюджета (FR-65).
-export const recallLimit = (recallTokens, budgetLeft) =>
-  Math.max(0, Math.min(recallTokens, budgetLeft));
+// Тексты результата search_history без найденных записей (FR-109, FR-112, FR-115, FM-066).
+export const SEARCH_RESULT = Object.freeze({
+  noMatches: 'No matches.',
+  noTerms: 'No search terms in query.',
+  unavailable: 'Search unavailable.',
+  repeated: 'Same query already searched.',
+});
 
-// Отбор найденных записей по порядку релевантности: запись целиком или никак (FR-62).
-// hits: [{ source: 'fact' | 'pair', tokens, … }]. Возвращает { records, tokens } — tokens
-// включают теги, «Noted.» и накладные двух сообщений (этап 9, FR-90); пустой отбор — 0.
-export function selectRecall(hits, limit) {
-  let tokens = CONTEXT_WRAPPER_TOKENS + 2 * TOKEN_OVERHEAD.message;
+// Отбор найденных записей по порядку релевантности в пределах limit токенов: запись целиком или
+// никак (FR-62). hits: [{ tokens, … }]. Обёртку результата считает агентный цикл.
+export function selectRecords(hits, limit) {
+  let tokens = 0;
   const records = [];
   for (const hit of hits) {
     if (tokens + hit.tokens <= limit) {
@@ -192,18 +191,25 @@ export function selectRecall(hits, limit) {
       tokens += hit.tokens;
     }
   }
-  return records.length > 0 ? { records, tokens } : { records, tokens: 0 };
+  return records;
 }
+
+// Время модели — с точностью до минуты (PRV-006); у записей до этапа 10 его нет (FR-120).
+const minuteOf = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : 'time unknown');
+const dayOf = (iso) => (iso ? iso.slice(0, 10) : 'date unknown');
 
 const recordText = (record) =>
   record.source === 'fact'
-    ? `- ${record.text}`
-    : `Visitor: ${record.text}\nAssistant: ${record.reply}`;
+    ? `- ${record.text} (fact from #${record.firstPair}, ${dayOf(record.createdAt)})`
+    : `#${record.seq} · ${minuteOf(record.createdAt)}\nVisitor: ${record.text}\nAssistant: ${record.reply}`;
 
-// Текст блока «Из памяти» в теге <recalled> (FR-91): факты и пары с метками ролей, не отдельными
-// сообщениями (TM-027).
-export const recallContent = (records) =>
-  tagged(CONTEXT_TAG.recalled, records.map(recordText).join('\n\n'));
+// Результат search_history в теге <search_results> (FR-109): найденные записи или текст
+// SEARCH_RESULT. Закрывающий тег внутри экранируется (FR-91, TM-035).
+export const searchResultContent = (records, emptyText = SEARCH_RESULT.noMatches) =>
+  tagged(
+    CONTEXT_TAG.searchResults,
+    records.length > 0 ? records.map(recordText).join('\n\n') : emptyText,
+  );
 
 export const countRecall = (records, source) =>
   records.filter((record) => record.source === source).length;

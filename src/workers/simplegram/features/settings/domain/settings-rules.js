@@ -20,6 +20,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   driftWarningPercent: { min: 1, max: 20, step: 1 },
   compressAtPercent: { min: 50, max: 70, step: 1 },
   pinnedFactsTokens: { min: 0, max: 1000, step: 1 },
+  historySearches: { min: 0, max: 3, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact', 'extract']);
@@ -40,10 +41,11 @@ const LABELS = Object.freeze({
   replyTemperature: 'Reply temperature',
   summaryTemperature: 'Summary temperature',
   retentionDays: 'Retention',
-  recallTokens: 'Recall',
+  recallTokens: 'History search',
   driftWarningPercent: 'Token drift warning',
   compressAtPercent: 'Compress at',
   pinnedFactsTokens: 'Pinned facts',
+  historySearches: 'History searches per message',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -69,7 +71,7 @@ function checkPrompt(name, text) {
 }
 
 // Наименьший бюджет (FR-50, FM-007): системный промпт, сводка наибольшей длины, полное окно
-// сообщение наибольшей длины и блок «Из памяти» (FR-65), в токенах.
+// сообщение наибольшей длины и результаты search_history (FR-65, FR-110), в токенах.
 export function minimumPromptBudget(values, systemTokens) {
   return (
     systemTokens +
@@ -164,13 +166,14 @@ export function appendChange(changes, change) {
   return [change, ...changes].slice(0, CHANGES_KEPT);
 }
 
-// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.4.0),
-// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81, FR-82, FR-102).
+// Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.5.0),
+// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81, FR-82, FR-102, FR-122).
 export const OPTIONAL_VALUES = Object.freeze([
   'recallTokens',
   'driftWarningPercent',
   'compressAtPercent',
   'pinnedFactsTokens',
+  'historySearches',
 ]);
 
 // Недостающие необязательные параметры берутся из fallback: значений по умолчанию при чтении,
