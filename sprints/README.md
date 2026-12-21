@@ -17,7 +17,7 @@
 | [00. Организация работы](00-organization/README.md) | 1 | Завершён (PR #13) |
 | [01. Токены и usage](01-tokens-usage/README.md) | 2 | Завершён (PR #14–#16) |
 | [02. Бюджеты и раннее сжатие](02-budgets/README.md) | 3 | Завершён (PR #17) |
-| [03. Роли и закреплённые факты](03-roles-pinned-facts/README.md) | 4 (порядок сообщений, промпт), 5 | В работе |
+| [03. Роли и закреплённые факты](03-roles-pinned-facts/README.md) | 4 (порядок сообщений, промпт), 5 | Завершён (PR #18, #19) |
 | [04. Агентный цикл и search_history](04-agent-loop-search/README.md) | 4 (цикл), 6 | Не начат |
 | [05. AI Gateway и просмотр в админке](05-gateway-admin/README.md) | 7 | Отложен |
 | [06. Пользователи и сессии](06-users-sessions/README.md) | 8 | Отложен |
