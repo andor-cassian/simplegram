@@ -127,6 +127,21 @@ describe('ConversationTables', () => {
     });
   });
 
+  it('two extractions of the same pair save a fact once and mark it outdated once (FM-055)', async () => {
+    await inObject(async (tables) => {
+      saveNumbered(tables, 2, { facts: (seq) => (seq === 0 ? [fact('Lives in Oslo.')] : []) });
+      const [{ id }] = tables.activeFacts();
+      const extraction = { facts: [fact('Lives in Bergen.')], outdated: [id], sequence: 1 };
+
+      const first = tables.saveFacts(extraction);
+      const second = tables.saveFacts({ ...extraction, facts: [fact('lives in bergen')] });
+
+      expect(first).toEqual({ saved: 1, outdated: 1 });
+      expect(second).toEqual({ saved: 0, outdated: 0 });
+      expect(tables.activeFacts().map(({ text }) => text)).toEqual(['Lives in Bergen.']);
+    });
+  });
+
   it('adds the outdated column to a facts table of stages 6–8', async () => {
     await inObject(async (tables, storage) => {
       saveNumbered(tables, 1, { facts: () => [fact('Lives in Oslo.')] });
