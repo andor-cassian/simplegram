@@ -1,6 +1,8 @@
 // Приёмочные тесты API этапа 6: полный протокол, журнал и настройка подгрузки (US-16, US-17).
 // Спецификация: docs/specs/long-term-memory.md, ADR-0008. Изменять только по явному запросу
 // инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-15.
+// Этап 9 (изменено с разрешения инженера 2026-12-21): факт сохраняет вызов извлечения после ответа
+// (FR-96), а не фолд; блок фактов выключен, чтобы факт находился поиском, как на этапе 6 (FR-95).
 // Лимит времени AC-64 поднят до 20 с с разрешения инженера 2026-12-17: с этапа 7 каждое из 120
 // сообщений ещё записывает образец точности подсчёта, и на раннере CI тест не укладывался в 5 с.
 
@@ -10,9 +12,11 @@ import { conversationMessagesSchema } from '../../contracts/generated/simplegram
 import {
   DAY_MS,
   modelAnswer,
+  modelFacts,
   scriptedAi,
   request,
   chat,
+  chatWithFacts,
   numbered,
   history,
   remove,
@@ -29,7 +33,6 @@ import {
   replyInputs,
   seedStage5Conversation,
   sql,
-  summaryWithFacts,
   useSmallWindow,
   userTables,
 } from './support/memory.js';
@@ -44,14 +47,15 @@ const PROJECT = 'Мой проект называется Борей';
 const FACT = { kind: 'detail', text: 'Проект называется Борей.' };
 const smallPairs = (first, ...rest) => [first, ...rest.map((n) => `question 0${n}`)];
 
-// Разговор с фактом: фолд перед четвёртым сообщением сохраняет FACT (support/memory.js).
+// Разговор с фактом: извлечение после первого ответа сохраняет FACT, фолд перед четвёртым
+// сообщением уводит первую пару из окна (support/memory.js).
 async function conversationWithFact() {
-  await useSmallWindow();
+  await useSmallWindow({ pinnedFactsTokens: 0 });
   const ai = scriptedAi({
     replies: [modelAnswer(PAIR_REPLY)],
-    summaries: [summaryWithFacts('The visitor asked several questions.', [FACT])],
+    extractions: [modelFacts([FACT]), modelFacts([])],
   });
-  const id = await chat(ai, smallPairs(PROJECT, 2, 3, 4));
+  const id = await chatWithFacts(ai, smallPairs(PROJECT, 2, 3, 4));
   expect(await facts(id)).toHaveLength(1);
   return id;
 }
@@ -167,7 +171,6 @@ describe('US-17. Журнал и настройка подгрузки', () => {
     const completed = completedEvent(log);
     expect(completed.recallHits).toEqual({ facts: 1, pairs: 1 });
     expect(completed.recallTokens).toBeGreaterThan(0);
-    expect(completed).toHaveProperty('factsSaved', 0);
     expect(JSON.stringify(logEvents(log))).not.toMatch(/Борей|Как называется/);
   });
 

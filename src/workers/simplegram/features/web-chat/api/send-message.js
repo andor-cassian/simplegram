@@ -16,6 +16,7 @@ import { MODEL_CONFIG } from '../adapters/model-config.js';
 import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
+import { startFactsExtraction } from './facts-extraction.js';
 import { withModelCallLog } from './model-call-log.js';
 import { trackTokenAccuracy } from './token-accuracy-log.js';
 
@@ -62,7 +63,9 @@ function resultLogFields(result) {
     recallHits: result.recallHits,
     recallTokens: result.recallTokens,
     recallSkipped: result.recallSkipped,
-    factsSaved: result.factsSaved,
+    // Блок закреплённых фактов (FR-105): число фактов и токены, без текстов.
+    pinnedFacts: result.pinnedFacts,
+    pinnedFactsTokens: result.pinnedFactsTokens,
     replayed: result.replayed,
     failedCall: result.kind,
   };
@@ -156,8 +159,21 @@ export async function sendMessage(c) {
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
   if (result.status === 'ok' && !result.replayed) {
-    // Без ExecutionContext (тесты) запись образца выполняется до ответа, иначе — после (FR-77).
-    await trackTokenAccuracy(c, result, policy.driftWarningPercent);
+    await afterReply(c, { result, stub: conversation.stub, settings: settings.chat, askModel });
   }
   return responseFor(c, result, conversation.conversationId);
+}
+
+// Работа после нового ответа: образец точности подсчёта токенов и извлечение фактов.
+async function afterReply(c, { result, stub, settings, askModel }) {
+  const { policy, prompts } = settings;
+  // Без ExecutionContext (тесты) запись образца выполняется до ответа, иначе — после (FR-77).
+  await trackTokenAccuracy(c, result, policy.driftWarningPercent);
+  // Факты из этой пары — в фоне после ответа (FR-96).
+  startFactsExtraction(
+    c,
+    stub,
+    { sequence: result.sequence, policy, prompts, requestId: c.get('requestId') },
+    askModel,
+  );
 }

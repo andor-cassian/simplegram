@@ -1,5 +1,6 @@
 // Адаптер Workers AI: единственное место, где воркер вызывает модель (ADR-0004, ADR-0005).
-// Один вызов — один вид: ответ (reply), фолд (fold) или компактинг (compact). Сообщения собирает
+// Один вызов — один вид: ответ (reply), фолд (fold), компактинг (compact) или извлечение фактов
+// (extract, этап 9). Сообщения собирает
 // доменный слой; здесь только параметры вида, схема structured output и тайм-аут.
 //
 // Функция «спросить модель» передаётся в Durable Object разговора по RPC, поэтому она не бросает
@@ -7,6 +8,7 @@
 
 import chatReplyJsonSchema from '../../../../../contracts/llm/chat-reply.schema.json';
 import conversationSummaryJsonSchema from '../../../../../contracts/llm/conversation-summary.schema.json';
+import pinnedFactsJsonSchema from '../../../../../contracts/llm/pinned-facts.schema.json';
 import { MODEL_CONFIG } from './model-config.js';
 
 // Поле $schema описывает диалект JSON Schema и модели не нужно.
@@ -17,6 +19,7 @@ const SCHEMA_BY_KIND = Object.freeze({
   reply: withoutDialect(chatReplyJsonSchema),
   fold: withoutDialect(conversationSummaryJsonSchema),
   compact: withoutDialect(conversationSummaryJsonSchema),
+  extract: withoutDialect(pinnedFactsJsonSchema),
 });
 
 class ModelTimeoutError extends Error {}

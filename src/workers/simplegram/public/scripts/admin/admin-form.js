@@ -4,7 +4,8 @@
 // С этапа 6 — подгрузка из долговременной памяти (FR-65). Поле, которого сервер не прислал
 // (сервер старше этапа 6), скрывается и не отправляется (контракт 3.1.0: recallTokens необязателен).
 // С этапа 7 так же — порог предупреждения о расхождении токенов (FR-81, контракт 3.2.0), с этапа 8 —
-// порог раннего сжатия (FR-82, контракт 3.3.0).
+// порог раннего сжатия (FR-82, контракт 3.3.0), с этапа 9 — бюджет закреплённых фактов (FR-102) и
+// четвёртый промпт «Extract facts» (FR-103, контракт 3.4.0). Промпт, которого сервер не прислал, скрывается.
 
 export const FIELD_GROUPS = Object.freeze({
   memory: [
@@ -13,13 +14,14 @@ export const FIELD_GROUPS = Object.freeze({
     'windowAfterFoldTokens',
     'summaryLengthTokens',
     'recallTokens',
+    'pinnedFactsTokens',
     'driftWarningPercent',
     'compressAtPercent',
   ],
   limits: ['maxMessageTokens', 'retentionDays'],
   model: ['replyMaxTokens', 'replyTemperature', 'summaryTemperature'],
 });
-export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact']);
+export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact', 'extract']);
 const VALUE_NAMES = Object.values(FIELD_GROUPS).flat();
 const PROMPT_MAX_LENGTH = 3000;
 
@@ -101,6 +103,11 @@ export function fillForm(root, { values, prompts, bounds, promptTokens }, texts)
     root.querySelector(`#${name}-range`).textContent = texts.range(min, max);
   }
   PROMPT_NAMES.forEach((name) => {
+    const known = prompts[name] !== undefined;
+    const input = promptInput(root, name);
+    input.closest('.admin__prompt').hidden = !known;
+    input.disabled = !known;
+    if (!known) return;
     setPrompt(root, name, prompts[name]);
     root.querySelector(`#${name}-tokens`).textContent = texts.promptTokens(
       promptTokens[name],
@@ -130,7 +137,12 @@ export function readForm(root) {
         toNumber(valueInput(root, name).value),
       ]),
     ),
-    prompts: Object.fromEntries(PROMPT_NAMES.map((name) => [name, promptInput(root, name).value])),
+    prompts: Object.fromEntries(
+      PROMPT_NAMES.filter((name) => !promptInput(root, name).disabled).map((name) => [
+        name,
+        promptInput(root, name).value,
+      ]),
+    ),
   };
 }
 

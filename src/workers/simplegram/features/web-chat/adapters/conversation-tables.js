@@ -1,8 +1,11 @@
 // Таблицы SQLite Durable Object разговора (этап 6, ADR-0008): протокол всех пар, факты,
 // индекс поиска FTS5 и состояние (метаданные и окно). Только этот модуль пишет SQL.
+// Этап 9 (ADR-0011): факты пишет отдельная транзакция извлечения; устаревший факт помечается
+// (outdated = 1) и не удаляется до удаления разговора (FR-98). Колонка добавляется в таблицы
+// этапов 6–8 при первом обращении.
 //
 // Все значения передаются в sql.exec параметрами, SQL без склейки текста (SEC-04, TM-029).
-// Сообщение записывается одной синхронной транзакцией: пара, факты, индекс и состояние вместе
+// Сообщение записывается одной синхронной транзакцией: пара, индекс и состояние вместе
 // или ничего (FR-60, FM-033). Разговоры этапов 3–5 в хранилище key-value переносятся при первом
 // обращении (FR-67, FM-032).
 
@@ -25,7 +28,8 @@ const SCHEMA = [
      norm TEXT NOT NULL UNIQUE,
      tokens INTEGER NOT NULL,
      first_pair INTEGER NOT NULL,
-     last_pair INTEGER NOT NULL
+     last_pair INTEGER NOT NULL,
+     outdated INTEGER NOT NULL DEFAULT 0
    )`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS memory_index USING fts5(
      body, source UNINDEXED, ref UNINDEXED,
@@ -47,6 +51,7 @@ const pairBody = ({ text, reply }) => `${text}\n${reply}`;
 export class ConversationTables {
   #storage;
   #ready = false;
+  #upgraded = false;
 
   constructor(storage) {
     this.#storage = storage;
@@ -62,11 +67,25 @@ export class ConversationTables {
       for (const statement of SCHEMA) this.#exec(statement);
     });
     this.#ready = true;
+    this.#upgrade();
+  }
+
+  // Таблица фактов этапов 6–8 без колонки outdated получает её один раз на экземпляр объекта.
+  #upgrade() {
+    if (this.#upgraded) return;
+    const [row] = this.#exec(
+      `SELECT COUNT(*) AS n FROM pragma_table_info('facts') WHERE name = 'outdated'`,
+    ).toArray();
+    if (row.n === 0) {
+      this.#exec(`ALTER TABLE facts ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0`);
+    }
+    this.#upgraded = true;
   }
 
   // После deleteAll таблиц больше нет: схема создаётся заново при следующем обращении.
   forget() {
     this.#ready = false;
+    this.#upgraded = false;
   }
 
   // Таблицы ещё не созданы: разговора нет. Чтение их не создаёт — неизвестный разговор
@@ -77,6 +96,7 @@ export class ConversationTables {
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'state'`,
     ).toArray();
     this.#ready = Boolean(row);
+    if (this.#ready) this.#upgrade();
     return this.#ready;
   }
 
@@ -164,45 +184,81 @@ export class ConversationTables {
     return rowsWritten;
   }
 
-  // Новые факты; повтор по нормализованному тексту не сохраняется (FR-59). Возвращает число новых.
-  #insertFacts(facts, range) {
-    let saved = 0;
-    let rowsWritten = 0;
-    for (const fact of facts) {
-      const cursor = this.#exec(
-        `INSERT OR IGNORE INTO facts (kind, text, norm, tokens, first_pair, last_pair)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-        fact.kind,
-        fact.text,
-        fact.norm,
-        fact.tokens,
-        range.first,
-        range.last,
+  // Новый факт; повтор действующего факта по нормализованному тексту не сохраняется (FR-99), а такой
+  // же устаревший факт снова становится действующим. Возвращает true, если факт добавлен или возвращён.
+  #insertFact(fact, sequence) {
+    const [existing] = this.#exec(
+      `SELECT id, outdated FROM facts WHERE norm = ?`,
+      fact.norm,
+    ).toArray();
+    if (existing) {
+      if (!existing.outdated) return false;
+      this.#exec(
+        `UPDATE facts SET outdated = 0, last_pair = ? WHERE id = ?`,
+        sequence,
+        existing.id,
       );
-      const [row] = cursor.toArray();
-      rowsWritten += cursor.rowsWritten;
-      if (!row) continue;
-      saved += 1;
-      rowsWritten += this.#exec(
-        `INSERT INTO memory_index (body, source, ref) VALUES (?, 'fact', ?)`,
-        fact.text,
-        row.id,
-      ).rowsWritten;
+      return true;
     }
-    return { saved, rowsWritten };
+    const [row] = this.#exec(
+      `INSERT INTO facts (kind, text, norm, tokens, first_pair, last_pair)
+       VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      fact.kind,
+      fact.text,
+      fact.norm,
+      fact.tokens,
+      sequence,
+      sequence,
+    ).toArray();
+    this.#exec(
+      `INSERT INTO memory_index (body, source, ref) VALUES (?, 'fact', ?)`,
+      fact.text,
+      row.id,
+    );
+    return true;
   }
 
   // Сообщение одной транзакцией (FR-60). message: { meta, window, pair: { seq, text, reply,
-  // tokens?, key? }, facts: [{ kind, text, norm, tokens }], factRange: { first, last } }.
-  // → { factsSaved, rowsWritten }.
-  saveMessage({ meta, window, pair, facts = [], factRange }) {
+  // tokens?, key? } }. → { rowsWritten }.
+  saveMessage({ meta, window, pair }) {
     this.#ensureSchema();
+    return this.#storage.transactionSync(() => ({
+      rowsWritten: this.#insertPair(pair) + this.#writeState(meta, window),
+    }));
+  }
+
+  // Итог извлечения одной транзакцией (FR-98, FR-99, FM-055): сначала пометки устаревших, затем новые
+  // факты с парой-источником sequence. Разговор удалён — ничего не пишется.
+  // → { saved, outdated } — сколько фактов добавлено и сколько помечено устаревшими.
+  saveFacts({ facts, outdated, sequence }) {
+    if (!this.#hasSchema()) return { saved: 0, outdated: 0 };
     return this.#storage.transactionSync(() => {
-      let rowsWritten = this.#insertPair(pair);
-      const inserted = facts.length > 0 ? this.#insertFacts(facts, factRange) : { saved: 0 };
-      rowsWritten += (inserted.rowsWritten ?? 0) + this.#writeState(meta, window);
-      return { factsSaved: inserted.saved, rowsWritten };
+      let marked = 0;
+      for (const id of outdated) {
+        marked += this.#exec(
+          `UPDATE facts SET outdated = 1 WHERE id = ? AND outdated = 0`,
+          id,
+        ).rowsWritten;
+      }
+      let saved = 0;
+      for (const fact of facts) if (this.#insertFact(fact, sequence)) saved += 1;
+      return { saved, outdated: marked };
     });
+  }
+
+  // Действующие факты от новых к старым (FR-93): [{ id, kind, text, tokens }].
+  activeFacts() {
+    if (!this.#hasSchema()) return [];
+    return this.#exec(
+      `SELECT id, kind, text, tokens FROM facts WHERE outdated = 0 ORDER BY id DESC`,
+    ).toArray();
+  }
+
+  // Пара протокола по номеру или null: вход вызова извлечения (FR-96).
+  pairAt(sequence) {
+    if (!this.#hasSchema()) return null;
+    const [row] = this.#exec(`SELECT text, reply FROM pairs WHERE seq = ?`, sequence).toArray();
+    return row ?? null;
   }
 
   // Сохранённый ответ на запрос с этим Idempotency-Key или null (FR-69).
@@ -233,11 +289,12 @@ export class ConversationTables {
   search(expression, beforeSequence) {
     const rows = this.#exec(
       `SELECT m.source AS source, p.text AS pair_text, p.reply AS reply, p.tokens AS pair_tokens,
-              f.text AS fact_text, f.tokens AS fact_tokens
+              f.id AS fact_id, f.text AS fact_text, f.tokens AS fact_tokens
        FROM memory_index AS m
        LEFT JOIN pairs AS p ON m.source = 'pair' AND p.seq = m.ref
        LEFT JOIN facts AS f ON m.source = 'fact' AND f.id = m.ref
        WHERE memory_index MATCH ? AND NOT (m.source = 'pair' AND m.ref >= ?)
+         AND NOT (m.source = 'fact' AND f.outdated = 1)
        ORDER BY m.rank
        LIMIT ?`,
       expression,
@@ -250,7 +307,7 @@ export class ConversationTables {
 
 function toHit(row) {
   if (row.source === 'fact' && row.fact_text !== null) {
-    return { source: 'fact', text: row.fact_text, tokens: row.fact_tokens };
+    return { source: 'fact', id: row.fact_id, text: row.fact_text, tokens: row.fact_tokens };
   }
   if (row.source === 'pair' && row.pair_text !== null) {
     const tokens =

@@ -3,6 +3,9 @@
 // выстраивает сообщения разговора в очередь; удаляет разговор через срок хранения из настроек
 // после последнего сообщения. SQL — в conversation-tables.js.
 //
+// Этап 9 (ADR-0011): закреплённые факты — в каждом промпте ответа; после ответа воркер отдельным
+// вызовом extractFacts извлекает новые факты из пары, вне очереди сообщений (FM-054).
+//
 // Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
 // с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
 // это действующие настройки из админки (ADR-0006); без них — значения по умолчанию.
@@ -12,10 +15,12 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import compactPrompt from '../../../../../prompts/web-chat/compact.md';
+import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
 import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
+import { extractFacts } from '../application/extract-facts.js';
 import { ModelBadOutputError, ModelUnavailableError } from '../application/model-errors.js';
 import { replyInConversation } from '../application/reply-in-conversation.js';
 import { windowTokens } from '../domain/conversation-context.js';
@@ -29,6 +34,7 @@ const PROMPTS = Object.freeze({
   system: systemPrompt,
   summarize: summarizePrompt,
   compact: compactPrompt,
+  extract: extractPrompt,
 });
 
 function failureFrom(error) {
@@ -76,14 +82,13 @@ export class Conversation extends DurableObject {
     logEvent('info', event);
   }
 
-  // Пара, факты, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008).
-  // Факт ссылается на пары, ушедшие в этот вызов сводки, — первые foldedCount пар прежнего окна.
+  // Пара, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008).
+  // Возвращает номер сохранённой пары — по ней потом извлекаются факты (FR-96).
   async #save(state, result, idempotencyKey, policy) {
     const now = Date.now();
     const sequence = state?.meta.nextSequence ?? 0;
-    const windowStart = sequence - (state?.window.length ?? 0);
     const { text, reply, tokens } = result.window.at(-1);
-    const saved = this.#tables.saveMessage({
+    this.#tables.saveMessage({
       meta: {
         lastMessageAt: now,
         summary: result.summary,
@@ -92,11 +97,9 @@ export class Conversation extends DurableObject {
       },
       window: result.window,
       pair: { seq: sequence, text, reply, tokens, key: idempotencyKey },
-      facts: result.facts,
-      factRange: { first: windowStart, last: windowStart + result.foldedCount - 1 },
     });
     await this.ctx.storage.setAlarm(now + retentionMs(policy));
-    return saved;
+    return sequence;
   }
 
   // Повтор с тем же Idempotency-Key возвращает сохранённый ответ без вызова модели (CON-07, FM-012).
@@ -120,6 +123,7 @@ export class Conversation extends DurableObject {
       summary: state?.meta.summary ?? '',
       summaryTokens: state?.meta.summaryTokens,
       window: state?.window ?? [],
+      facts: this.#tables.activeFacts(),
     };
     const result = await replyInConversation(conversation, text, {
       askModel,
@@ -133,10 +137,11 @@ export class Conversation extends DurableObject {
       // warn: ответ всё равно приходит, без блока «Из памяти» (FR-64).
       logEvent('warn', 'memory.recall_failed', { requestId, errorName: result.recall.failed });
     }
-    const { factsSaved } = await this.#save(state, result, idempotencyKey, policy);
+    const sequence = await this.#save(state, result, idempotencyKey, policy);
     return {
       status: 'ok',
       reply: result.reply,
+      sequence,
       memoryStep: result.step,
       memoryTrigger: result.memoryTrigger,
       promptFillPercent: result.promptFillPercent,
@@ -155,7 +160,8 @@ export class Conversation extends DurableObject {
       recallHits: result.recall.hits,
       recallTokens: result.recall.tokens,
       recallSkipped: result.recall.skipped,
-      factsSaved,
+      pinnedFacts: result.pinnedFacts,
+      pinnedFactsTokens: result.pinnedFactsTokens,
     };
   }
 
@@ -177,6 +183,38 @@ export class Conversation extends DurableObject {
   sendMessage(message, askModel) {
     const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
     return this.#serialize(() => this.#reply(withSettings, askModel));
+  }
+
+  // RPC: извлечь факты из пары sequence (FR-96…FR-100). Вне очереди сообщений: следующее сообщение
+  // не ждёт вызова модели (FM-054); итог пишется одной транзакцией, повторы отсекает хранилище
+  // (FM-055). Разговор удалён или истёк — { status: 'not_found' }.
+  // message: { sequence, policy?, prompts?, requestId? }.
+  async extractFacts(message, askModel) {
+    const { sequence, policy, prompts, requestId } = {
+      policy: MEMORY_POLICY,
+      prompts: PROMPTS,
+      ...message,
+    };
+    const state = await this.#load(policy, requestId);
+    const pair = state ? this.#tables.pairAt(sequence) : null;
+    if (!pair) return { status: 'not_found' };
+    const facts = this.#tables.activeFacts();
+    const result = await extractFacts(
+      { facts, pair },
+      {
+        askModel,
+        extractPrompt: prompts.extract ?? PROMPTS.extract,
+        tokenizer: openTokenizer({ requestId }),
+      },
+    );
+    if (result.status !== 'ok') return result;
+    const saved = this.#tables.saveFacts({
+      facts: result.facts,
+      outdated: result.outdated,
+      sequence,
+    });
+    // Наружу — только числа для журнала, без текстов фактов (FR-105).
+    return { status: 'ok', ...saved, rejected: result.rejected, usage: result.usage };
   }
 
   // RPC: последние пары для показа, от старых к новым (FR-22, FR-57). Только чтение.

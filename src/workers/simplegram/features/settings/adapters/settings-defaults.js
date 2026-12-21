@@ -3,6 +3,7 @@
 // MODEL_CONFIG и src/prompts/web-chat/. Админка их не меняет, только переопределяет.
 
 import compactPrompt from '../../../../../prompts/web-chat/compact.md';
+import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
 import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { MODEL_CONFIG } from '../../web-chat/adapters/model-config.js';
@@ -27,12 +28,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
     recallTokens: MEMORY_POLICY.recallTokens,
     driftWarningPercent: DRIFT_WARNING_PERCENT,
     compressAtPercent: MEMORY_POLICY.compressAtPercent,
+    pinnedFactsTokens: MEMORY_POLICY.pinnedFactsTokens,
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
     system: systemPrompt.trim(),
     summarize: summarizePrompt.trim(),
     compact: compactPrompt.trim(),
+    extract: extractPrompt.trim(),
   }),
 });
 
@@ -49,15 +52,14 @@ export const READ_ONLY = Object.freeze({
   historyMaxPairs: MEMORY_POLICY.historyMaxPairs,
 });
 
-// Запас max_tokens вызова сводки сверх длины сводки — на JSON-обёртку ответа (FR-44)
-// и на список фактов долговременной памяти (этап 6, FR-66).
+// Запас max_tokens вызова сводки сверх длины сводки — на JSON-обёртку ответа (FR-44).
+// С этапа 9 сводка не возвращает факты: их извлекает отдельный вызов (FR-96, FR-101).
 export const SUMMARY_MAX_TOKENS_RESERVE = 100;
-export const FACTS_MAX_TOKENS_RESERVE = 700;
 
 // Настройки в виде, который понимает чат: политика памяти, промпты, параметры вызовов модели.
 export function toChatSettings({ values, prompts }) {
   const summaryCall = {
-    maxTokens: values.summaryLengthTokens + SUMMARY_MAX_TOKENS_RESERVE + FACTS_MAX_TOKENS_RESERVE,
+    maxTokens: values.summaryLengthTokens + SUMMARY_MAX_TOKENS_RESERVE,
     temperature: values.summaryTemperature,
   };
   return {
@@ -72,6 +74,7 @@ export function toChatSettings({ values, prompts }) {
       recallTokens: values.recallTokens,
       driftWarningPercent: values.driftWarningPercent,
       compressAtPercent: values.compressAtPercent,
+      pinnedFactsTokens: values.pinnedFactsTokens,
     },
     prompts,
     modelConfig: {
@@ -80,6 +83,7 @@ export function toChatSettings({ values, prompts }) {
         reply: { ...reply, maxTokens: values.replyMaxTokens, temperature: values.replyTemperature },
         fold: { ...fold, ...summaryCall },
         compact: { ...MODEL_CONFIG.call.compact, ...summaryCall },
+        extract: MODEL_CONFIG.call.extract,
       },
     },
   };

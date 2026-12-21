@@ -4,6 +4,10 @@ import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
 import { replyInConversation } from './reply-in-conversation.js';
 
+// Блок сводки в теге с «Noted.» (этап 9, FR-90): два сообщения по 5 токенов накладных; токен — символ.
+const summaryBlockTokens = (summary) =>
+  `<conversation_summary>\n${summary}\n</conversation_summary>`.length + 'Noted.'.length + 2 * 5;
+
 const PROMPTS = { system: 'SYSTEM', summarize: 'SUMMARIZE', compact: 'COMPACT' };
 const EMPTY = { summary: '', window: [] };
 const USAGE = { prompt_tokens: 10, completion_tokens: 4 };
@@ -145,7 +149,7 @@ describe('replyInConversation: memory steps (FR-17, FR-18, FR-20)', () => {
     expect(result.step).toBe('fold');
     expect(result.summary).toBe('New summary.');
     expect(result.window.map(({ text }) => text)).toEqual(['q6', 'q7', 'q8', 'q9', 'q10', 'q11']);
-    expect(result.summaryTokens).toBe('{"conversation_summary":"New summary."}'.length + 5);
+    expect(result.summaryTokens).toBe(summaryBlockTokens('New summary.'));
   });
 
   it('compacts the whole window when the prompt exceeds the budget', async () => {
@@ -202,7 +206,7 @@ describe('replyInConversation: tokens (FR-46, FR-47)', () => {
 
     expect(askModel).toHaveBeenCalledOnce();
     expect(result.window[0]).toEqual({ ...old.window[0], tokens: 2 + 5 + 17 + 5 });
-    expect(result.summaryTokens).toBe('{"conversation_summary":"Ann"}'.length + 5);
+    expect(result.summaryTokens).toBe(summaryBlockTokens('Ann'));
   });
 
   it('uses stored token counts instead of recounting old pairs', async () => {

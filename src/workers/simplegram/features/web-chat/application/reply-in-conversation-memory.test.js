@@ -1,17 +1,21 @@
-// Сценарий ответа с долговременной памятью (этап 6, ADR-0008): факты из вызова сводки
-// и блок «Из памяти». Поиск подменяется функцией recall без SQLite.
+// Сценарий ответа с долговременной памятью (этап 6, ADR-0008): блок «Из памяти»; с этапа 9 —
+// блок закреплённых фактов (ADR-0011). Поиск подменяется функцией recall без SQLite.
 
 import { describe, expect, it, vi } from 'vitest';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
-import { RECALL_HEADER, RECALL_HEADER_TOKENS } from '../domain/memory-recall.js';
-import { TOKEN_OVERHEAD } from '../domain/conversation-context.js';
+import { CONTEXT_WRAPPER_TOKENS, TOKEN_OVERHEAD } from '../domain/conversation-context.js';
 import { replyInConversation } from './reply-in-conversation.js';
 
-const PROMPTS = { system: 'SYSTEM', summarize: 'SUMMARIZE', compact: 'COMPACT' };
+const PROMPTS = {
+  system: 'SYSTEM',
+  summarize: 'SUMMARIZE',
+  compact: 'COMPACT',
+  extract: 'EXTRACT',
+};
 const USAGE = { prompt_tokens: 10, completion_tokens: 4 };
 const TOKENIZER = { count: (text) => text.length, truncate: (text, max) => text.slice(0, max) };
 const POLICY = { ...MEMORY_POLICY, windowMaxTokens: 900, windowAfterFoldTokens: 500 };
-const BLOCK_OVERHEAD = RECALL_HEADER_TOKENS + TOKEN_OVERHEAD.message;
+const BLOCK_OVERHEAD = CONTEXT_WRAPPER_TOKENS + 2 * TOKEN_OVERHEAD.message;
 
 function fakeModel({ summaries = [{ summary: 'Short summary.' }] } = {}) {
   const queue = [...summaries];
@@ -42,48 +46,76 @@ const run = (conversation, question, askModel, extra = {}) =>
 const replyMessages = (askModel) =>
   askModel.mock.calls.map(([call]) => call).find(({ kind }) => kind === 'reply').messages;
 const recallMessage = (askModel) =>
-  replyMessages(askModel).find(({ content }) => content.startsWith(RECALL_HEADER));
+  replyMessages(askModel).find(({ content }) => content.startsWith('<recalled>'));
 
-describe('replyInConversation: facts from the summary call (FR-58, FR-59)', () => {
-  it('returns valid facts with their tokens and how many pairs were folded', async () => {
-    const askModel = fakeModel({
-      summaries: [
-        {
-          summary: 'Folded.',
-          facts: [
-            { kind: 'detail', text: 'Проект называется Борей.' },
-            { kind: 'mood', text: 'Unknown kind.' },
-            { kind: 'detail', text: '' },
-          ],
-        },
-      ],
+describe('replyInConversation: pinned facts block (FR-93, FR-94, FR-101)', () => {
+  // Действующие факты от новых к старым, tokens — строка «- текст» (FACT_LINE_TOKENS).
+  const fact = (id, text) => ({ id, kind: 'visitor', text, tokens: text.length + 2 });
+  const FACTS = [fact(2, 'Lives in Oslo.'), fact(1, 'Name is Ann.')];
+
+  it('puts the facts oldest first into the block before the window', async () => {
+    const askModel = fakeModel();
+
+    const result = await run({ summary: '', window: pairs(2), facts: FACTS }, 'q3', askModel);
+
+    const messages = replyMessages(askModel);
+    expect(messages[1].content).toBe(
+      '<pinned_facts>\n- Name is Ann.\n- Lives in Oslo.\n</pinned_facts>',
+    );
+    expect(messages[2]).toEqual({ role: 'assistant', content: 'Noted.' });
+    expect(result).toMatchObject({ pinnedFacts: 2, pinnedFactsTokens: expect.any(Number) });
+    expect(result).not.toHaveProperty('facts');
+  });
+
+  it('counts the block in the prompt tokens and leaves it out at budget 0', async () => {
+    const conversation = { summary: '', window: pairs(2), facts: FACTS };
+    const withBlock = await run(conversation, 'q3', fakeModel());
+    const askModel = fakeModel();
+    const without = await run(conversation, 'q3', askModel, {
+      policy: { ...POLICY, pinnedFactsTokens: 0 },
     });
 
-    const result = await run({ summary: '', window: pairs(10) }, 'q11', askModel);
+    expect(withBlock.promptTokens - without.promptTokens).toBe(withBlock.pinnedFactsTokens);
+    expect(without).toMatchObject({ pinnedFacts: 0, pinnedFactsTokens: 0 });
+    expect(
+      replyMessages(askModel).some(({ content }) => content.startsWith('<pinned_facts>')),
+    ).toBe(false);
+  });
+
+  it('passes the block facts to the summary call, which returns only the summary', async () => {
+    const askModel = fakeModel({
+      summaries: [{ summary: 'Folded.', facts: [{ kind: 'detail', text: 'x' }] }],
+    });
+
+    const result = await run({ summary: '', window: pairs(10), facts: FACTS }, 'q11', askModel);
 
     expect(result.step).toBe('fold');
-    expect(result.foldedCount).toBe(5);
-    expect(result.facts).toEqual([
-      {
-        kind: 'detail',
-        text: 'Проект называется Борей.',
-        norm: 'проект называется борей',
-        tokens: 'Проект называется Борей.'.length + 2,
-      },
+    expect(result.summary).toBe('Folded.');
+    const fold = askModel.mock.calls.map(([call]) => call).find(({ kind }) => kind === 'fold');
+    expect(JSON.parse(fold.messages[1].content).pinned_facts).toEqual([
+      'Name is Ann.',
+      'Lives in Oslo.',
     ]);
+    expect(result).not.toHaveProperty('facts');
   });
 
-  it('accepts a summary without facts', async () => {
-    const result = await run({ summary: '', window: pairs(10) }, 'q11', fakeModel());
+  it('does not recall facts that are already in the block (FR-95)', async () => {
+    const recall = vi.fn(async () => [
+      { source: 'fact', id: 1, text: 'Name is Ann.', tokens: 14 },
+      { source: 'fact', id: 7, text: 'Old project Borei.', tokens: 20 },
+    ]);
+    const askModel = fakeModel();
 
-    expect(result.facts).toEqual([]);
-    expect(result.summary).toBe('Short summary.');
-  });
+    const result = await run(
+      { summary: '', window: pairs(2), facts: FACTS },
+      'What is the name of the project?',
+      askModel,
+      { recall },
+    );
 
-  it('has no facts and nothing folded when no summary call was needed', async () => {
-    const result = await run({ summary: '', window: pairs(2) }, 'q3', fakeModel());
-
-    expect(result).toMatchObject({ facts: [], foldedCount: 0 });
+    expect(result.recall.hits).toEqual({ facts: 1, pairs: 0 });
+    expect(recallMessage(askModel).content).toContain('Old project Borei.');
+    expect(recallMessage(askModel).content).not.toContain('Name is Ann.');
   });
 });
 

@@ -1,11 +1,13 @@
 // Приёмочные тесты API админки, этап 4. Спецификация: docs/specs/admin.md.
 // Изменять только по явному запросу инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-10.
 // Этап 5 (docs/specs/tokens.md): параметры памяти и длина сообщения в токенах — тесты переписаны
-// с разрешения инженера 2026-12-14.
+// с разрешения инженера 2026-12-14. Этап 9 (docs/specs/pinned-facts.md): в AC-38 добавлен промпт
+// extract с разрешения инженера 2026-12-21.
 
 import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import compactPrompt from '../../prompts/web-chat/compact.md';
+import extractPrompt from '../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../prompts/web-chat/summarize.md';
 import systemPrompt from '../../prompts/web-chat/system.md';
 import { adminSettingsSchema, publicSettingsSchema } from '../../contracts/generated/simplegram.js';
@@ -59,6 +61,7 @@ describe('US-08. Админка показывает параметры и пр�
       system: systemPrompt.trim(),
       summarize: summarizePrompt.trim(),
       compact: compactPrompt.trim(),
+      extract: extractPrompt.trim(),
     });
     for (const [name, { min, max }] of Object.entries(BOUNDS)) {
       expect(state.bounds[name]).toMatchObject({ min, max });

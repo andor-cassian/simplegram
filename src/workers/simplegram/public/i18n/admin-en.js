@@ -25,6 +25,7 @@ export const adminEn = {
     windowAfterFoldTokens: 'Window after fold, tokens',
     summaryLengthTokens: 'Summary length, tokens',
     recallTokens: 'Recall, tokens',
+    pinnedFactsTokens: 'Pinned facts, tokens',
     driftWarningPercent: 'Token drift warning, %',
     compressAtPercent: 'Compress at, % of budget',
     maxMessageTokens: 'Message length, tokens',
@@ -41,6 +42,7 @@ export const adminEn = {
     windowAfterFoldTokens: 'Window after fold',
     summaryLengthTokens: 'Summary length',
     recallTokens: 'Recall',
+    pinnedFactsTokens: 'Pinned facts',
     driftWarningPercent: 'Token drift warning',
     compressAtPercent: 'Compress at',
     maxMessageTokens: 'Message length',
@@ -63,11 +65,13 @@ export const adminEn = {
     system: 'System prompt',
     summarize: 'Summarize prompt',
     compact: 'Compact prompt',
+    extract: 'Extract facts prompt',
   },
   promptHints: {
     system: 'Sent first in every reply call.',
     summarize: 'Folds the oldest pairs into the summary.',
     compact: 'Compresses the summary and the whole window when the prompt budget is exceeded.',
+    extract: 'Runs after every reply and saves facts about the visitor shown in every prompt.',
   },
   range: (min, max) => `${min}–${max}`,
   resetToDefault: 'Reset to default',
@@ -81,15 +85,19 @@ export const adminEn = {
   rateLimited: 'Too many saves. Wait a minute and try again.',
   invalid: 'Some values are not accepted. Check the highlighted field.',
   cost: (neurons, messages) =>
-    `Estimate: up to ${neurons} neurons per message (with compaction), about ${messages} such messages per day on the free 10,000-neuron quota.`,
+    `Estimate: up to ${neurons} neurons per message (with compaction and fact extraction), about ${messages} such messages per day on the free 10,000-neuron quota.`,
   // Распределение бюджета промпта (FR-85): слагаемые правила сервера и порог раннего сжатия.
-  budgetBreakdown: ({ parts, total, budget, threshold }) => {
+  budgetBreakdown: ({ parts, total, budget, threshold, pinned }) => {
     const sum = `System prompt ${parts.system} + summary ${parts.summary} + recall ${parts.recall} + window ${parts.window} + message ${parts.message} + reserve ${parts.reserve} = ${total} of ${budget} tokens.`;
     const over = total > budget ? ' Over the budget: saving will be rejected.' : '';
     const at = threshold
       ? ` Compression at ${threshold.percent} % = ${threshold.tokens} tokens.`
       : '';
-    return sum + over + at;
+    const facts =
+      pinned === undefined
+        ? ''
+        : ` Pinned facts up to ${pinned} tokens, counted in the compression threshold.`;
+    return sum + over + at + facts;
   },
   summaryFrequency: (messages) =>
     messages === 1
