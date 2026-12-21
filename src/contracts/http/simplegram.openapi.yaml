@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.3.0
+  version: 3.4.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -25,6 +25,10 @@ info:
 
     Этап 8 (docs/specs/early-compression.md): раннее сжатие. Версия 3.3.0, совместимо: необязательный
     параметр `compressAtPercent` и правило согласования окна после фолда с порогом сжатия.
+
+    Этап 9 (docs/specs/pinned-facts.md): роли сообщений и закреплённые факты. Версия 3.4.0, совместимо:
+    необязательный параметр `pinnedFactsTokens`, необязательный промпт `extract`, поле `extract`
+    в `promptTokens` ответа админки. Запросы и ответы чата не меняются.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -36,7 +40,10 @@ paths:
       description: |
         Принимает одно сообщение и возвращает ответ модели Llama 4 Scout (FR-04).
         Без `conversationId` сервер создаёт новый разговор; идентификатор всегда возвращается в ответе (FR-16).
-        Модель получает системный промпт, сводку разговора, пары из окна и новый вопрос (FR-10).
+        Модель получает системный промпт, блок закреплённых фактов, сводку разговора, пары из окна
+        и новый вопрос (FR-10, FR-90). После успешного ответа сервер в фоне извлекает факты из пары
+        «вопрос — ответ» отдельным вызовом модели (FR-96); ответ его не ждёт, сбой извлечения
+        на ответ не влияет (FR-100).
         Перед ответом сервер может выполнить фолд или компактинг — отдельный вызов модели (FR-17, FR-18);
         его сбой даёт те же ошибки 502 и 503, что и сбой ответа, вопрос при этом не сохраняется (FR-20).
         После успешного ответа пара «вопрос — ответ» сохраняется в разговор.
@@ -649,8 +656,9 @@ components:
       additionalProperties: false
       description: |
         Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.
-        `max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 + 700 (запас на факты, FR-66).
-        `recallTokens` (этап 6), `driftWarningPercent` (этап 7) и `compressAtPercent` (этап 8) необязательны в запросе для совместимости:
+        `max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше
+        не извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).
+        `recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8) и `pinnedFactsTokens` (этап 9) необязательны в запросе для совместимости:
         если поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.
       required:
         - promptBudgetTokens
@@ -732,16 +740,33 @@ components:
             maximum: 70,
             description: 'Порог раннего сжатия: фолд, если промпт ответа с подгрузкой наибольшего размера больше этой доли бюджета, процентов; по умолчанию 60 (FR-82, FR-83).',
           }
+        pinnedFactsTokens:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 1000,
+            description: 'Блок закреплённых фактов в промпте ответа, токенов: новейшие действующие факты целиком; по умолчанию 300, 0 выключает блок, извлечение продолжается (FR-93, FR-102).',
+          }
     Prompts: &prompts
       type: object
       additionalProperties: false
-      description: Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.
+      description: |
+        Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.
+        `extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется
+        действующий текст. В ответах сервера он есть всегда.
       required: [system, summarize, compact]
       properties:
         system:
           { type: string, minLength: 1, maxLength: 3000, description: 'Системный промпт ответа.' }
         summarize: { type: string, minLength: 1, maxLength: 3000, description: 'Промпт фолда.' }
         compact: { type: string, minLength: 1, maxLength: 3000, description: 'Промпт компактинга.' }
+        extract:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 3000,
+            description: 'Промпт извлечения закреплённых фактов (FR-96, FR-97).',
+          }
     UpdateSettingsRequest:
       type: object
       additionalProperties: false
@@ -775,12 +800,13 @@ components:
           description: |
             Длина действующих промптов в токенах (FR-51). `exact` — false, если токенизатор не загрузился
             и числа — оценка сверху «байты UTF-8 / 1,5» (FR-53).
-          required: [exact, system, summarize, compact]
+          required: [exact, system, summarize, compact, extract]
           properties:
             exact: { type: boolean }
             system: { type: integer, minimum: 0 }
             summarize: { type: integer, minimum: 0 }
             compact: { type: integer, minimum: 0 }
+            extract: { type: integer, minimum: 0 }
         defaults:
           type: object
           additionalProperties: false
