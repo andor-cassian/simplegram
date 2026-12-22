@@ -2,6 +2,7 @@
 // Генерирует схемы Zod из контрактов (CON-02). Сгенерированные файлы вручную не изменяются.
 //   src/contracts/http/<name>.openapi.yaml → src/contracts/generated/<name>.js (все components.schemas)
 //   src/contracts/llm/<name>.schema.json   → src/contracts/generated/<name>.js (одна схема, имя из title)
+//   src/contracts/tools/<name>.tool.json   → src/contracts/generated/<name>.js (вход инструмента, имя из input.title)
 //
 // Запуск:
 //   node scripts/generate-contracts.js          перегенерировать
@@ -34,6 +35,16 @@ const SOURCES = [
       const { title } = schema;
       delete schema.$schema;
       delete schema.title;
+      return [[title, schema]];
+    },
+  },
+  {
+    folder: 'tools',
+    suffix: '.tool.json',
+    schemasOf: (text) => {
+      const { input } = JSON.parse(text);
+      if (!input?.title) throw new Error('У входа инструмента должно быть поле input.title');
+      const { title, ...schema } = input;
       return [[title, schema]];
     },
   },

@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     driftWarningPercent: DRIFT_WARNING_PERCENT,
     compressAtPercent: MEMORY_POLICY.compressAtPercent,
     pinnedFactsTokens: MEMORY_POLICY.pinnedFactsTokens,
+    historySearches: MEMORY_POLICY.historySearches,
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
@@ -75,6 +76,7 @@ export function toChatSettings({ values, prompts }) {
       driftWarningPercent: values.driftWarningPercent,
       compressAtPercent: values.compressAtPercent,
       pinnedFactsTokens: values.pinnedFactsTokens,
+      historySearches: values.historySearches,
     },
     prompts,
     modelConfig: {

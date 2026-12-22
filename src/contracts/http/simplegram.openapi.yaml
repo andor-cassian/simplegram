@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.4.0
+  version: 3.5.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -29,6 +29,10 @@ info:
     Этап 9 (docs/specs/pinned-facts.md): роли сообщений и закреплённые факты. Версия 3.4.0, совместимо:
     необязательный параметр `pinnedFactsTokens`, необязательный промпт `extract`, поле `extract`
     в `promptTokens` ответа админки. Запросы и ответы чата не меняются.
+
+    Этап 10 (docs/specs/agent-loop.md): агентный цикл и инструмент `search_history`. Версия 3.5.0,
+    совместимо: необязательный параметр `historySearches`; `recallTokens` теперь общий бюджет
+    результатов поиска на сообщение. Запросы и ответы чата не меняются (FR-121).
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -658,7 +662,7 @@ components:
         Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.
         `max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше
         не извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).
-        `recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8) и `pinnedFactsTokens` (этап 9) необязательны в запросе для совместимости:
+        `recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9) и `historySearches` (этап 10) необязательны в запросе для совместимости:
         если поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.
       required:
         - promptBudgetTokens
@@ -724,7 +728,7 @@ components:
             type: integer,
             minimum: 0,
             maximum: 1000,
-            description: 'Блок «Из памяти» в промпте ответа, токенов; по умолчанию 500, 0 выключает подгрузку (FR-65).',
+            description: 'Результаты инструмента search_history, токенов: общий лимит на все поиски одного сообщения; по умолчанию 500, 0 выключает поиск (этап 10, FR-110; до этапа 10 — блок «Из памяти», FR-65).',
           }
         driftWarningPercent:
           {
@@ -746,6 +750,13 @@ components:
             minimum: 0,
             maximum: 1000,
             description: 'Блок закреплённых фактов в промпте ответа, токенов: новейшие действующие факты целиком; по умолчанию 300, 0 выключает блок, извлечение продолжается (FR-93, FR-102).',
+          }
+        historySearches:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 3,
+            description: 'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 2, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
           }
     Prompts: &prompts
       type: object

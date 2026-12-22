@@ -59,10 +59,12 @@ function resultLogFields(result) {
     windowTokens: result.windowTokens,
     summaryTokens: result.summaryTokens,
     tokenizerExact: result.tokenizerExact,
-    // Долговременная память (FR-70): число и токены подгруженного, новые факты; без текстов.
-    recallHits: result.recallHits,
-    recallTokens: result.recallTokens,
-    recallSkipped: result.recallSkipped,
+    // Агентный цикл (FR-124): вызовы ответа, поиски, найденное и его токены; без текстов.
+    agentSteps: result.agentSteps,
+    toolCalls: result.toolCalls,
+    toolHits: result.toolHits,
+    toolTokens: result.toolTokens,
+    stepsExhausted: result.stepsExhausted,
     // Блок закреплённых фактов (FR-105): число фактов и токены, без текстов.
     pinnedFacts: result.pinnedFacts,
     pinnedFactsTokens: result.pinnedFactsTokens,

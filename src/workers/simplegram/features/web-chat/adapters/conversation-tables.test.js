@@ -153,6 +153,65 @@ describe('ConversationTables', () => {
     });
   });
 
+  it('keeps the time of pairs and facts and the source pair of a fact (FR-119, AC-131)', async () => {
+    await inObject(async (tables) => {
+      tables.saveMessage({
+        meta: meta(1),
+        window: [],
+        pair: {
+          seq: 0,
+          text: 'My project is Bluebird',
+          reply: 'ok',
+          tokens: 20,
+          createdAt: '2026-12-20T10:15:42.000Z',
+        },
+      });
+      tables.saveFacts({
+        facts: [fact('The project is Bluebird.')],
+        outdated: [],
+        sequence: 0,
+        createdAt: '2026-12-20T10:16:00.000Z',
+      });
+
+      const hits = search(tables, 'project Bluebird', 1);
+
+      expect(hits.find(({ source }) => source === 'pair')).toMatchObject({
+        seq: 0,
+        createdAt: '2026-12-20T10:15:42.000Z',
+      });
+      expect(hits.find(({ source }) => source === 'fact')).toMatchObject({
+        firstPair: 0,
+        createdAt: '2026-12-20T10:16:00.000Z',
+      });
+    });
+  });
+
+  it('adds the time columns to pairs and facts of stage 9, old records stay without time (FR-120, AC-132)', async () => {
+    await inObject(async (tables, storage) => {
+      saveNumbered(tables, 1, { text: () => 'Bluebird project', facts: () => [fact('Bluebird.')] });
+      storage.sql.exec('ALTER TABLE pairs DROP COLUMN created_at');
+      storage.sql.exec('ALTER TABLE facts DROP COLUMN created_at');
+
+      const reopened = new ConversationTables(storage);
+      reopened.saveMessage({
+        meta: meta(2),
+        window: [],
+        pair: {
+          seq: 1,
+          text: 'new',
+          reply: 'ok',
+          tokens: 5,
+          createdAt: '2026-12-21T09:00:00.000Z',
+        },
+      });
+
+      const hits = search(reopened, 'Bluebird', 2);
+      expect(hits.map(({ createdAt }) => createdAt)).toEqual([null, null]);
+      const [row] = storage.sql.exec('SELECT created_at FROM pairs WHERE seq = 1').toArray();
+      expect(row.created_at).toBe('2026-12-21T09:00:00.000Z');
+    });
+  });
+
   it('saves no facts for a deleted conversation', async () => {
     await inObject(async (tables) => {
       expect(tables.saveFacts({ facts: [fact('x y z')], outdated: [], sequence: 0 })).toEqual({

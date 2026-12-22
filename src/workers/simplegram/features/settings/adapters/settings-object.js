@@ -8,6 +8,7 @@
 // С этапа 7 — порог driftWarningPercent (FR-81) так же и образцы точности подсчёта токенов
 // отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
 // С этапа 9 — бюджет фактов pinnedFactsTokens (FR-102) и промпт extract (FR-103) так же.
+// С этапа 10 — лимит поисков historySearches (FR-122) так же.
 
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
@@ -25,6 +26,7 @@ import {
 } from '../domain/settings-rules.js';
 import { appendSample } from '../domain/token-accuracy.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
+import { withToolPrompt } from '../../web-chat/adapters/tool-prompts.js';
 
 const STATE_KEY = 'state';
 const CHANGES_KEY = 'changes';
@@ -136,9 +138,13 @@ export class Settings extends DurableObject {
     const checked = validateSettings({ values, prompts }, tokenizer.count);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
     // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).
+    // С поиском описание инструмента — часть системного промпта ответа (FR-110, ADR-0012).
+    const { system } = checked.settings.prompts;
     const room = checkCompressionRoom(
       checked.settings.values,
-      tokenizer.count(checked.settings.prompts.system),
+      tokenizer.count(
+        checked.settings.values.historySearches > 0 ? withToolPrompt(system) : system,
+      ),
     );
     if (room) return { status: 'invalid', field: room.field, detail: room.detail };
 

@@ -5,6 +5,8 @@
 //
 // Этап 9 (ADR-0011): закреплённые факты — в каждом промпте ответа; после ответа воркер отдельным
 // вызовом extractFacts извлекает новые факты из пары, вне очереди сообщений (FM-054).
+// Этап 10 (ADR-0012): модель ответа ищет в памяти разговора инструментом search_history; поиск
+// выполняет этот объект и только по своим таблицам (TM-036). У пары и факта — время (FR-119).
 //
 // Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
 // с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
@@ -29,6 +31,7 @@ import { matchExpression } from '../domain/memory-recall.js';
 import { InvalidMessageTextError } from '../domain/message-text.js';
 import { ConversationTables } from './conversation-tables.js';
 import { MODEL_CONFIG } from './model-config.js';
+import { SEARCH_TOOL_NAME, TOOL_PROMPTS } from './tool-prompts.js';
 
 const PROMPTS = Object.freeze({
   system: systemPrompt,
@@ -36,6 +39,14 @@ const PROMPTS = Object.freeze({
   compact: compactPrompt,
   extract: extractPrompt,
 });
+
+// Шаги поиска в журнал: только числа (FR-124, FM-077).
+function logToolCalls(calls, requestId) {
+  for (const { errorName, ...call } of calls) {
+    logEvent('info', 'tool.called', { requestId, tool: SEARCH_TOOL_NAME, ...call });
+    if (errorName) logEvent('warn', 'tool.failed', { requestId, step: call.step, errorName });
+  }
+}
 
 function failureFrom(error) {
   const details = { kind: error.kind, usage: error.usage };
@@ -88,6 +99,7 @@ export class Conversation extends DurableObject {
     const now = Date.now();
     const sequence = state?.meta.nextSequence ?? 0;
     const { text, reply, tokens } = result.window.at(-1);
+    const createdAt = new Date(now).toISOString();
     this.#tables.saveMessage({
       meta: {
         lastMessageAt: now,
@@ -96,7 +108,7 @@ export class Conversation extends DurableObject {
         nextSequence: sequence + 1,
       },
       window: result.window,
-      pair: { seq: sequence, text, reply, tokens, key: idempotencyKey },
+      pair: { seq: sequence, text, reply, tokens, key: idempotencyKey, createdAt },
     });
     await this.ctx.storage.setAlarm(now + retentionMs(policy));
     return sequence;
@@ -109,8 +121,8 @@ export class Conversation extends DurableObject {
     return savedReply ? { status: 'ok', reply: savedReply, replayed: true } : null;
   }
 
-  // Поиск в долговременной памяти вне окна (FR-61): окно — последние пары протокола.
-  #recallFor(state) {
+  // Поиск search_history вне окна (FR-108): окно — последние пары протокола.
+  #searchFor(state) {
     const nextSequence = state?.meta.nextSequence ?? 0;
     return async (terms, { windowSize }) =>
       this.#tables.search(matchExpression(terms), nextSequence - windowSize);
@@ -131,12 +143,10 @@ export class Conversation extends DurableObject {
       prompts,
       policy,
       attempts: MODEL_CONFIG.attempts,
-      recall: this.#recallFor(state),
+      searchHistory: this.#searchFor(state),
+      ...TOOL_PROMPTS,
     });
-    if (result.recall.failed) {
-      // warn: ответ всё равно приходит, без блока «Из памяти» (FR-64).
-      logEvent('warn', 'memory.recall_failed', { requestId, errorName: result.recall.failed });
-    }
+    logToolCalls(result.toolCalls, requestId);
     const sequence = await this.#save(state, result, idempotencyKey, policy);
     return {
       status: 'ok',
@@ -157,9 +167,7 @@ export class Conversation extends DurableObject {
       summaryTokens: result.summaryTokens,
       tokenizeMs: tokenizer.elapsedMs(),
       tokenizerExact: tokenizer.exact,
-      recallHits: result.recall.hits,
-      recallTokens: result.recall.tokens,
-      recallSkipped: result.recall.skipped,
+      ...result.agent,
       pinnedFacts: result.pinnedFacts,
       pinnedFactsTokens: result.pinnedFactsTokens,
     };
@@ -212,6 +220,7 @@ export class Conversation extends DurableObject {
       facts: result.facts,
       outdated: result.outdated,
       sequence,
+      createdAt: new Date().toISOString(),
     });
     // Наружу — только числа для журнала, без текстов фактов (FR-105).
     return { status: 'ok', ...saved, rejected: result.rejected, usage: result.usage };

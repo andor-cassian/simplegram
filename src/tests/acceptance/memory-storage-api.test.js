@@ -12,6 +12,7 @@ import { conversationMessagesSchema } from '../../contracts/generated/simplegram
 import {
   DAY_MS,
   modelAnswer,
+  modelSearch,
   modelFacts,
   scriptedAi,
   request,
@@ -29,8 +30,8 @@ import {
   facts,
   logEvents,
   pairCount,
-  recallBlock,
   replyInputs,
+  searchResults,
   seedStage5Conversation,
   sql,
   useSmallWindow,
@@ -81,10 +82,12 @@ describe('US-16. Весь разговор хранится и удаляетс�
     expect(first.tokens).toBeGreaterThan(200);
 
     await chat(ai, ['question 02', 'question 03', 'question 04'], id);
-    ai.run.mockClear();
-    await chat(ai, ['What is my project called?'], id);
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): пару находит search_history (FR-108).
+    const ask = scriptedAi({ replies: [modelSearch('project Boreas'), modelAnswer('Boreas')] });
+    await chat(ask, ['What is my project called?'], id);
 
-    expect(recallBlock(replyInputs(ai)[0])?.content).toContain('My project is called Boreas');
+    const [block] = searchResults(replyInputs(ask)[1]);
+    expect(block.content).toContain('My project is called Boreas');
   });
 
   it('AC-76 разговор этапа 5: пары переносятся в протокол без лишних вызовов модели', async () => {
@@ -93,14 +96,17 @@ describe('US-16. Весь разговор хранится и удаляетс�
       ...numbered(2, 40).map((text) => ({ text, reply: 'ok' })),
     ];
     const id = await seedStage5Conversation(pairs);
-    const ai = scriptedAi();
+    // Этап 10 (изменено с разрешения инженера 2026-12-22): старую пару находит search_history,
+    // поэтому вызовов ответа два — запрос поиска и ответ; вызовов сводки нет.
+    const ai = scriptedAi({ replies: [modelSearch('проект Борей'), modelAnswer('Борей')] });
 
     const response = await request(ai, { text: 'Как называется мой проект?', conversationId: id });
 
     expect(response.status).toBe(200);
-    expect(ai.run).toHaveBeenCalledTimes(1);
+    expect(ai.run).toHaveBeenCalledTimes(2);
+    expect(replyInputs(ai)).toHaveLength(2);
     expect(await pairCount(id)).toBe(41);
-    expect(recallBlock(replyInputs(ai)[0])?.content).toContain(PROJECT);
+    expect(searchResults(replyInputs(ai)[1])[0].content).toContain(PROJECT);
     const body = conversationMessagesSchema.parse(await (await history(id)).json());
     expect(body.messages).toHaveLength(41);
     expect(body.messages[0].text).toBe(PROJECT);
@@ -161,20 +167,26 @@ describe('US-16. Весь разговор хранится и удаляетс�
   });
 });
 
+// Этап 10 (AC-74, AC-75 изменены с разрешения инженера 2026-12-21, docs/specs/agent-loop.md):
+// подгрузку заменил инструмент search_history, его журнал — tool.called и поля request.completed.
 describe('US-17. Журнал и настройка подгрузки', () => {
-  it('AC-74 журнал подгрузки: число записей и токены, без текстов', async () => {
+  it('AC-74 журнал поиска: число записей и токены, без текстов', async () => {
     const id = await conversationWithFact();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const ask = scriptedAi({ replies: [modelSearch('проект Борей'), modelAnswer('ok')] });
 
-    await chat(scriptedAi(), ['Как называется проект Борей?'], id);
+    await chat(ask, ['Как называется проект Борей?'], id);
 
     const completed = completedEvent(log);
-    expect(completed.recallHits).toEqual({ facts: 1, pairs: 1 });
-    expect(completed.recallTokens).toBeGreaterThan(0);
+    expect(completed).toMatchObject({ agentSteps: 2, toolCalls: 1, stepsExhausted: false });
+    expect(completed.toolHits).toEqual({ facts: 1, pairs: 1 });
+    expect(completed.toolTokens).toBeGreaterThan(0);
+    const called = logEvents(log).find(({ event }) => event === 'tool.called');
+    expect(called).toMatchObject({ tool: 'search_history', step: 1, hits: 2, outcome: 'ok' });
     expect(JSON.stringify(logEvents(log))).not.toMatch(/Борей|Как называется/);
   });
 
-  it('AC-75 «Recall, tokens» = 0 выключает поиск, значение вне границ отклоняется', async () => {
+  it('AC-75 «History search, tokens» = 0 выключает поиск, значение вне границ отклоняется', async () => {
     const id = await conversationWithFact();
     expect((await saveSettings({ values: { recallTokens: 0 } })).status).toBe(200);
     const ai = scriptedAi();
@@ -182,8 +194,15 @@ describe('US-17. Журнал и настройка подгрузки', () => {
 
     await chat(ai, ['Как называется мой проект?'], id);
 
-    expect(recallBlock(replyInputs(ai)[0])).toBeUndefined();
-    expect(completedEvent(log).recallSkipped).toBe('disabled');
+    const inputs = replyInputs(ai);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].messages[0].content).not.toContain('search_history');
+    expect(searchResults(inputs[0])).toEqual([]);
+    expect(completedEvent(log)).toMatchObject({
+      toolCalls: 0,
+      toolTokens: 0,
+      stepsExhausted: false,
+    });
 
     const tooLarge = await saveSettings({ values: { recallTokens: 1200 } });
     const problem = await expectProblem(tooLarge, 400, 'VALIDATION_ERROR');

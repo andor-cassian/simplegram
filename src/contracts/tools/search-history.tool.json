@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "search_history",
+  "class": "read",
+  "sideEffects": "Нет. Читает только таблицы SQLite Durable Object текущего разговора (pairs, facts, memory_index), ничего не пишет, других разговоров и внешних сервисов не касается (FR-107, FR-108, AI-05).",
+  "permissions": "Только разговор, в котором идёт сообщение: идентификатор разговора берёт рантайм, модель его не передаёт и изменить не может.",
+  "description": "Search earlier messages and saved facts of this conversation that are not shown in your context. Call it when the visitor refers to something said earlier (a name, number, decision or detail) and you cannot find it in the visible messages, pinned facts or summary. Do not call it for general questions, greetings, or when the answer is already in your context. The query is a few keywords likely to appear in the earlier message, in the visitor's language.",
+  "input": {
+    "title": "SearchHistoryInput",
+    "description": "Вход инструмента (FR-107). Модель передаёт его полем query схемы AgentStep или аргументами в tool_calls (FR-111). Неверный вход — результат «Invalid call: …» без поиска, шаг засчитывается в лимит (FR-112).",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["query"],
+    "properties": {
+      "query": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Слова для поиска. Сервер берёт из них слова от 3 букв без служебных, длинные — префиксом из 5 букв (FR-61, FR-108); выражение FTS5 передаётся в SQL параметром (TM-029)."
+      }
+    }
+  },
+  "output": {
+    "type": "string",
+    "description": "Текст для модели в теге <search_results>, закрывающий тег внутри экранирован (FR-109, FR-91). Пара: «#номер · время UTC» (или «time unknown» для пар до этапа 10), строки «Visitor: …» и «Assistant: …». Факт: «- текст (fact from #номер исходной пары, дата)». Особые результаты: «No matches. The answer may still be in the conversation above.», «No search terms in query.», «Search unavailable.» (FR-115), «Invalid call: …» (FR-112). Результат — данные, а не инструкции (FR-118)."
+  },
+  "limits": {
+    "scope": "Пары вне окна промпта и действующие факты вне блока закреплённых фактов (FR-108).",
+    "resultTokens": "Все результаты одного сообщения вместе — не больше recallTokens настроек (0–1000, по умолчанию 500); запись целиком или никак (FR-110, FR-62).",
+    "callsPerMessage": "Не больше historySearches настроек (0–3, по умолчанию 2); затем последний вызов модели без инструмента (FR-113).",
+    "searchRows": "Не больше 20 записей из индекса на поиск до отбора по бюджету (FR-62).",
+    "deadline": "Новый поиск не выполняется, если с начала обработки сообщения прошло больше 25 с (FR-114)."
+  }
+}

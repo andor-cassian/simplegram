@@ -3,10 +3,11 @@
 // модель здесь не вызывается.
 //
 // Формат промпта ответа (AI-09, AI-10, этап 9 — FR-90, FR-91, ADR-0011): единственное сообщение
-// system — системный промпт; затем блоки контекста — закреплённые факты, сводка, найденное из памяти —
+// system — системный промпт; затем блоки контекста — закреплённые факты и сводка —
 // каждый сообщением user в своём теге и ответом assistant «Noted.»; пары окна — сообщениями user
 // и assistant; новый вопрос последним. Пустой блок пропускается вместе со своим «Noted.».
 // Ответ ассистента передаётся тем же JSON {"reply": …}, что модель вернула, чтобы не сбивать формат.
+// Этап 10 (ADR-0012): блока «Из памяти» нет — результаты search_history добавляет агентный цикл.
 //
 // Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
 // накладная на начало. Пара окна хранит свою длину в токенах (FR-46), её не нужно считать заново.
@@ -26,7 +27,7 @@ export const ACK = 'Noted.';
 export const CONTEXT_TAG = Object.freeze({
   pinned: 'pinned_facts',
   summary: 'conversation_summary',
-  recalled: 'recalled',
+  searchResults: 'search_results',
 });
 
 // Запас на теги блока, перенос строк, экранирование и текст «Noted.» (без накладных сообщений).
@@ -55,13 +56,12 @@ const pairMessages = ({ text, reply }) => [
   { role: 'assistant', content: replyContent(reply) },
 ];
 
-// Сообщения для ответа модели на новый вопрос. pinned и recall — готовые блоки в тегах или ''.
-export function buildReplyMessages({ systemPrompt, pinned, summary, recall, window, question }) {
+// Сообщения для ответа модели на новый вопрос. pinned — готовый блок в теге или ''.
+export function buildReplyMessages({ systemPrompt, pinned, summary, window, question }) {
   return [
     { role: 'system', content: systemPrompt },
     ...contextMessages(pinned),
     ...contextMessages(summary ? summaryContent(summary) : ''),
-    ...contextMessages(recall),
     ...window.flatMap(pairMessages),
     { role: 'user', content: question },
   ];
@@ -95,6 +95,7 @@ export const windowTokens = (window) => window.reduce((total, { tokens }) => tot
 
 // Токены промпта ответа из уже посчитанных частей: { systemTokens, pinnedTokens?, summaryTokens,
 // window: [{ tokens }], questionTokens, recallTokens? } — по messageTokens и contextTokens.
+// recallTokens — место под результаты search_history (этап 10, FR-110).
 export function replyPromptTokens(parts) {
   return (
     TOKEN_OVERHEAD.prompt +
@@ -151,8 +152,8 @@ function foldFits(parts, index, policy) {
 
 // Выбор шага памяти (FR-18, FR-45, FR-83, ADR-0010). Блок фактов входит по фактическому размеру
 // (pinnedTokens, FR-94). parts — как у replyPromptTokens, плюс
-// recallReserveTokens — наибольший размер блока «Из памяти» (0, если подгрузка выключена): блок
-// добавляется после сжатия, поэтому в пороге считается по наибольшему размеру.
+// recallReserveTokens — бюджет результатов search_history (0, если поиск выключен): результаты
+// добавляются после сжатия, поэтому в пороге считаются по наибольшему размеру (FR-110).
 // Бюджет проверяется раньше окна и порога, на сообщение не больше одного шага сжатия. Компактинг —
 // как раньше, без подгрузки: она занимает только остаток бюджета (FR-65). Фолд — если промпт с
 // подгрузкой больше порога compressAtPercent или окно больше своего бюджета, и только если фолд

@@ -7,6 +7,7 @@ import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   modelAnswer,
+  modelSearch,
   modelSummary,
   modelFacts,
   scriptedAi,
@@ -22,8 +23,8 @@ import {
   facts,
   logEvents,
   pairCount,
-  recallBlock,
   replyInputs,
+  searchResults,
   sql,
   useSmallWindow,
 } from './support/memory.js';
@@ -107,94 +108,107 @@ describe('US-15. Факты и подгрузка из долговременн�
     expect(await sql(id, 'SELECT key, value FROM state ORDER BY key')).toEqual(before);
   });
 
-  it('AC-69 деталь вне окна и сводки подгружается блоком после сводки и перед окном', async () => {
+  // Этап 10 (AC-69…AC-73 изменены с разрешения инженера 2026-12-21, docs/specs/agent-loop.md):
+  // автоматической подгрузки нет, деталь вне окна находит инструмент search_history по запросу
+  // модели; результат — сообщение user <search_results> после вопроса (FR-108, FR-109).
+  it('AC-69 деталь вне окна и сводки находится поиском, результат после вопроса', async () => {
     await useSmallWindow();
     const ai = scriptedAi({
       replies: [modelAnswer(PAIR_REPLY)],
       summaries: [modelSummary('The visitor asked several questions.')],
     });
     const id = await chat(ai, smallPairs(PROJECT, 2, 3, 4));
-    ai.run.mockClear();
+    const ask = scriptedAi({ replies: [modelSearch('Борей'), modelAnswer('Борей')] });
 
-    await chat(ai, ['Как называется мой проект?'], id);
+    await chat(ask, ['Как называется мой проект?'], id);
 
-    const [reply] = replyInputs(ai);
-    const block = recallBlock(reply);
-    expect(block?.content).toContain(PROJECT);
-    // Этап 9 (FR-90; изменено с разрешения инженера 2026-12-21): сводка и блок — сообщения user,
-    // за каждым — «Noted.» от assistant.
-    expect(reply.messages[1].content).toContain('The visitor asked several questions.');
-    expect(reply.messages[1].content).not.toContain('Борей');
-    expect(reply.messages.indexOf(block)).toBe(3);
-    expect(reply.messages[5]).toMatchObject({ role: 'user', content: 'question 03' });
+    const [search, final] = replyInputs(ask);
+    expect(searchResults(search)).toEqual([]);
+    const [block] = searchResults(final);
+    expect(block.content).toContain(PROJECT);
+    expect(final.messages[1].content).toContain('The visitor asked several questions.');
+    expect(final.messages[1].content).not.toContain('Борей');
+    const question = final.messages.findIndex(
+      ({ content }) => content === 'Как называется мой проект?',
+    );
+    expect(final.messages.indexOf(block)).toBe(question + 2);
+    expect(final.messages[question + 1].role).toBe('assistant');
   });
 
-  it('AC-70 вопрос без значимых слов: поиска нет, промпт без блока', async () => {
+  it('AC-70 запрос без значимых слов: поиска нет, модель получает «No search terms in query.»', async () => {
     await useSmallWindow();
     const ai = scriptedAi({ replies: [modelAnswer(PAIR_REPLY)] });
     const id = await chat(ai, smallPairs(PROJECT, 2, 3, 4));
-    ai.run.mockClear();
+    const ask = scriptedAi({ replies: [modelSearch('ок, спасибо'), modelAnswer('ok')] });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await chat(ai, ['ок, спасибо'], id);
+    await chat(ask, ['ок, спасибо'], id);
 
-    expect(recallBlock(replyInputs(ai)[0])).toBeUndefined();
-    expect(completedEvent(log).recallSkipped).toBe('no_terms');
+    const [block] = searchResults(replyInputs(ask)[1]);
+    expect(block.content).toContain('No search terms in query.');
+    const called = logEvents(log).find(({ event }) => event === 'tool.called');
+    expect(called).toMatchObject({
+      tool: 'search_history',
+      terms: 0,
+      hits: 0,
+      outcome: 'no_terms',
+    });
   });
 
-  it('AC-71 пара, которая ещё в окне, в блок не попадает', async () => {
+  it('AC-71 пара, которая ещё в окне, в результат поиска не попадает', async () => {
     const ai = scriptedAi();
     const id = await chat(ai, [PROJECT, 'question 02']);
-    ai.run.mockClear();
+    const ask = scriptedAi({ replies: [modelSearch('Борей'), modelAnswer('ok')] });
 
-    await chat(ai, ['Как называется мой проект?'], id);
+    await chat(ask, ['Как называется мой проект?'], id);
 
-    const block = recallBlock(replyInputs(ai)[0]);
-    expect(block?.content ?? '').not.toContain('Борей');
+    const [block] = searchResults(replyInputs(ask)[1]);
+    expect(block.content).not.toContain('Борей');
+    expect(block.content).toContain('No matches.');
   });
 
-  it('AC-72 блок не больше лимита подгрузки, пары целиком', async () => {
+  it('AC-72 результат не больше бюджета поиска, пары целиком', async () => {
     await useSmallWindow();
     const ai = scriptedAi({ replies: [modelAnswer(PAIR_REPLY)] });
     const texts = [1, 2, 3, 4, 5, 6, 7].map((n) => `Борей, вопрос ${n}`);
     const id = await chat(ai, texts);
-    ai.run.mockClear();
+    const ask = scriptedAi({ replies: [modelSearch('Борей'), modelAnswer('ok')] });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await chat(ai, ['Расскажи про Борей'], id);
+    await chat(ask, ['Расскажи про Борей'], id);
 
     // Вне окна шесть пар по ~215 токенов: в 500 токенов помещаются не больше двух.
-    const block = recallBlock(replyInputs(ai)[0]);
+    const [block] = searchResults(replyInputs(ask)[1]);
     const visitorLines = block.content.match(/Visitor: Борей, вопрос \d/g);
     expect(visitorLines.length).toBeGreaterThanOrEqual(1);
     expect(visitorLines.length).toBeLessThanOrEqual(2);
-    const assistantLines = block.content.match(/Assistant: /g);
-    expect(assistantLines).toHaveLength(visitorLines.length);
+    expect(block.content.match(/Assistant: /g)).toHaveLength(visitorLines.length);
     const completed = completedEvent(log);
-    expect(completed.recallTokens).toBeGreaterThan(0);
-    expect(completed.recallTokens).toBeLessThanOrEqual(500);
-    expect(completed.recallHits).toEqual({ facts: 0, pairs: visitorLines.length });
+    expect(completed.toolTokens).toBeGreaterThan(0);
+    expect(completed.toolTokens).toBeLessThanOrEqual(500);
+    expect(completed.toolHits).toEqual({ facts: 0, pairs: visitorLines.length });
   });
 
-  it('AC-73 сбой поиска не мешает ответу, в журнале memory.recall_failed без текста', async () => {
+  it('AC-73 сбой поиска не мешает ответу, в журнале tool.failed без текста', async () => {
     await useSmallWindow();
     const ai = scriptedAi({ replies: [modelAnswer(PAIR_REPLY)] });
     const id = await chat(ai, smallPairs(PROJECT, 2, 3, 4));
     // Индекс подменяется обычной таблицей: запись в неё проходит, поиск MATCH падает.
     await sql(id, 'DROP TABLE memory_index');
     await sql(id, 'CREATE TABLE memory_index (body, source, ref)');
-    ai.run.mockClear();
+    const ask = scriptedAi({ replies: [modelSearch('Борей'), modelAnswer('ok')] });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    const response = await request(ai, {
+    const response = await request(ask, {
       text: 'Как называется мой проект?',
       conversationId: id,
     });
 
     expect(response.status).toBe(200);
-    expect(recallBlock(replyInputs(ai)[0])).toBeUndefined();
-    const failed = logEvents(log).find(({ event }) => event === 'memory.recall_failed');
-    expect(failed).toBeDefined();
+    const [block] = searchResults(replyInputs(ask)[1]);
+    expect(block.content).toContain('Search unavailable.');
+    const failed = logEvents(log).find(({ event }) => event === 'tool.failed');
+    expect(failed).toMatchObject({ step: 1 });
     expect(JSON.stringify(logEvents(log))).not.toContain('Борей');
     expect((await (await history(id)).json()).messages).toHaveLength(5);
   });

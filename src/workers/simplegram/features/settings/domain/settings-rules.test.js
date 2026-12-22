@@ -26,6 +26,7 @@ const values = {
   driftWarningPercent: 3,
   compressAtPercent: 60,
   pinnedFactsTokens: 300,
+  historySearches: 2,
 };
 const prompts = {
   system: 'System.',
@@ -302,5 +303,26 @@ describe('stage 4 settings conversion (FR-54)', () => {
       summaryTemperature: 0.4,
       retentionDays: 3,
     });
+  });
+});
+
+describe('history searches per message (FR-113, FR-122)', () => {
+  it('settings saved before stage 10 get 2, saved ones are kept (AC-136)', () => {
+    const { historySearches, ...stage9 } = values;
+    expect(historySearches).toBe(2);
+    expect(withOptionalValues(stage9, values).historySearches).toBe(2);
+    expect(withOptionalValues({ ...values, historySearches: 0 }, values).historySearches).toBe(0);
+  });
+
+  it('accepts 0–3 and rejects other values (AC-135)', () => {
+    for (const historySearches of [0, 3]) {
+      expect(check({ values: { historySearches } }).ok).toBe(true);
+    }
+    for (const historySearches of [-1, 4, 1.5]) {
+      expect(check({ values: { historySearches } })).toMatchObject({
+        ok: false,
+        field: 'values.historySearches',
+      });
+    }
   });
 });

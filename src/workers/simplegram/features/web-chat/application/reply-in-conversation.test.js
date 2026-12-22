@@ -58,6 +58,8 @@ describe('replyInConversation: reply', () => {
     expect(askModel).toHaveBeenCalledOnce();
     expect(askModel.mock.calls[0][0]).toEqual({
       kind: 'reply',
+      withTool: false,
+      timeoutMs: expect.any(Number),
       messages: [
         { role: 'system', content: 'SYSTEM' },
         { role: 'user', content: 'Hello' },

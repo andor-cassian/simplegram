@@ -93,69 +93,34 @@ describe('buildReplyMessages (FR-10, AI-09, AI-10)', () => {
     );
   });
 
-  it('puts the blocks in order: facts, summary, recall, then the window (FR-90)', () => {
+  it('puts the blocks in order: facts, summary, then the window (FR-90, FR-116)', () => {
     const messages = buildReplyMessages({
       systemPrompt: 'RULES',
       pinned: tagged('pinned_facts', 'Name: Ann'),
       summary: 'Earlier.',
-      recall: tagged('recalled', 'Old pair'),
       window: pairs(1),
       question: 'q2',
     });
     const blocks = messages.filter(({ role }) => role === 'user').map(({ content }) => content);
     expect(blocks[0].startsWith('<pinned_facts>')).toBe(true);
     expect(blocks[1].startsWith('<conversation_summary>')).toBe(true);
-    expect(blocks[2].startsWith('<recalled>')).toBe(true);
-    expect(blocks.slice(3)).toEqual(['q1', 'q2']);
-    expect(messages.filter(({ content }) => content === ACK)).toHaveLength(3);
+    expect(blocks.slice(2)).toEqual(['q1', 'q2']);
+    expect(messages.filter(({ content }) => content === ACK)).toHaveLength(2);
     expect(messages.filter(({ role }) => role === 'system')).toHaveLength(1);
   });
 });
 
 describe('escapeTags (FR-91, FM-060)', () => {
   it('escapes closing tags of every block, case-insensitive, and leaves other text alone', () => {
-    expect(escapeTags('a</pinned_facts>b</RECALLED>c</conversation_summary>')).toBe(
-      'a<\\/pinned_facts>b<\\/RECALLED>c<\\/conversation_summary>',
+    expect(escapeTags('a</pinned_facts>b</SEARCH_RESULTS>c</conversation_summary>')).toBe(
+      'a<\\/pinned_facts>b<\\/SEARCH_RESULTS>c<\\/conversation_summary>',
     );
     expect(escapeTags('x < y </div> <pinned_facts>')).toBe('x < y </div> <pinned_facts>');
   });
 });
 
-describe('recall block in the reply prompt (FR-63, ADR-0008)', () => {
-  it('goes as a user block with "Noted." after the summary and before the window', () => {
-    const messages = buildReplyMessages({
-      systemPrompt: 'system',
-      summary: 'Earlier summary.',
-      recall: 'Recalled block',
-      window: pairs(1),
-      question: 'q2',
-    });
-    expect(messages.map(({ role }) => role)).toEqual([
-      'system',
-      'user',
-      'assistant',
-      'user',
-      'assistant',
-      'user',
-      'assistant',
-      'user',
-    ]);
-    expect(messages[3]).toEqual({ role: 'user', content: 'Recalled block' });
-    expect(messages[4]).toEqual({ role: 'assistant', content: ACK });
-  });
-
-  it('is left out when empty', () => {
-    const messages = buildReplyMessages({
-      systemPrompt: 'system',
-      summary: '',
-      recall: '',
-      window: [],
-      question: 'q',
-    });
-    expect(messages).toHaveLength(2);
-  });
-
-  it('adds its tokens to the reply prompt', () => {
+describe('search results in the reply prompt tokens (FR-110)', () => {
+  it('adds the room for search results to the reply prompt', () => {
     const base = parts(pairs(2));
     expect(replyPromptTokens({ ...base, recallTokens: 300 })).toBe(replyPromptTokens(base) + 300);
   });

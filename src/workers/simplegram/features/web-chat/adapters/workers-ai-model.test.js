@@ -54,6 +54,18 @@ describe('buildModelInput', () => {
     expect(properties.outdated.items.type).toBe('integer');
   });
 
+  it('asks a step with the tool for the AgentStep schema, with the reply limits (ADR-0012)', () => {
+    const input = buildModelInput({ kind: 'reply', messages: MESSAGES, withTool: true });
+
+    expect(input.max_tokens).toBe(400);
+    expect(input.response_format.json_schema.required).toEqual(['action']);
+    expect(input.response_format.json_schema.properties.action.enum).toEqual([
+      'reply',
+      'search_history',
+    ]);
+    expect(input).not.toHaveProperty('tools');
+  });
+
   it('sends no regex pattern to the model: Workers AI matches it against the whole string', () => {
     // Регрессия этапа 2: pattern "\S" заставил модель отвечать одним символом.
     for (const kind of ['reply', 'fold', 'compact', 'extract']) {
@@ -96,6 +108,31 @@ describe('createWorkersAiModel', () => {
     await vi.advanceTimersByTimeAsync(MODEL_CONFIG.call.fold.timeoutMs);
 
     expect(await pending).toEqual({ ok: false, reason: 'timeout' });
+  });
+
+  it('gives up earlier when the loop leaves less time than the call kind (FR-114)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const ai = { run: vi.fn(() => new Promise(() => {})) };
+
+    const pending = createWorkersAiModel(ai)({
+      kind: 'reply',
+      messages: MESSAGES,
+      timeoutMs: 5000,
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(await pending).toEqual({ ok: false, reason: 'timeout' });
+  });
+
+  it('passes tool_calls through when Workers AI returns them (FR-111)', async () => {
+    const toolCalls = [{ name: 'search_history', arguments: { query: 'Bluebird' } }];
+    const ai = {
+      run: vi.fn().mockResolvedValue({ response: null, tool_calls: toolCalls, usage: {} }),
+    };
+
+    const result = await createWorkersAiModel(ai)({ kind: 'reply', messages: MESSAGES });
+
+    expect(result).toEqual({ ok: true, output: null, toolCalls, usage: {} });
   });
 
   it('reports a missing binding as unavailable', async () => {

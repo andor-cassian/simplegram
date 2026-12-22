@@ -28,6 +28,8 @@ export const DEFAULT_VALUES = Object.freeze({
   driftWarningPercent: 3,
   compressAtPercent: 60,
   pinnedFactsTokens: 300,
+  // Этап 10 (добавлено с разрешения инженера 2026-12-22, FR-113).
+  historySearches: 2,
 });
 
 export const BOUNDS = Object.freeze({
@@ -44,6 +46,7 @@ export const BOUNDS = Object.freeze({
   driftWarningPercent: { min: 1, max: 20 },
   compressAtPercent: { min: 50, max: 70 },
   pinnedFactsTokens: { min: 0, max: 1000 },
+  historySearches: { min: 0, max: 3 },
 });
 
 export const readAdmin = () => app.request(ADMIN_SETTINGS, {}, env);

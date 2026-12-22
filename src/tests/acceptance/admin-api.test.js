@@ -206,7 +206,12 @@ describe('US-10. Промпты меняются в админке', () => {
 
     const ai = scriptedAi();
     expect((await request(ai, { text: 'Hello' })).status).toBe(200);
-    expect(inputsOf(ai)[0].messages[0]).toEqual({ role: 'system', content: prompt });
+    // Этап 10 (изменено с разрешения инженера 2026-12-22): пока поиск включён, после промпта
+    // из админки идёт описание инструмента search_history (FR-110).
+    const { role, content } = inputsOf(ai)[0].messages[0];
+    expect(role).toBe('system');
+    expect(content.startsWith(`${prompt}\n\n`)).toBe(true);
+    expect(content.slice(prompt.length)).toContain('search_history');
   });
 
   it('AC-43 пустой или слишком длинный промпт отклоняется', async () => {

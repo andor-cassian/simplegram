@@ -18,6 +18,15 @@ describe('estimateCost (FR-34, FR-51, NFR-19)', () => {
     expect(estimateCost(defaults, promptTokens)).toEqual({ neurons: 541, messagesPerDay: 18 });
   });
 
+  it('adds a reply call for every allowed history search (FR-123, AC-137, NFR-40)', () => {
+    // Три вызова ответа по 227,3 вместо одного: 541 + 2 × 227,3 ≈ 995 — меньше 2 × 541 (NFR-40).
+    expect(estimateCost({ ...defaults, historySearches: 2 }, promptTokens)).toEqual({
+      neurons: 995,
+      messagesPerDay: 10,
+    });
+    expect(estimateCost({ ...defaults, historySearches: 0 }, promptTokens).neurons).toBe(541);
+  });
+
   it('leaves extraction out when the server sent no extraction prompt (before contract 3.4.0)', () => {
     const { extract, ...stage8 } = promptTokens;
     expect(extract).toBe(500);

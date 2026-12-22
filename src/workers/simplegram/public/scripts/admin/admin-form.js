@@ -5,7 +5,8 @@
 // (сервер старше этапа 6), скрывается и не отправляется (контракт 3.1.0: recallTokens необязателен).
 // С этапа 7 так же — порог предупреждения о расхождении токенов (FR-81, контракт 3.2.0), с этапа 8 —
 // порог раннего сжатия (FR-82, контракт 3.3.0), с этапа 9 — бюджет закреплённых фактов (FR-102) и
-// четвёртый промпт «Extract facts» (FR-103, контракт 3.4.0). Промпт, которого сервер не прислал, скрывается.
+// четвёртый промпт «Extract facts» (FR-103, контракт 3.4.0), с этапа 10 — лимит поисков
+// search_history (FR-122, контракт 3.5.0). Промпт, которого сервер не прислал, скрывается.
 
 export const FIELD_GROUPS = Object.freeze({
   memory: [
@@ -14,6 +15,7 @@ export const FIELD_GROUPS = Object.freeze({
     'windowAfterFoldTokens',
     'summaryLengthTokens',
     'recallTokens',
+    'historySearches',
     'pinnedFactsTokens',
     'driftWarningPercent',
     'compressAtPercent',
@@ -100,7 +102,10 @@ export function fillForm(root, { values, prompts, bounds, promptTokens }, texts)
     if (!known) continue;
     const { min, max, step } = bounds[name];
     Object.assign(input, { min, max, step, value: String(values[name]) });
-    root.querySelector(`#${name}-range`).textContent = texts.range(min, max);
+    const note = texts.fieldNotes[name];
+    root.querySelector(`#${name}-range`).textContent = note
+      ? `${texts.range(min, max)}, ${note}`
+      : texts.range(min, max);
   }
   PROMPT_NAMES.forEach((name) => {
     const known = prompts[name] !== undefined;
