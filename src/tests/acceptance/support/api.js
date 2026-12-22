@@ -24,6 +24,11 @@ export const modelAnswer = (reply) => ({
   response: { reply },
   usage: { prompt_tokens: 40, completion_tokens: 8 },
 });
+// Шаг агентного цикла с запросом search_history (этап 10, схема agent-step).
+export const modelSearch = (query) => ({
+  response: { action: 'search_history', query },
+  usage: { prompt_tokens: 40, completion_tokens: 8 },
+});
 export const modelSummary = (summary) => ({
   response: { summary },
   usage: { prompt_tokens: 300, completion_tokens: 30 },
@@ -43,7 +48,9 @@ export const isExtractCall = (input) =>
   Boolean(input.response_format?.json_schema?.properties?.outdated);
 export const inputsOf = (ai) => ai.run.mock.calls.map(([, input]) => input);
 // Части контекста этапа 9 — сообщения user с тегом в начале (FR-90, FR-91); тексты посетителя — остальные.
-const CONTEXT_PREFIXES = ['<pinned_facts>', '<conversation_summary>', '<recalled>'];
+// Этап 10 (добавлено с разрешения инженера 2026-12-21): блока <recalled> нет, результаты
+// search_history — сообщения user в теге <search_results>.
+const CONTEXT_PREFIXES = ['<pinned_facts>', '<conversation_summary>', '<search_results>'];
 export const isContextBlock = ({ role, content }) =>
   role === 'user' && CONTEXT_PREFIXES.some((tag) => content.startsWith(tag));
 // Ответ-подтверждение модели после каждой части контекста (FR-90).

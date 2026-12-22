@@ -1,6 +1,7 @@
 // Приёмочные тесты интерфейса этапа 6: настройка подгрузки и описание обработки данных.
 // Спецификация: docs/specs/long-term-memory.md. Изменять только по явному запросу инженера (DEV-03).
-// Тесты добавлены с разрешения инженера 2026-12-15.
+// Тесты добавлены с разрешения инженера 2026-12-15. Этап 10: AC-75 изменён с разрешения инженера
+// 2026-12-21 — поле подгрузки стало бюджетом search_history (docs/specs/agent-loop.md).
 
 import { test, expect } from '@playwright/test';
 import { PRIVACY_NOTE } from './support/page.js';
@@ -26,15 +27,18 @@ function stage6State() {
 }
 
 test.describe('US-17. Настройка подгрузки', () => {
-  test('AC-75 Поле «Recall, tokens» сохраняется вместе с остальными параметрами', async ({
+  test('AC-75 Поле «History search, tokens» сохраняется вместе с остальными параметрами', async ({
     page,
   }) => {
     const saved = await stubAdmin(page, { state: stage6State() });
     await page.goto(ADMIN_PATH);
 
-    const recall = field(page, 'Recall, tokens');
+    const recall = field(page, 'History search, tokens');
     await expect(recall).toHaveValue('500');
-    await expect(page.getByText('0–1000', { exact: true })).toBeVisible();
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): бюджет общий для всех поисков сообщения.
+    await expect(
+      page.getByText('0–1000, total for all searches of one message', { exact: true }),
+    ).toBeVisible();
     // Оценка стоимости — верхняя граница при полном бюджете; подгрузка входит в бюджет и её
     // не меняет (изменено с разрешения инженера 2026-12-15).
 
@@ -51,15 +55,15 @@ test.describe('US-17. Настройка подгрузки', () => {
       onSave: () =>
         stubAdminProblem(400, 'VALIDATION_ERROR', {
           field: 'values.recallTokens',
-          detail: 'Recall, tokens must be from 0 to 1000.',
+          detail: 'History search, tokens must be from 0 to 1000.',
         }),
     });
     await page.goto(ADMIN_PATH);
 
-    await field(page, 'Recall, tokens').fill('1200');
+    await field(page, 'History search, tokens').fill('1200');
     await saveButton(page).click();
 
-    await expect(field(page, 'Recall, tokens')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'History search, tokens')).toHaveAttribute('aria-invalid', 'true');
   });
 });
 

@@ -12,7 +12,8 @@ import { emojiTokens } from './tokens.js';
 
 // Этап 9 (docs/specs/pinned-facts.md, FR-90, FR-91; изменено с разрешения инженера 2026-12-21):
 // блоки контекста — сообщения user в тегах, за каждым — ответ assistant «Noted.».
-export const RECALL_TAG = '<recalled>';
+// Результат search_history (этап 10, FR-109; было «Из памяти» <recalled> этапов 6–9).
+export const SEARCH_TAG = '<search_results>';
 export const PINNED_TAG = '<pinned_facts>';
 export const SUMMARY_TAG = '<conversation_summary>';
 export const ACK = 'Noted.';
@@ -45,8 +46,10 @@ export const replyInputs = (ai) => inputsOf(ai).filter((input) => !isSummaryCall
 const blockWith = (tag) => (input) =>
   input.messages.find(({ role, content }) => role === 'user' && content.startsWith(tag));
 
-// Блоки промпта ответа или undefined: «Из памяти», закреплённые факты, сводка.
-export const recallBlock = blockWith(RECALL_TAG);
+// Блоки промпта ответа или undefined: закреплённые факты, сводка.
+// Результаты поиска вызова — все сообщения <search_results> по порядку.
+export const searchResults = (input) =>
+  input.messages.filter(({ role, content }) => role === 'user' && content.startsWith(SEARCH_TAG));
 export const pinnedBlock = blockWith(PINNED_TAG);
 export const summaryBlock = blockWith(SUMMARY_TAG);
 

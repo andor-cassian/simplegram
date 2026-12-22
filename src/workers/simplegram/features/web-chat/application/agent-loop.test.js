@@ -6,7 +6,12 @@ import { SEARCH_DEADLINE_MS } from './agent-loop.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
 import { replyInConversation } from './reply-in-conversation.js';
 
-const PROMPTS = { system: 'SYSTEM', summarize: 'SUMMARIZE', compact: 'COMPACT', extract: 'EXTRACT' };
+const PROMPTS = {
+  system: 'SYSTEM',
+  summarize: 'SUMMARIZE',
+  compact: 'COMPACT',
+  extract: 'EXTRACT',
+};
 const USAGE = { prompt_tokens: 10, completion_tokens: 4 };
 const TOKENIZER = { count: (text) => text.length, truncate: (text, max) => text.slice(0, max) };
 const POLICY = { ...MEMORY_POLICY, historySearches: 2, recallTokens: 500 };
@@ -29,17 +34,21 @@ function scriptedModel(outputs) {
 }
 
 const run = (askModel, extra = {}) =>
-  replyInConversation({ summary: '', window: [], facts: extra.facts ?? [] }, 'What was my project?', {
-    askModel,
-    tokenizer: TOKENIZER,
-    prompts: PROMPTS,
-    attempts: 2,
-    policy: POLICY,
-    searchHistory: vi.fn(async () => [BLUEBIRD]),
-    toolPrompt: 'TOOL',
-    finalPrompt: 'FINAL',
-    ...extra,
-  });
+  replyInConversation(
+    { summary: '', window: [], facts: extra.facts ?? [] },
+    'What was my project?',
+    {
+      askModel,
+      tokenizer: TOKENIZER,
+      prompts: PROMPTS,
+      attempts: 2,
+      policy: POLICY,
+      searchHistory: vi.fn(async () => [BLUEBIRD]),
+      toolPrompt: 'TOOL',
+      finalPrompt: 'FINAL',
+      ...extra,
+    },
+  );
 
 const call = (askModel, index) => askModel.mock.calls[index][0];
 const lastUser = (request) => request.messages.at(-1).content;
@@ -48,7 +57,10 @@ const search = (query) => ({ action: 'search_history', query });
 describe('agent loop: search and answer (AC-122, AC-123)', () => {
   it('runs the search the model asks for and answers on the next step', async () => {
     const searchHistory = vi.fn(async () => [BLUEBIRD]);
-    const askModel = scriptedModel([search('project name'), { action: 'reply', reply: 'Bluebird.' }]);
+    const askModel = scriptedModel([
+      search('project name'),
+      { action: 'reply', reply: 'Bluebird.' },
+    ]);
 
     const result = await run(askModel, { searchHistory });
 
@@ -117,7 +129,11 @@ describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
 
   it('does not search the same terms twice in one message', async () => {
     const searchHistory = vi.fn(async () => []);
-    const askModel = scriptedModel([search('project name'), search('name project'), { reply: 'No.' }]);
+    const askModel = scriptedModel([
+      search('project name'),
+      search('name project'),
+      { reply: 'No.' },
+    ]);
 
     const result = await run(askModel, { searchHistory });
 
@@ -218,7 +234,9 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
 
     // Шаги цикла — сообщения после вопроса в последнем вызове.
     const { messages } = call(askModel, askModel.mock.calls.length - 1);
-    const stepMessages = messages.slice(messages.findIndex(({ content }) => content === 'What was my project?') + 1);
+    const stepMessages = messages.slice(
+      messages.findIndex(({ content }) => content === 'What was my project?') + 1,
+    );
     const used = stepMessages.reduce((total, { content }) => total + content.length + 5, 0);
     expect(used).toBeLessThanOrEqual(300);
     expect(result.agent.toolTokens).toBe(used);
@@ -228,18 +246,17 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
 
 describe('agent loop: model failures (AC-140, FR-111)', () => {
   it('fails the message when the model is unavailable on the second step', async () => {
-    const askModel = scriptedModel([
-      search('project'),
-      () => ({ ok: false, reason: 'error' }),
-    ]);
+    const askModel = scriptedModel([search('project'), () => ({ ok: false, reason: 'error' })]);
     await expect(run(askModel)).rejects.toBeInstanceOf(ModelUnavailableError);
   });
 
   it('retries a tool request on the last step and fails after the second one', async () => {
-    const askModel = scriptedModel([{ reply: '{"name": "search_history", "arguments": {"query": "x"}}' }]);
-    await expect(run(askModel, { policy: { ...POLICY, historySearches: 0 } })).rejects.toBeInstanceOf(
-      ModelBadOutputError,
-    );
+    const askModel = scriptedModel([
+      { reply: '{"name": "search_history", "arguments": {"query": "x"}}' },
+    ]);
+    await expect(
+      run(askModel, { policy: { ...POLICY, historySearches: 0 } }),
+    ).rejects.toBeInstanceOf(ModelBadOutputError);
     expect(askModel).toHaveBeenCalledTimes(2);
   });
 });

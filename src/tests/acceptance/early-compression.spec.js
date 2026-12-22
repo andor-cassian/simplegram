@@ -72,7 +72,8 @@ test.describe('US-22. Порог раннего сжатия и бюджет п�
     // 265 + 500 + 500 + 4 000 + 400 + 100 = 5 765 из 8 000.
     await expect(breakdown(page)).toContainText('System prompt 265');
     await expect(breakdown(page)).toContainText('summary 500');
-    await expect(breakdown(page)).toContainText('recall 500');
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): часть бюджета — результаты поиска.
+    await expect(breakdown(page)).toContainText('search 500');
     await expect(breakdown(page)).toContainText('window 4000');
     await expect(breakdown(page)).toContainText('message 400');
     await expect(breakdown(page)).toContainText('reserve 100');

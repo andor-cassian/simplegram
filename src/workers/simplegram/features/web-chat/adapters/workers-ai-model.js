@@ -49,6 +49,18 @@ export function buildModelInput({ kind, messages, withTool }, config = MODEL_CON
   };
 }
 
+// Тайм-аут вызова: вида вызова, но не больше остатка срока цикла (FR-114).
+const timeoutOf = (request, config) =>
+  Math.min(config.call[request.kind].timeoutMs, request.timeoutMs ?? Infinity);
+
+// tool_calls — запасной путь разбора шага (FR-111): с response_format модель его не заполняет.
+const successOf = (result) => ({
+  ok: true,
+  output: result?.response,
+  toolCalls: result?.tool_calls?.length ? result.tool_calls : undefined,
+  usage: result?.usage ?? {},
+});
+
 // Возвращает функцию «спросить модель»: { kind, messages, withTool?, timeoutMs? } →
 //   { ok: true, output, toolCalls?, usage } | { ok: false, reason, errorName?, errorMessage? }.
 // reason: error — ошибка Workers AI или исчерпанная квота; timeout; binding_missing.
@@ -56,17 +68,12 @@ export function createWorkersAiModel(ai, config = MODEL_CONFIG) {
   return async function askModel(request) {
     if (!ai) return { ok: false, reason: 'binding_missing' };
     try {
-      const result = await withTimeout(
-        ai.run(config.model, buildModelInput(request, config)),
-        Math.min(config.call[request.kind].timeoutMs, request.timeoutMs ?? Infinity),
+      return successOf(
+        await withTimeout(
+          ai.run(config.model, buildModelInput(request, config)),
+          timeoutOf(request, config),
+        ),
       );
-      // tool_calls — запасной путь разбора шага (FR-111): с response_format модель его не заполняет.
-      return {
-        ok: true,
-        output: result?.response,
-        toolCalls: result?.tool_calls?.length ? result.tool_calls : undefined,
-        usage: result?.usage ?? {},
-      };
     } catch (error) {
       if (error instanceof ModelTimeoutError) return { ok: false, reason: 'timeout' };
       return { ok: false, reason: 'error', errorName: error?.name, errorMessage: error?.message };

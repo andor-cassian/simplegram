@@ -39,7 +39,9 @@ function toolRequest(name, args) {
 
 // JSON вызова инструмента: объект с именем и аргументами.
 const asCall = (value) =>
-  isObject(value) && typeof value.name === 'string' && ('parameters' in value || 'arguments' in value)
+  isObject(value) &&
+  typeof value.name === 'string' &&
+  ('parameters' in value || 'arguments' in value)
     ? value
     : null;
 
@@ -75,7 +77,10 @@ function fromOutput(data, toolAllowed) {
 // Первый запрос в tool_calls: { name, arguments } или { function: { name, arguments } }.
 function fromToolCalls(toolCalls) {
   const [call] = toolCalls;
-  return toolRequest(call?.name ?? call?.function?.name, call?.arguments ?? call?.function?.arguments);
+  return toolRequest(
+    call?.name ?? call?.function?.name,
+    call?.arguments ?? call?.function?.arguments,
+  );
 }
 
 // output — response Workers AI (объект или строка), toolCalls — поле tool_calls или undefined.

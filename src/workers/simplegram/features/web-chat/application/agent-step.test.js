@@ -69,11 +69,7 @@ describe('parseStep: tool request in three forms (FR-111)', () => {
   });
 
   it('marks another tool or a bad query as an invalid call (FR-112, AC-128)', () => {
-    const other = parseStep(
-      { name: 'delete_history', parameters: { id: 1 } },
-      undefined,
-      withTool,
-    );
+    const other = parseStep({ name: 'delete_history', parameters: { id: 1 } }, undefined, withTool);
     expect(other.kind).toBe(STEP.invalid);
     expect(other.reason).toContain('delete_history');
     for (const args of [{}, { query: '' }, { query: 'x'.repeat(201) }, { query: 5 }]) {
@@ -88,8 +84,11 @@ describe('parseStep: tool request in three forms (FR-111)', () => {
       STEP.bad,
     );
     expect(
-      parseStep({ reply: '{"name": "search_history", "arguments": {"query": "x"}}' }, undefined, lastStep)
-        .kind,
+      parseStep(
+        { reply: '{"name": "search_history", "arguments": {"query": "x"}}' },
+        undefined,
+        lastStep,
+      ).kind,
     ).toBe(STEP.bad);
     expect(parseStep(null, [{ name: 'search_history', arguments: {} }], lastStep).kind).toBe(
       STEP.bad,

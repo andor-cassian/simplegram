@@ -68,7 +68,8 @@ test.describe('US-19. Блок «Token accuracy»', () => {
     await page.goto(ADMIN_PATH);
 
     await expect(block(page)).toContainText('No data yet');
-    await expect(field(page, 'Recall, tokens')).toHaveValue('500');
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): поле переименовано.
+    await expect(field(page, 'History search, tokens')).toHaveValue('500');
   });
 
   test('AC-93 Сбой загрузки блока: сообщение и Retry, форма работает', async ({ page }) => {

@@ -32,8 +32,18 @@ export const joinPrompts = (...parts) => parts.filter(Boolean).join('\n\n');
 
 const requestContent = (step) =>
   JSON.stringify(
-    step.kind === STEP.search ? { action: SEARCH_TOOL, query: step.query } : { action: SEARCH_TOOL },
+    step.kind === STEP.search
+      ? { action: SEARCH_TOOL, query: step.query }
+      : { action: SEARCH_TOOL },
   );
+
+const addUsage = (usage, result) => {
+  usage.inputTokens += result.usage?.prompt_tokens ?? 0;
+  usage.outputTokens += result.usage?.completion_tokens ?? 0;
+};
+
+const unavailable = (result, usage) =>
+  Object.assign(new ModelUnavailableError(result.reason), { kind: 'reply', usage });
 
 // Один шаг с повтором при ответе не по схеме (FR-14), пока остаётся время (FM-073).
 async function askStep({ messages, toolAllowed }, deps, usage, elapsed) {
@@ -46,11 +56,8 @@ async function askStep({ messages, toolAllowed }, deps, usage, elapsed) {
       timeoutMs: Math.max(MIN_CALL_TIMEOUT_MS, timeLeft),
       messages,
     });
-    if (!result.ok) {
-      throw Object.assign(new ModelUnavailableError(result.reason), { kind: 'reply', usage });
-    }
-    usage.inputTokens += result.usage?.prompt_tokens ?? 0;
-    usage.outputTokens += result.usage?.completion_tokens ?? 0;
+    if (!result.ok) throw unavailable(result, usage);
+    addUsage(usage, result);
     const step = parseStep(result.output, result.toolCalls, { toolAllowed });
     if (step.kind !== STEP.bad) {
       return { step, attempts: attempt, inputTokens: result.usage?.prompt_tokens };
@@ -113,70 +120,97 @@ const addHits = (total, found) => ({
   pairs: total.pairs + (found?.pairs ?? 0),
 });
 
-// messages — промпт ответа (system первым). context: { windowSize, excludeFactIds: Set }.
-// deps: { askModel, attempts, tokenizer: { count }, policy: { historySearches, recallTokens },
-//   searchHistory?, toolPrompt?, finalPrompt?, startedAt? }. Инструмент выключен, если нет
-// searchHistory или toolPrompt, historySearches 0 или recallTokens 0 (FR-113).
-// → { reply, attempts, inputTokens, messages (последнего шага), agent: { … для журнала }, calls }.
-export async function answerWithTools(messages, context, deps, usage) {
-  const startedAt = deps.startedAt ?? Date.now();
-  const elapsed = () => Date.now() - startedAt;
+// Состояние цикла одного сообщения. Инструмент выключен, если нет searchHistory или toolPrompt,
+// historySearches 0 или recallTokens 0 (FR-113).
+function createLoop(messages, context, deps) {
   const limit = deps.searchHistory && deps.toolPrompt ? (deps.policy.historySearches ?? 0) : 0;
   const toolEnabled = limit > 0 && deps.policy.recallTokens > 0;
   const [system, ...rest] = messages;
-  const steps = [];
-  const calls = [];
-  const seen = new Set();
-  let budgetLeft = toolEnabled ? deps.policy.recallTokens : 0;
-  let hits = { facts: 0, pairs: 0 };
+  return {
+    context,
+    system: system.content,
+    rest,
+    limit,
+    toolEnabled,
+    startedAt: deps.startedAt ?? Date.now(),
+    steps: [],
+    calls: [],
+    seen: new Set(),
+    budgetLeft: toolEnabled ? deps.policy.recallTokens : 0,
+    hits: { facts: 0, pairs: 0 },
+  };
+}
+
+const toolAllowedNow = (loop, elapsedMs) =>
+  loop.toolEnabled &&
+  loop.calls.length < loop.limit &&
+  elapsedMs <= SEARCH_DEADLINE_MS &&
+  loop.budgetLeft >= MIN_SEARCH_TOKENS;
+
+// Сообщения шага: системный промпт с описанием инструмента или с указанием последнего шага.
+function stepMessages(loop, toolAllowed, deps) {
+  const addition = toolAllowed ? deps.toolPrompt : loop.calls.length > 0 ? deps.finalPrompt : '';
+  return [
+    { role: 'system', content: joinPrompts(loop.system, addition) },
+    ...loop.rest,
+    ...loop.steps,
+  ];
+}
+
+// Итог цикла для журнала (FR-124).
+const loopReport = (loop, toolAllowed, deps) => ({
+  agentSteps: loop.calls.length + 1,
+  toolCalls: loop.calls.length,
+  toolHits: loop.hits,
+  toolTokens: loop.toolEnabled ? deps.policy.recallTokens - loop.budgetLeft : 0,
+  stepsExhausted: loop.toolEnabled && !toolAllowed,
+});
+
+function record(loop, result) {
+  loop.budgetLeft -= result.tokens;
+  loop.hits = addHits(loop.hits, result.found);
+  loop.steps.push(
+    { role: 'assistant', content: result.request },
+    { role: 'user', content: result.content },
+  );
+  loop.calls.push({
+    step: loop.calls.length + 1,
+    ...result.report,
+    durationMs: result.durationMs ?? 0,
+    errorName: result.errorName,
+  });
+}
+
+// messages — промпт ответа (system первым). context: { windowSize, excludeFactIds: Set }.
+// deps: { askModel, attempts, tokenizer: { count }, policy: { historySearches, recallTokens },
+//   searchHistory?, toolPrompt?, finalPrompt?, startedAt? }.
+// → { reply, attempts, inputTokens, messages (последнего шага), agent: { … для журнала }, calls }.
+export async function answerWithTools(messages, context, deps, usage) {
+  const loop = createLoop(messages, context, deps);
+  const elapsed = () => Date.now() - loop.startedAt;
   for (;;) {
-    const toolAllowed =
-      toolEnabled &&
-      calls.length < limit &&
-      elapsed() <= SEARCH_DEADLINE_MS &&
-      budgetLeft >= MIN_SEARCH_TOKENS;
-    const prompt = toolAllowed
-      ? joinPrompts(system.content, deps.toolPrompt)
-      : joinPrompts(system.content, calls.length > 0 ? deps.finalPrompt : '');
-    const stepMessages = [{ role: 'system', content: prompt }, ...rest, ...steps];
+    const toolAllowed = toolAllowedNow(loop, elapsed());
+    const prompt = stepMessages(loop, toolAllowed, deps);
     const { step, attempts, inputTokens } = await askStep(
-      { messages: stepMessages, toolAllowed },
+      { messages: prompt, toolAllowed },
       deps,
       usage,
       elapsed,
     );
     if (step.kind === STEP.reply) {
+      const agent = loopReport(loop, toolAllowed, deps);
       return {
         reply: step.reply,
         attempts,
         inputTokens,
-        messages: stepMessages,
-        calls,
-        agent: {
-          agentSteps: calls.length + 1,
-          toolCalls: calls.length,
-          toolHits: hits,
-          toolTokens: toolEnabled ? deps.policy.recallTokens - budgetLeft : 0,
-          stepsExhausted: toolEnabled && !toolAllowed,
-        },
+        messages: prompt,
+        calls: loop.calls,
+        agent,
       };
     }
-    const result = await runTool(
-      step,
-      { seen, budgetLeft, windowSize: context.windowSize, excludeFactIds: context.excludeFactIds },
-      deps,
+    record(
+      loop,
+      await runTool(step, { ...loop.context, seen: loop.seen, budgetLeft: loop.budgetLeft }, deps),
     );
-    budgetLeft -= result.tokens;
-    hits = addHits(hits, result.found);
-    steps.push(
-      { role: 'assistant', content: result.request },
-      { role: 'user', content: result.content },
-    );
-    calls.push({
-      step: calls.length + 1,
-      ...result.report,
-      durationMs: result.durationMs ?? 0,
-      errorName: result.errorName,
-    });
   }
 }

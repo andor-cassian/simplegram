@@ -140,6 +140,17 @@ function decideStep(fixed, stored, deps) {
   return memoryDecision({ ...fixed, ...stored, recallReserveTokens }, deps.policy);
 }
 
+// Неизменные части промпта ответа в токенах. Описание инструмента — часть системного промпта
+// на шагах с инструментом (FR-110).
+const fixedParts = ({ pinned, question }, deps) => ({
+  systemTokens: messageTokens(
+    deps.tokenizer.count,
+    toolEnabled(deps) ? joinPrompts(deps.prompts.system, deps.toolPrompt) : deps.prompts.system,
+  ),
+  pinnedTokens: pinned.tokens,
+  questionTokens: messageTokens(deps.tokenizer.count, question),
+});
+
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }],
 //   facts?: действующие факты от новых к старым [{ id, kind, text, tokens }] }.
 // deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact, … },
@@ -158,15 +169,7 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   if (conversation.summary && conversation.summaryTokens === undefined) counted.add('summary');
   const stored = withTokens(conversation, count, counted);
   const pinned = selectPinned(conversation.facts ?? [], deps.policy.pinnedFactsTokens ?? 0, count);
-  const fixed = {
-    // Описание инструмента — часть системного промпта на шагах с инструментом (FR-110).
-    systemTokens: messageTokens(
-      count,
-      toolEnabled(deps) ? joinPrompts(deps.prompts.system, deps.toolPrompt) : deps.prompts.system,
-    ),
-    pinnedTokens: pinned.tokens,
-    questionTokens: messageTokens(count, question),
-  };
+  const fixed = fixedParts({ pinned, question }, deps);
   const decision = decideStep(fixed, stored, deps);
   const { step } = decision;
   const memory = await compressMemory({ step, memory: stored, pinned }, deps, usage);

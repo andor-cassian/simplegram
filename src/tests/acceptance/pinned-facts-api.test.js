@@ -16,6 +16,7 @@ import {
   isExtractCall,
   isSummaryCall,
   modelAnswer,
+  modelSearch,
   modelFacts,
   modelSummary,
   request,
@@ -29,7 +30,7 @@ import {
   facts,
   logEvents,
   pinnedBlock,
-  recallBlock,
+  searchResults,
   replyInputs,
   summaryBlock,
   useSmallWindow,
@@ -93,16 +94,21 @@ describe('US-24. Факты в каждом промпте и порядок р�
     });
     const id = await chatWithFacts(ai, ['first', 'second', 'third']);
     const log = captureLog();
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): старый факт находит search_history.
+    const ask = scriptedAi({
+      replies: [modelSearch('Boreas project'), modelAnswer('ok')],
+      extractions: [modelFacts([])],
+    });
 
-    await chatWithFacts(ai, ['What is the Boreas project?'], id);
+    await chatWithFacts(ask, ['What is the Boreas project?'], id);
 
-    const block = pinnedBlock(lastAnswer(ai)).content;
+    const block = pinnedBlock(lastAnswer(ask)).content;
     expect(block).toContain('The budget is 2750 euros');
     expect(block).toContain('The deadline is in May');
     expect(block).not.toContain('Boreas');
     expect(block.indexOf('deadline')).toBeLessThan(block.indexOf('budget'));
     expect(completedEvent(log).pinnedFactsTokens).toBeLessThanOrEqual(150);
-    expect(recallBlock(lastAnswer(ai))?.content).toContain('The project is called Boreas');
+    expect(searchResults(lastAnswer(ask))[0].content).toContain('The project is called Boreas');
   });
 
   it('AC-110 порядок ролей: system, факты, Noted, сводка, Noted, окно, вопрос', async () => {
@@ -254,13 +260,18 @@ describe('US-25. Извлечение фактов после каждого о�
     expect((await activeFacts(id)).map(({ text }) => text)).toEqual([thursday.text]);
     expect(await facts(id)).toHaveLength(2);
 
-    await chatWithFacts(ai, ['When is the meeting on Tuesday?'], id);
+    // Этап 10 (изменено с разрешения инженера 2026-12-21): поиск — инструмент search_history.
+    const ask = scriptedAi({
+      replies: [modelSearch('meeting Tuesday'), modelAnswer('ok')],
+      extractions: [modelFacts([])],
+    });
+    await chatWithFacts(ask, ['When is the meeting on Tuesday?'], id);
 
-    const input = lastAnswer(ai);
+    const input = lastAnswer(ask);
     expect(pinnedBlock(input).content).toContain(thursday.text);
     expect(pinnedBlock(input).content).not.toContain('Tuesday.');
-    expect(recallBlock(input)?.content ?? '').not.toContain(tuesday.text);
-    expect(JSON.parse(extractInputs(ai)[2].messages[1].content).facts).toEqual([
+    expect(searchResults(input)[0].content).not.toContain(tuesday.text);
+    expect(JSON.parse(extractInputs(ask)[0].messages[1].content).facts).toEqual([
       { number: 2, kind: 'decision', text: thursday.text },
     ]);
   });

@@ -24,7 +24,8 @@ export const adminEn = {
     windowMaxTokens: 'Window, tokens',
     windowAfterFoldTokens: 'Window after fold, tokens',
     summaryLengthTokens: 'Summary length, tokens',
-    recallTokens: 'Recall, tokens',
+    recallTokens: 'History search, tokens',
+    historySearches: 'History searches per message',
     pinnedFactsTokens: 'Pinned facts, tokens',
     driftWarningPercent: 'Token drift warning, %',
     compressAtPercent: 'Compress at, % of budget',
@@ -34,6 +35,11 @@ export const adminEn = {
     replyTemperature: 'Reply temperature',
     summaryTemperature: 'Summary temperature',
   },
+  // Пояснения после границ поля (FR-122).
+  fieldNotes: {
+    recallTokens: 'total for all searches of one message',
+    historySearches: '0 turns search off',
+  },
   // Короткие названия для журнала изменений: «Window: 4000 → 3000». Названия этапа 4
   // (в парах и символах) нужны для старых записей журнала.
   changeLabels: {
@@ -41,7 +47,8 @@ export const adminEn = {
     windowMaxTokens: 'Window',
     windowAfterFoldTokens: 'Window after fold',
     summaryLengthTokens: 'Summary length',
-    recallTokens: 'Recall',
+    recallTokens: 'History search',
+    historySearches: 'History searches per message',
     pinnedFactsTokens: 'Pinned facts',
     driftWarningPercent: 'Token drift warning',
     compressAtPercent: 'Compress at',
@@ -85,10 +92,10 @@ export const adminEn = {
   rateLimited: 'Too many saves. Wait a minute and try again.',
   invalid: 'Some values are not accepted. Check the highlighted field.',
   cost: (neurons, messages) =>
-    `Estimate: up to ${neurons} neurons per message (with compaction and fact extraction), about ${messages} such messages per day on the free 10,000-neuron quota.`,
+    `Estimate: up to ${neurons} neurons per message (with compaction, history searches and fact extraction), about ${messages} such messages per day on the free 10,000-neuron quota.`,
   // Распределение бюджета промпта (FR-85): слагаемые правила сервера и порог раннего сжатия.
   budgetBreakdown: ({ parts, total, budget, threshold, pinned }) => {
-    const sum = `System prompt ${parts.system} + summary ${parts.summary} + recall ${parts.recall} + window ${parts.window} + message ${parts.message} + reserve ${parts.reserve} = ${total} of ${budget} tokens.`;
+    const sum = `System prompt ${parts.system} + summary ${parts.summary} + search ${parts.recall} + window ${parts.window} + message ${parts.message} + reserve ${parts.reserve} = ${total} of ${budget} tokens.`;
     const over = total > budget ? ' Over the budget: saving will be rejected.' : '';
     const at = threshold
       ? ` Compression at ${threshold.percent} % = ${threshold.tokens} tokens.`
