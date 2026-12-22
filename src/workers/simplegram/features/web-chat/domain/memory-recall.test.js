@@ -108,7 +108,9 @@ describe('searchResultContent (FR-109)', () => {
   });
 
   it('says "No matches." or the given text when nothing was found', () => {
-    expect(searchResultContent([])).toBe('<search_results>\nNo matches.\n</search_results>');
+    expect(searchResultContent([])).toBe(
+      '<search_results>\nNo matches. The answer may still be in the conversation above.\n</search_results>',
+    );
     expect(searchResultContent([], SEARCH_RESULT.unavailable)).toContain('Search unavailable.');
   });
 

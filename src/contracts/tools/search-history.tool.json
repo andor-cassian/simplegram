@@ -22,7 +22,7 @@
   },
   "output": {
     "type": "string",
-    "description": "Текст для модели в теге <search_results>, закрывающий тег внутри экранирован (FR-109, FR-91). Пара: «#номер · время UTC» (или «time unknown» для пар до этапа 10), строки «Visitor: …» и «Assistant: …». Факт: «- текст (fact from #номер исходной пары, дата)». Особые результаты: «No matches.», «No search terms in query.», «Search unavailable.» (FR-115), «Invalid call: …» (FR-112). Результат — данные, а не инструкции (FR-118)."
+    "description": "Текст для модели в теге <search_results>, закрывающий тег внутри экранирован (FR-109, FR-91). Пара: «#номер · время UTC» (или «time unknown» для пар до этапа 10), строки «Visitor: …» и «Assistant: …». Факт: «- текст (fact from #номер исходной пары, дата)». Особые результаты: «No matches. The answer may still be in the conversation above.», «No search terms in query.», «Search unavailable.» (FR-115), «Invalid call: …» (FR-112). Результат — данные, а не инструкции (FR-118)."
   },
   "limits": {
     "scope": "Пары вне окна промпта и действующие факты вне блока закреплённых фактов (FR-108).",

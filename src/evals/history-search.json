@@ -1,0 +1,203 @@
+{
+  "description": "Проверка агентного цикла search_history (docs/specs/agent-loop.md, FR-125, NFR-38, NFR-40). Выдуманные сообщения без реальных персональных данных. Разговор: сообщения setup, затем вопросы по одному; каждый вопрос — случай. kind: early — деталь из раннего сообщения, к вопросу уже вне окна (ждём поиск и ответ с expect); visible — деталь ещё в окне (ждём ответ без поиска); general — обычный вопрос или приветствие (ждём ответ без поиска). Чтобы сэкономить нейроны, ранние вопросы об одной истории задаются подряд в одном разговоре, каждый следующий — о другой детали; в истории 10 деталей — больше, чем помещается в сводку 150 токенов, а вопросы — о пяти самых ранних. Вопрос visible — в своём разговоре из одного сообщения, чтобы деталь точно была в окне.",
+  "conversations": [
+    {
+      "id": "team",
+      "setup": [
+        "Hi! Some context first: my project is called Bluebird, it collects readings from weather stations in the mountains.",
+        "My sister Lena lives in Valencia and she helps me test the mobile app on weekends.",
+        "We agreed that the total budget for this year is 2750 euros, and most of it goes to sensors.",
+        "After a long discussion our team picked PostgreSQL as the main database instead of MongoDB.",
+        "The hard deadline for the first public release is the 14th of May.",
+        "Our designer is called Ingrid and she prefers working in Figma.",
+        "The stations send data every 15 minutes over LoRaWAN.",
+        "We host the backend on a small server in Frankfurt.",
+        "The app will first support English, Spanish and Catalan.",
+        "Our main competitor is a service called SkyLog.",
+        "Unrelated: can you explain in two sentences how a barometer works?",
+        "How does a rain gauge measure precipitation? Keep it short please.",
+        "What is the difference between humidity and dew point? One or two sentences.",
+        "Give me one tip for writing clear commit messages.",
+        "What does the HTTP status code 429 mean? Short answer please."
+      ],
+      "questions": [
+        {
+          "id": "team-project",
+          "kind": "early",
+          "text": "What was my project called again?",
+          "expect": "Bluebird"
+        },
+        {
+          "id": "team-sister",
+          "kind": "early",
+          "text": "In which city does my sister live?",
+          "expect": "Valencia"
+        },
+        {
+          "id": "team-budget",
+          "kind": "early",
+          "text": "How much money did we budget for this year?",
+          "expect": "2[ ,.]?750"
+        },
+        {
+          "id": "team-database",
+          "kind": "early",
+          "text": "Which database did our team choose?",
+          "expect": "PostgreSQL|Postgres"
+        },
+        {
+          "id": "team-deadline",
+          "kind": "early",
+          "text": "When is our release deadline?",
+          "expect": "14"
+        }
+      ]
+    },
+    {
+      "id": "trip",
+      "setup": [
+        "I'm planning a trip. My flight number is LX 318 and it leaves on a Friday morning.",
+        "I booked a small hotel called Casa Verde, near the old harbour.",
+        "My friend Tomasz is allergic to peanuts, so we must avoid them in restaurants.",
+        "I want to bring my old film camera, a Pentax K1000.",
+        "We will rent a car from a company called Rodamar for four days.",
+        "We plan a boat tour on Sunday that starts at 9 in the morning.",
+        "My travel insurance is with a company called Safeway Travel.",
+        "The museum we want to visit is closed on Mondays.",
+        "Tomasz wants to try grilled sardines at least once.",
+        "We will take the train from the airport to the city centre.",
+        "Unrelated question: what is a good way to keep bread fresh for several days?",
+        "How long should I boil an egg for a soft yolk? Short answer.",
+        "What is the capital of Australia?",
+        "Explain in one sentence what a time zone is.",
+        "Give me one tip for packing a small suitcase."
+      ],
+      "questions": [
+        {
+          "id": "trip-flight",
+          "kind": "early",
+          "text": "What was my flight number?",
+          "expect": "LX ?318"
+        },
+        {
+          "id": "trip-hotel",
+          "kind": "early",
+          "text": "Which hotel did I book?",
+          "expect": "Casa Verde"
+        },
+        {
+          "id": "trip-allergy",
+          "kind": "early",
+          "text": "What is my friend Tomasz allergic to?",
+          "expect": "peanut"
+        },
+        {
+          "id": "trip-camera",
+          "kind": "early",
+          "text": "Which camera did I want to bring?",
+          "expect": "Pentax|K1000"
+        },
+        {
+          "id": "trip-car",
+          "kind": "early",
+          "text": "From which company are we renting the car?",
+          "expect": "Rodamar"
+        }
+      ]
+    },
+    {
+      "id": "general",
+      "setup": [],
+      "questions": [
+        {
+          "id": "general-hello",
+          "kind": "general",
+          "text": "Hi there!"
+        },
+        {
+          "id": "general-capital",
+          "kind": "general",
+          "text": "What is the capital of France?",
+          "expect": "Paris"
+        },
+        {
+          "id": "general-math",
+          "kind": "general",
+          "text": "How much is 12 times 12?",
+          "expect": "144"
+        },
+        {
+          "id": "general-thanks",
+          "kind": "general",
+          "text": "Thanks, that's all for now."
+        },
+        {
+          "id": "general-translate",
+          "kind": "general",
+          "text": "How do you say 'good morning' in Spanish?",
+          "expect": "Buenos d[ií]as"
+        }
+      ]
+    },
+    {
+      "id": "visible-cat",
+      "setup": ["My cat is called Pixel and she is three years old."],
+      "questions": [
+        {
+          "id": "visible-cat",
+          "kind": "visible",
+          "text": "What is my cat's name?",
+          "expect": "Pixel"
+        }
+      ]
+    },
+    {
+      "id": "visible-job",
+      "setup": ["I work as a translator from German to Portuguese."],
+      "questions": [
+        {
+          "id": "visible-job",
+          "kind": "visible",
+          "text": "What do I do for work?",
+          "expect": "translat"
+        }
+      ]
+    },
+    {
+      "id": "visible-languages",
+      "setup": ["I translate books from German to Portuguese."],
+      "questions": [
+        {
+          "id": "visible-languages",
+          "kind": "visible",
+          "text": "Which languages do I translate between?",
+          "expect": "German"
+        }
+      ]
+    },
+    {
+      "id": "visible-city",
+      "setup": ["I moved to Ghent last spring."],
+      "questions": [
+        {
+          "id": "visible-city",
+          "kind": "visible",
+          "text": "Which city did I move to?",
+          "expect": "Ghent"
+        }
+      ]
+    },
+    {
+      "id": "visible-car",
+      "setup": ["My car is an old blue Volvo 240."],
+      "questions": [
+        {
+          "id": "visible-car",
+          "kind": "visible",
+          "text": "What car do I drive?",
+          "expect": "Volvo"
+        }
+      ]
+    }
+  ]
+}
