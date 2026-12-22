@@ -13,3 +13,6 @@ export const TOOL_PROMPTS = Object.freeze({
   toolPrompt: joinPrompts(searchHistoryTool.description, searchToolPrompt.trim()),
   finalPrompt: searchFinalPrompt.trim(),
 });
+
+// Системный промпт шага с инструментом: его размер считает и проверка настроек (FR-84, FR-110).
+export const withToolPrompt = (system) => joinPrompts(system, TOOL_PROMPTS.toolPrompt);

@@ -26,8 +26,7 @@ import {
 } from '../domain/settings-rules.js';
 import { appendSample } from '../domain/token-accuracy.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
-import { joinPrompts } from '../../web-chat/application/agent-loop.js';
-import { TOOL_PROMPTS } from '../../web-chat/adapters/tool-prompts.js';
+import { withToolPrompt } from '../../web-chat/adapters/tool-prompts.js';
 
 const STATE_KEY = 'state';
 const CHANGES_KEY = 'changes';
@@ -144,9 +143,7 @@ export class Settings extends DurableObject {
     const room = checkCompressionRoom(
       checked.settings.values,
       tokenizer.count(
-        checked.settings.values.historySearches > 0
-          ? joinPrompts(system, TOOL_PROMPTS.toolPrompt)
-          : system,
+        checked.settings.values.historySearches > 0 ? withToolPrompt(system) : system,
       ),
     );
     if (room) return { status: 'invalid', field: room.field, detail: room.detail };

@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
-import { SEARCH_DEADLINE_MS } from './agent-loop.js';
+import { ANSWER_DEADLINE_MS, SEARCH_DEADLINE_MS } from './agent-loop.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
 import { replyInConversation } from './reply-in-conversation.js';
 
@@ -111,6 +111,21 @@ describe('agent loop: search and answer (AC-122, AC-123)', () => {
 });
 
 describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
+  it('leaves the last call time to answer within 40 s (FR-114, FM-073)', async () => {
+    const startedAt = Date.now() - 20_000;
+    const askModel = scriptedModel([search('Bluebird'), { reply: 'Bluebird.' }]);
+
+    await run(askModel, { startedAt, policy: { ...POLICY, historySearches: 1 } });
+
+    const [tool, last] = [call(askModel, 0), call(askModel, 1)];
+    expect(tool.withTool).toBe(true);
+    // 40 − 20 − 5 (запас последнего вызова) = 15 с; «≈» — часы идут во время теста.
+    expect(tool.timeoutMs).toBeLessThanOrEqual(ANSWER_DEADLINE_MS - 20_000 - 5_000);
+    expect(tool.timeoutMs).toBeGreaterThan(14_000);
+    expect(last.withTool).toBe(false);
+    expect(last.timeoutMs).toBeGreaterThan(19_000);
+  });
+
   it('stops after historySearches searches and asks for the answer without the tool', async () => {
     const askModel = vi.fn(async ({ withTool }) => ({
       ok: true,

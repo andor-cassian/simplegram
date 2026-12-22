@@ -45,10 +45,12 @@ const addUsage = (usage, result) => {
 const unavailable = (result, usage) =>
   Object.assign(new ModelUnavailableError(result.reason), { kind: 'reply', usage });
 
-// Один шаг с повтором при ответе не по схеме (FR-14), пока остаётся время (FM-073).
+// Один шаг с повтором при ответе не по схеме (FR-14), пока остаётся время (FM-073). Шаг с
+// инструментом оставляет MIN_CALL_TIMEOUT_MS последнему вызову, чтобы тот уложился в срок (FR-114).
 async function askStep({ messages, toolAllowed }, deps, usage, elapsed) {
+  const reserve = toolAllowed ? MIN_CALL_TIMEOUT_MS : 0;
   for (let attempt = 1; attempt <= deps.attempts; attempt += 1) {
-    const timeLeft = ANSWER_DEADLINE_MS - elapsed();
+    const timeLeft = ANSWER_DEADLINE_MS - reserve - elapsed();
     if (attempt > 1 && timeLeft < MIN_CALL_TIMEOUT_MS) break;
     const result = await deps.askModel({
       kind: 'reply',
