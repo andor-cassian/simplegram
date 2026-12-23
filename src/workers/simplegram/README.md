@@ -14,9 +14,9 @@
 | `POST /api/v1/messages` | `platform/rate-limit.js`, затем `features/web-chat/api/send-message.js` | ответ модели в разговоре; без `conversationId` создаёт разговор |
 | `GET /api/v1/conversations/{id}/messages` | `features/web-chat/api/conversations.js` | история разговора, до 100 пар |
 | `DELETE /api/v1/conversations/{id}` | `features/web-chat/api/conversations.js` | New chat: удаление разговора |
-| `GET /api/v1/settings` | `features/settings/api/admin-settings.js` | длина сообщения и срок хранения для страницы чата |
-| `GET /api/v1/admin/settings` | `features/settings/api/admin-settings.js` | настройки, границы, значения по умолчанию, журнал; без входа до ДЗ 3, раздел 3 |
-| `GET /api/v1/admin/token-accuracy` | `features/settings/api/admin-settings.js` | точность подсчёта токенов: коэффициенты по последним 100 образцам (ADR-0009) |
+| `GET /api/v1/settings` | `platform/rate-limit.js` (`SETTINGS_READ_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | длина сообщения и срок хранения для страницы чата |
+| `GET /api/v1/admin/settings` | `platform/rate-limit.js` (`SETTINGS_READ_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | настройки, границы, значения по умолчанию, журнал; без входа до ДЗ 3, раздел 3 |
+| `GET /api/v1/admin/token-accuracy` | `platform/rate-limit.js` (`SETTINGS_READ_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | точность подсчёта токенов: коэффициенты по последним 100 образцам (ADR-0009) |
 | `PUT /api/v1/admin/settings` | `platform/rate-limit.js` (`SETTINGS_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | сохранение с проверкой версии, 409 при конфликте |
 
 Контракт: [src/contracts/http/simplegram.openapi.yaml](../../contracts/http/simplegram.openapi.yaml). Заголовки безопасности страниц (CSP и др.) и `X-Robots-Tag` для `/admin` заданы в `public/_headers`.
@@ -31,6 +31,7 @@
 | `CONVERSATIONS` | Durable Object `Conversation` (SQLite), миграция `v1` | разговор: сводка, окно, протокол пар, факты, индекс поиска, будильник удаления (ADR-0005, ADR-0008) |
 | `SETTINGS` | Durable Object `Settings` (SQLite), миграция `v2` | настройки и промпты, журнал изменений, образцы точности подсчёта; один объект `global` (ADR-0006, ADR-0009) |
 | `SETTINGS_RATE_LIMITER` | Rate Limiting, 10 за 60 с | частота сохранений настроек по IP (FR-39) |
+| `SETTINGS_READ_RATE_LIMITER` | Rate Limiting, 60 за 60 с | частота чтений настроек по IP, общая на три адреса (FR-126) |
 
 Промпты из `src/prompts/` подключаются как текстовые модули правилом `[[rules]]` и служат значениями по умолчанию. Таблица словаря токенизатора `src/platform/tokenizer/vendor/llama4/tokenizer-table.bin` подключается правилом `Data` как `ArrayBuffer` (ADR-0007). Она строится из `tokenizer.model` Meta (`meta-llama/llama-models`, `models/llama4/tokenizer.model`, SHA-256 `d0bdbaf59b0762c8c807617e2d8ea51420eb1b1de266df2495be755c8e0ed6ed`) скриптом `scripts/build-tokenizer-table.js`; `npm run check` сверяет хеш словаря и таблицу, модульный тест — хеш таблицы (TM-025). Воркер со словарём — 6,4 МБ без сжатия (лимит 64 МБ, NFR-20).
 

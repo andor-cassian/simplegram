@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.5.0
+  version: 3.6.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -33,6 +33,9 @@ info:
     Этап 10 (docs/specs/agent-loop.md): агентный цикл и инструмент `search_history`. Версия 3.5.0,
     совместимо: необязательный параметр `historySearches`; `recallTokens` теперь общий бюджет
     результатов поиска на сообщение. Запросы и ответы чата не меняются (FR-121).
+
+    Версия 3.6.0 (docs/specs/admin.md, FR-126), совместимо: чтение настроек ограничено по частоте —
+    ответ 429 у трёх операций чтения, у `/api/v1/settings` ещё и 503. Успешные ответы не меняются.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -275,7 +278,8 @@ paths:
       description: |
         Лимит длины сообщения и срок хранения разговора — для счётчика у поля ввода, строки об ИИ
         и описания обработки данных (FR-40, FR-49). Если операция недоступна, страница использует значения
-        по умолчанию 1200 символов и 7 дней (AC-51). Ограничения частоты нет, модель не вызывается.
+        по умолчанию 1200 символов и 7 дней (AC-51). Модель не вызывается. Частота ограничена: 60 чтений
+        за 60 с с одного IP-адреса, счётчик общий для трёх операций чтения настроек (FR-126).
       x-side-effects: none
       security: []
       responses:
@@ -296,8 +300,19 @@ paths:
                     maxMessageLength: 1200
                     maxMessageTokens: 400
                     retentionDays: 7
+        '429':
+          $ref: '#/components/responses/SettingsReadRateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          description: Проверка частоты не работает. Код `SETTINGS_UNAVAILABLE` (FR-126).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/admin/settings:
     get:
       operationId: getAdminSettings
@@ -305,7 +320,8 @@ paths:
       description: |
         Действующие параметры и промпты, значения по умолчанию (промпты — файлы src/prompts/web-chat/),
         границы параметров, параметры только для чтения и 20 последних записей журнала изменений
-        (FR-29…FR-34, FR-38). Модель не вызывается, ограничения частоты нет.
+        (FR-29…FR-34, FR-38). Модель не вызывается. Частота ограничена: 60 чтений за 60 с с одного
+        IP-адреса, счётчик общий для трёх операций чтения настроек (FR-126).
 
         Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
       x-side-effects: none
@@ -322,6 +338,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminSettings'
+        '429':
+          $ref: '#/components/responses/SettingsReadRateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -464,7 +482,8 @@ paths:
         считается при чтении по действующему порогу. Образец — три числа без текста, идентификатора
         разговора и IP-адреса. Образцы пишет сервер после ответа посетителю; изменяющей операции нет.
 
-        Модель не вызывается, ограничения частоты нет, пагинации нет (не больше 100 образцов).
+        Модель не вызывается, пагинации нет (не больше 100 образцов). Частота ограничена: 60 чтений за
+        60 с с одного IP-адреса, счётчик общий для трёх операций чтения настроек (FR-126).
         Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
       x-side-effects: none
       security: []
@@ -501,6 +520,8 @@ paths:
                     driftWarningPercent: 3
                     withinThreshold: 0
                     updatedAt: null
+        '429':
+          $ref: '#/components/responses/SettingsReadRateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -539,6 +560,22 @@ components:
       schema:
         $ref: '#/components/schemas/IdempotencyKey'
   responses:
+    SettingsReadRateLimited:
+      description: |
+        Больше 60 чтений настроек за 60 с с этого IP-адреса. Код `RATE_LIMITED` (FR-126).
+        Хранилище настроек не вызывается.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Retry-After:
+          description: Через сколько секунд можно повторить запрос.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     InvalidConversationId:
       description: Неверный формат `conversationId`. Код `VALIDATION_ERROR`.
       headers:
