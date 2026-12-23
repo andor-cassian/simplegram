@@ -59,7 +59,7 @@ C4Container
 
 ```text
 src/workers/simplegram/
-  wrangler.toml          имя simplegram, assets, привязки AI, MESSAGE_RATE_LIMITER, SETTINGS_RATE_LIMITER, CONVERSATIONS и SETTINGS (Durable Objects), промпты как текст
+  wrangler.toml          имя simplegram, assets, привязки AI, MESSAGE_RATE_LIMITER, SETTINGS_RATE_LIMITER, SETTINGS_READ_RATE_LIMITER, CONVERSATIONS и SETTINGS (Durable Objects), промпты как текст
   index.js               Hono: маршруты и middleware (журнал, X-Request-Id, частота, ошибки); экспорт классов Conversation и Settings
   README.md
   public/                интерфейс: index.html (чат), admin.html (админка), styles/, scripts/, scripts/admin/, i18n/
@@ -91,7 +91,7 @@ src/contracts/llm/       chat-reply.schema.json, conversation-summary.schema.jso
 
 `GET /api/v1/conversations/{id}/messages` и `DELETE /api/v1/conversations/{id}` проходят `requestContext` без ограничения частоты (TM-011) и обращаются к тому же объекту; история не отдаёт разговор старше срока хранения из настроек.
 
-Админка (ADR-0006): `GET /api/v1/admin/settings` отдаёт настройки, границы, значения по умолчанию, параметры только для чтения и журнал. `PUT /api/v1/admin/settings` проходит `rateLimit` с привязкой `SETTINGS_RATE_LIMITER` (10 сохранений за 60 с), проверку тела и правила FR-30…FR-32, затем объект `Settings` в одной транзакции сверяет версию (иначе 409 SETTINGS_CONFLICT), записывает настройки и журнал. `GET /api/v1/admin/token-accuracy` отдаёт коэффициенты точности подсчёта по последним 100 образцам (ADR-0009). `GET /api/v1/settings` отдаёт странице чата длину сообщения и срок хранения. Входа нет до ДЗ 3, раздел 3 (TM-016).
+Админка (ADR-0006): `GET /api/v1/admin/settings` отдаёт настройки, границы, значения по умолчанию, параметры только для чтения и журнал. `PUT /api/v1/admin/settings` проходит `rateLimit` с привязкой `SETTINGS_RATE_LIMITER` (10 сохранений за 60 с), проверку тела и правила FR-30…FR-32, затем объект `Settings` в одной транзакции сверяет версию (иначе 409 SETTINGS_CONFLICT), записывает настройки и журнал. `GET /api/v1/admin/token-accuracy` отдаёт коэффициенты точности подсчёта по последним 100 образцам (ADR-0009). `GET /api/v1/settings` отдаёт странице чата длину сообщения и срок хранения. Три чтения настроек проходят общий `rateLimit` с привязкой `SETTINGS_READ_RATE_LIMITER` (60 за 60 с с IP, FR-126). Входа нет до ДЗ 3, раздел 3 (TM-016).
 
 ## DFD с границами доверия
 

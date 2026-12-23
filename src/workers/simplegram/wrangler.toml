@@ -38,6 +38,16 @@ namespace_id = "1002"
   limit = 10
   period = 60
 
+# FR-126 (TM-040): не более 60 чтений настроек за 60 с с одного IP-адреса. Отдельный счётчик, чтобы
+# открытия страниц не расходовали лимит сохранений.
+[[ratelimits]]
+name = "SETTINGS_READ_RATE_LIMITER"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
 # Промпты из src/prompts/ подключаются как текстовые модули (AI-03).
 [[rules]]
 type = "Text"
