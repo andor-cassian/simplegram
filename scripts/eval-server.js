@@ -1,9 +1,6 @@
 // Локальный wrangler dev с настоящей моделью для ручных проверок на модели (eval-*.js).
 // Хранилище — во временной папке, адрес — только 127.0.0.1 (FM-050): рабочий чат не трогается.
 // События журнала сервера (JSON-строки) собираются в logs.
-//
-// shortcut: eval-facts.js пока держит свою копию запуска сервера и отправки сообщений; перевести
-// его на этот модуль при следующем изменении скрипта.
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -140,6 +137,7 @@ export function startEvalServer(port, name) {
   const server = spawnServer(port, persist, logs);
   return {
     logs,
+    persist,
     ready: () => waitReady(base),
     saveSettings: (values) => saveSettings(base, values),
     send: (text, conversationId) => send(base, logs, text, conversationId),

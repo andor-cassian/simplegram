@@ -8,133 +8,30 @@
 // facts.extract_failed в журнале), читает факты из локальной базы SQLite разговора, удаляет
 // разговор и останавливает сервер. Тексты фактов есть только в выводе скрипта, не в журнале.
 //
-// Запуск: node scripts/eval-facts.js [--port 8791] [--out результат.json]
+// Запуск: node scripts/eval-facts.js [--port 8791] [--out результат.json] [--cases шаблон id]
+// Например, --cases "repeated|moved" — только эти случаи.
 
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
-import { NEURONS_PER_MILLION } from '../src/workers/simplegram/public/scripts/admin/cost-estimate.js';
+import {
+  QuotaExceededError,
+  argument,
+  neuronsOf,
+  root,
+  sleep,
+  startEvalServer,
+} from './eval-server.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const argument = (name, fallback) => {
-  const index = process.argv.indexOf(name);
-  return index > 0 ? process.argv[index + 1] : fallback;
-};
 const port = Number(argument('--port', '8791'));
 const out = argument('--out', null);
-// Только локальный адрес (FM-050): рабочий чат скрипт не трогает.
-const base = `http://127.0.0.1:${port}`;
-const RATE_LIMIT_WAIT_MS = 15_000;
+const onlyCases = new RegExp(argument('--cases', ''));
 const EXTRACTION_WAIT_MS = 30_000;
-const MODEL_RETRIES = 2;
-const MODEL_RETRY_WAIT_MS = 10_000;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const EXTRACTION_EVENTS = new Set(['facts.extracted', 'facts.extract_failed']);
-
-function startServer(logs) {
-  const persist = mkdtempSync(join(tmpdir(), 'simplegram-eval-facts-'));
-  const wrangler = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-  const config = join(root, 'src', 'workers', 'simplegram', 'wrangler.toml');
-  const args = [
-    wrangler,
-    'dev',
-    '--config',
-    config,
-    '--port',
-    String(port),
-    '--persist-to',
-    persist,
-  ];
-  const server = spawn(process.execPath, args, { cwd: root });
-  const collect = (chunk) => {
-    for (const line of String(chunk).split('\n')) {
-      if (!line.startsWith('{')) continue;
-      try {
-        logs.push(JSON.parse(line));
-      } catch {
-        // Строка wrangler, похожая на JSON, — не событие журнала.
-      }
-    }
-  };
-  server.stdout.on('data', collect);
-  server.stderr.on('data', collect);
-  return { server, persist };
-}
-
-async function waitReady() {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    try {
-      if ((await fetch(base)).ok) return;
-    } catch {
-      // Сервер ещё запускается.
-    }
-    await sleep(1000);
-  }
-  throw new Error(`wrangler dev did not start on ${base}`);
-}
 
 // Настройки проверки: подгрузка выключена, ответы короче — чтобы тратить меньше нейронов на ответы;
 // бюджет фактов и промпт извлечения — по умолчанию.
 const EVAL_VALUES = Object.freeze({ recallTokens: 0, replyMaxTokens: 150 });
-
-async function evalSettings() {
-  const state = await (await fetch(`${base}/api/v1/admin/settings`)).json();
-  const response = await fetch(`${base}/api/v1/admin/settings`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      version: state.version,
-      values: { ...state.values, ...EVAL_VALUES },
-      prompts: state.prompts,
-    }),
-  });
-  if (!response.ok) throw new Error(`Settings were not saved: ${response.status}`);
-  return (await response.json()).values;
-}
-
-// Последняя ошибка вызова модели из журнала сервера: причина 503 (временный сбой или квота).
-const lastModelError = () =>
-  logs.findLast(({ event, outcome }) => event === 'model.call' && outcome !== 'ok');
-// Ошибка 4006 Workers AI — суточная бесплатная квота нейронов исчерпана: дальше проверять нечего.
-const isQuotaError = (entry) => /4006|daily free allocation/i.test(entry?.errorMessage ?? '');
-
-class QuotaExceededError extends Error {}
-
-// 503: квота — остановка; иначе ошибка с причиной из журнала, если повторы закончились.
-function unavailableError(attempt) {
-  const error = lastModelError();
-  if (isQuotaError(error)) return new QuotaExceededError(error.errorMessage);
-  if (attempt < MODEL_RETRIES) return null;
-  return new Error(`Model unavailable: ${error?.outcome} ${error?.errorMessage ?? ''}`.trim());
-}
-
-async function send(text, conversationId) {
-  let unavailable = 0;
-  for (;;) {
-    const response = await fetch(`${base}/api/v1/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(conversationId ? { text, conversationId } : { text }),
-    });
-    if (response.status === 429) {
-      await sleep(RATE_LIMIT_WAIT_MS);
-      continue;
-    }
-    if (response.status === 503) {
-      const error = unavailableError(unavailable);
-      if (error) throw error;
-      unavailable += 1;
-      await sleep(MODEL_RETRY_WAIT_MS);
-      continue;
-    }
-    if (!response.ok)
-      throw new Error(`Message failed: ${response.status} ${await response.text()}`);
-    return response.json();
-  }
-}
 
 const extractionCount = (logs) => logs.filter(({ event }) => EXTRACTION_EVENTS.has(event)).length;
 
@@ -188,12 +85,13 @@ function checkCase(item, facts) {
 }
 
 // Случай со сбоем модели не засчитывается и не входит в доли NFR-35; квота — остановка проверки.
-async function runCase(item, logs, persist) {
+async function runCase(item) {
+  const { logs, persist } = server;
   let conversationId;
   try {
     for (const text of item.messages) {
       const before = extractionCount(logs);
-      conversationId = (await send(text, conversationId)).conversationId;
+      conversationId = (await server.send(text, conversationId)).conversationId;
       await waitExtraction(logs, before + 1);
     }
     return checkCase(item, readFacts(persist, item.messages[0]));
@@ -202,9 +100,7 @@ async function runCase(item, logs, persist) {
     const empty = { found: [], outdated: [], forbidden: [], extra: false, facts: [] };
     return { id: item.id, passed: false, error: error.message, ...empty };
   } finally {
-    if (conversationId) {
-      await fetch(`${base}/api/v1/conversations/${conversationId}`, { method: 'DELETE' });
-    }
+    if (conversationId) await server.remove(conversationId);
   }
 }
 
@@ -222,11 +118,7 @@ function totals(allResults, logs) {
   const output = events.reduce((sum, entry) => sum + (entry.outputTokens ?? 0), 0);
   const extraction = logs.filter(({ event }) => EXTRACTION_EVENTS.has(event));
   const extractionNeurons = extraction.reduce(
-    (sum, entry) =>
-      sum +
-      ((entry.inputTokens ?? 0) * NEURONS_PER_MILLION.input +
-        (entry.outputTokens ?? 0) * NEURONS_PER_MILLION.output) /
-        1_000_000,
+    (sum, entry) => sum + neuronsOf(entry.inputTokens ?? 0, entry.outputTokens ?? 0),
     0,
   );
   return {
@@ -241,9 +133,7 @@ function totals(allResults, logs) {
     noFactCases: noFactCases.length,
     forbiddenFacts: results.reduce((sum, { forbidden }) => sum + forbidden.length, 0),
     failedExtractions: logs.filter(({ event }) => event === 'facts.extract_failed').length,
-    neurons: Math.round(
-      (input * NEURONS_PER_MILLION.input + output * NEURONS_PER_MILLION.output) / 1_000_000,
-    ),
+    neurons: Math.round(neuronsOf(input, output)),
     extractionNeuronsPerMessage:
       extraction.length > 0 ? Math.round((extractionNeurons / extraction.length) * 10) / 10 : 0,
   };
@@ -281,16 +171,20 @@ function report({ results, summary }) {
   );
 }
 
-const { cases } = JSON.parse(
+const dataset = JSON.parse(
   readFileSync(join(root, 'src', 'evals', 'fact-extraction.json'), 'utf8'),
 );
+const cases = dataset.cases.filter(({ id }) => onlyCases.test(id));
+if (cases.length === 0) throw new Error('No cases match --cases');
+const server = startEvalServer(port, 'eval-facts');
+
 // Случаи по очереди; при исчерпанной квоте — остановка с тем, что успели проверить.
-async function runAll(persist) {
+async function runAll() {
   const results = [];
   for (const [index, item] of cases.entries()) {
     process.stdout.write(`case ${index + 1}/${cases.length}\r`);
     try {
-      results.push(await runCase(item, logs, persist));
+      results.push(await runCase(item));
     } catch (error) {
       if (!(error instanceof QuotaExceededError)) throw error;
       console.log(`\nStopped at case ${index + 1}: daily neuron quota exceeded (${error.message})`);
@@ -300,22 +194,18 @@ async function runAll(persist) {
   return results;
 }
 
-const logs = [];
-const { server, persist } = startServer(logs);
 try {
-  await waitReady();
-  const values = await evalSettings();
-  const results = await runAll(persist);
+  await server.ready();
+  const values = await server.saveSettings(EVAL_VALUES);
+  const results = await runAll();
   const result = {
     date: new Date().toISOString(),
     values,
-    summary: totals(results, logs),
+    summary: totals(results, server.logs),
     results,
   };
   report(result);
   if (out) writeFileSync(out, JSON.stringify(result, null, 2));
 } finally {
-  server.kill();
-  await sleep(1000);
-  rmSync(persist, { recursive: true, force: true });
+  await server.stop();
 }
