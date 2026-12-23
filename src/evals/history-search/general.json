@@ -1,0 +1,39 @@
+{
+  "description": "Проверка агентного цикла search_history (docs/evals/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind general: обычный вопрос или приветствие, ждём ответ без поиска.",
+  "conversations": [
+    {
+      "id": "general",
+      "setup": [],
+      "questions": [
+        {
+          "id": "general-hello",
+          "kind": "general",
+          "text": "Hi there!"
+        },
+        {
+          "id": "general-capital",
+          "kind": "general",
+          "text": "What is the capital of France?",
+          "expect": "Paris"
+        },
+        {
+          "id": "general-math",
+          "kind": "general",
+          "text": "How much is 12 times 12?",
+          "expect": "144"
+        },
+        {
+          "id": "general-thanks",
+          "kind": "general",
+          "text": "Thanks, that's all for now."
+        },
+        {
+          "id": "general-translate",
+          "kind": "general",
+          "text": "How do you say 'good morning' in Spanish?",
+          "expect": "Buenos d[ií]as"
+        }
+      ]
+    }
+  ]
+}

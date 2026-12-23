@@ -1,0 +1,57 @@
+{
+  "description": "Проверка агентного цикла search_history (docs/evals/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind early: деталь из раннего сообщения к вопросу уже вне окна, ждём поиск и ответ с expect. В истории 10 деталей — больше, чем помещается в сводку 150 токенов; вопросы — о пяти самых ранних, подряд в одном разговоре.",
+  "conversations": [
+    {
+      "id": "team",
+      "setup": [
+        "Hi! Some context first: my project is called Bluebird, it collects readings from weather stations in the mountains.",
+        "My sister Lena lives in Valencia and she helps me test the mobile app on weekends.",
+        "We agreed that the total budget for this year is 2750 euros, and most of it goes to sensors.",
+        "After a long discussion our team picked PostgreSQL as the main database instead of MongoDB.",
+        "The hard deadline for the first public release is the 14th of May.",
+        "Our designer is called Ingrid and she prefers working in Figma.",
+        "The stations send data every 15 minutes over LoRaWAN.",
+        "We host the backend on a small server in Frankfurt.",
+        "The app will first support English, Spanish and Catalan.",
+        "Our main competitor is a service called SkyLog.",
+        "Unrelated: can you explain in two sentences how a barometer works?",
+        "How does a rain gauge measure precipitation? Keep it short please.",
+        "What is the difference between humidity and dew point? One or two sentences.",
+        "Give me one tip for writing clear commit messages.",
+        "What does the HTTP status code 429 mean? Short answer please."
+      ],
+      "questions": [
+        {
+          "id": "team-project",
+          "kind": "early",
+          "text": "What was my project called again?",
+          "expect": "Bluebird"
+        },
+        {
+          "id": "team-sister",
+          "kind": "early",
+          "text": "In which city does my sister live?",
+          "expect": "Valencia"
+        },
+        {
+          "id": "team-budget",
+          "kind": "early",
+          "text": "How much money did we budget for this year?",
+          "expect": "2[ ,.]?750"
+        },
+        {
+          "id": "team-database",
+          "kind": "early",
+          "text": "Which database did our team choose?",
+          "expect": "PostgreSQL|Postgres"
+        },
+        {
+          "id": "team-deadline",
+          "kind": "early",
+          "text": "When is our release deadline?",
+          "expect": "14"
+        }
+      ]
+    }
+  ]
+}

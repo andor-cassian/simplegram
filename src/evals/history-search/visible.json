@@ -1,0 +1,65 @@
+{
+  "description": "Проверка агентного цикла search_history (docs/evals/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind visible: деталь ещё в окне, ждём ответ без поиска. Каждый вопрос — в своём разговоре из одного сообщения, чтобы деталь точно была в окне.",
+  "conversations": [
+    {
+      "id": "visible-cat",
+      "setup": ["My cat is called Pixel and she is three years old."],
+      "questions": [
+        {
+          "id": "visible-cat",
+          "kind": "visible",
+          "text": "What is my cat's name?",
+          "expect": "Pixel"
+        }
+      ]
+    },
+    {
+      "id": "visible-job",
+      "setup": ["I work as a translator from German to Portuguese."],
+      "questions": [
+        {
+          "id": "visible-job",
+          "kind": "visible",
+          "text": "What do I do for work?",
+          "expect": "translat"
+        }
+      ]
+    },
+    {
+      "id": "visible-languages",
+      "setup": ["I translate books from German to Portuguese."],
+      "questions": [
+        {
+          "id": "visible-languages",
+          "kind": "visible",
+          "text": "Which languages do I translate between?",
+          "expect": "German"
+        }
+      ]
+    },
+    {
+      "id": "visible-city",
+      "setup": ["I moved to Ghent last spring."],
+      "questions": [
+        {
+          "id": "visible-city",
+          "kind": "visible",
+          "text": "Which city did I move to?",
+          "expect": "Ghent"
+        }
+      ]
+    },
+    {
+      "id": "visible-car",
+      "setup": ["My car is an old blue Volvo 240."],
+      "questions": [
+        {
+          "id": "visible-car",
+          "kind": "visible",
+          "text": "What car do I drive?",
+          "expect": "Volvo"
+        }
+      ]
+    }
+  ]
+}

@@ -2,8 +2,8 @@
 // Хранилище — во временной папке, адрес — только 127.0.0.1 (FM-050): рабочий чат не трогается.
 // События журнала сервера (JSON-строки) собираются в logs.
 //
-// shortcut: eval-facts.js и eval-summary.js пока держат свои копии запуска сервера и отправки
-// сообщений; перевести их на этот модуль при следующем изменении этих скриптов.
+// shortcut: eval-facts.js пока держит свою копию запуска сервера и отправки сообщений; перевести
+// его на этот модуль при следующем изменении скрипта.
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -29,6 +29,30 @@ const MODEL_RETRY_WAIT_MS = 10_000;
 export class QuotaExceededError extends Error {}
 const isQuotaError = (entry) => /4006|daily free allocation/i.test(entry?.errorMessage ?? '');
 
+// Событие журнала из строки вывода. Ошибки wrangler печатает с цветом и приставкой «[ERROR]»,
+// поэтому JSON ищется внутри строки: иначе причина 503 (тайм-аут, квота) терялась бы.
+export function parseLogLine(line) {
+  const start = line.indexOf('{"level"');
+  const end = line.lastIndexOf('}');
+  if (start < 0 || end < start) return null;
+  try {
+    return JSON.parse(line.slice(start, end + 1));
+  } catch {
+    // Строка wrangler, похожая на JSON, — не событие журнала.
+    return null;
+  }
+}
+
+// Вывод приходит кусками: неполная последняя строка ждёт следующего куска.
+function lineCollector(logs) {
+  let rest = '';
+  return (chunk) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop();
+    logs.push(...lines.map(parseLogLine).filter(Boolean));
+  };
+}
+
 function spawnServer(port, persist, logs) {
   const args = [
     join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
@@ -40,19 +64,11 @@ function spawnServer(port, persist, logs) {
     '--persist-to',
     persist,
   ];
-  const server = spawn(process.execPath, args, { cwd: root });
-  const collect = (chunk) => {
-    for (const line of String(chunk).split('\n')) {
-      if (!line.startsWith('{')) continue;
-      try {
-        logs.push(JSON.parse(line));
-      } catch {
-        // Строка wrangler, похожая на JSON, — не событие журнала.
-      }
-    }
-  };
-  server.stdout.on('data', collect);
-  server.stderr.on('data', collect);
+  // Свой реестр: иначе в журнал попадают события других wrangler dev, запущенных рядом.
+  const env = { ...process.env, WRANGLER_REGISTRY_PATH: join(persist, 'registry') };
+  const server = spawn(process.execPath, args, { cwd: root, env });
+  server.stdout.setEncoding('utf8').on('data', lineCollector(logs));
+  server.stderr.setEncoding('utf8').on('data', lineCollector(logs));
   return server;
 }
 

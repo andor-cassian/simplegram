@@ -1,0 +1,57 @@
+{
+  "description": "Проверка агентного цикла search_history (docs/evals/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind early: деталь из раннего сообщения к вопросу уже вне окна, ждём поиск и ответ с expect. В истории 10 деталей — больше, чем помещается в сводку 150 токенов; вопросы — о пяти самых ранних, подряд в одном разговоре.",
+  "conversations": [
+    {
+      "id": "trip",
+      "setup": [
+        "I'm planning a trip. My flight number is LX 318 and it leaves on a Friday morning.",
+        "I booked a small hotel called Casa Verde, near the old harbour.",
+        "My friend Tomasz is allergic to peanuts, so we must avoid them in restaurants.",
+        "I want to bring my old film camera, a Pentax K1000.",
+        "We will rent a car from a company called Rodamar for four days.",
+        "We plan a boat tour on Sunday that starts at 9 in the morning.",
+        "My travel insurance is with a company called Safeway Travel.",
+        "The museum we want to visit is closed on Mondays.",
+        "Tomasz wants to try grilled sardines at least once.",
+        "We will take the train from the airport to the city centre.",
+        "Unrelated question: what is a good way to keep bread fresh for several days?",
+        "How long should I boil an egg for a soft yolk? Short answer.",
+        "What is the capital of Australia?",
+        "Explain in one sentence what a time zone is.",
+        "Give me one tip for packing a small suitcase."
+      ],
+      "questions": [
+        {
+          "id": "trip-flight",
+          "kind": "early",
+          "text": "What was my flight number?",
+          "expect": "LX ?318"
+        },
+        {
+          "id": "trip-hotel",
+          "kind": "early",
+          "text": "Which hotel did I book?",
+          "expect": "Casa Verde"
+        },
+        {
+          "id": "trip-allergy",
+          "kind": "early",
+          "text": "What is my friend Tomasz allergic to?",
+          "expect": "peanut"
+        },
+        {
+          "id": "trip-camera",
+          "kind": "early",
+          "text": "Which camera did I want to bring?",
+          "expect": "Pentax|K1000"
+        },
+        {
+          "id": "trip-car",
+          "kind": "early",
+          "text": "From which company are we renting the car?",
+          "expect": "Rodamar"
+        }
+      ]
+    }
+  ]
+}
