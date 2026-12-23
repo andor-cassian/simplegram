@@ -28,3 +28,10 @@ npm run test:acceptance  # медленнее: сам запускает wrangle
 ## Выпуск
 
 Выпуск выполняется из GitHub Actions после слияния pull request в `main` (ADR-0003). Нужны секреты репозитория `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`.
+
+Токен для выпуска (TM-004):
+
+1. Cloudflare → API tokens → Create token → Start from scratch → Account policy. Выбрать свой аккаунт, а не All accounts, и одно право **Workers Scripts: Edit**. Шаблон «Edit Cloudflare Workers» не использовать: он даёт лишние права. Global API Key не использовать: он открывает весь аккаунт.
+2. Задать срок действия, например 1 год, и напоминание о замене. После окончания срока выпуск перестанет работать, сайт продолжит.
+3. GitHub → Settings → Secrets and variables → Actions: вставить токен в `CLOUDFLARE_API_TOKEN`.
+4. Actions → Deploy → Run workflow на `main`. Когда выпуск прошёл, удалить прежний токен в Cloudflare.
