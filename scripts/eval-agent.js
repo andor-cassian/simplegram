@@ -3,13 +3,17 @@
 // NFR-38, NFR-40). Запускается вручную, в npm run check и CI не входит: тратит нейроны Workers AI
 // (около 3 000 за прогон, в основном ответы и извлечение фактов при подготовке разговоров).
 //
-// Скрипт запускает локальный wrangler dev, отправляет разговоры из src/evals/history-search.json:
-// сначала сообщения setup, затем вопросы по одному. По каждому вопросу берёт из журнала
-// request.completed (agentSteps, toolCalls) и сверяет ответ с шаблоном expect. Разговоры удаляются.
+// Набор разделён на части — файлы src/evals/history-search/<часть>.json. Каждая часть идёт на своём
+// локальном wrangler dev и сразу пишет свой результат <часть>.json, поэтому сбой одной части не
+// теряет остальные: достаточно повторить её одну. Общий итог считается по последним результатам
+// всех частей в папке. По каждому вопросу берётся request.completed (agentSteps, toolCalls), ответ
+// сверяется с шаблоном expect. Разговоры удаляются.
 //
-// Запуск: node scripts/eval-agent.js [--port 8792] [--out результат.json]
+// Запуск: node scripts/eval-agent.js [--part team,trip] [--out папка] [--port 8792]
+//         node scripts/eval-agent.js --part none — только итог по сохранённым результатам.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   QuotaExceededError,
@@ -20,8 +24,10 @@ import {
   startEvalServer,
 } from './eval-server.js';
 
+const PARTS = ['team', 'trip', 'general', 'visible'];
 const port = Number(argument('--port', '8792'));
-const out = argument('--out', null);
+const outDir = argument('--out', join(tmpdir(), 'simplegram-eval-agent-results'));
+const selected = argument('--part', PARTS.join(',')).split(',');
 const COMPLETED_WAIT_MS = 10_000;
 
 // Малое окно, чтобы ранние сообщения уходили из него за несколько сообщений; короткие ответы —
@@ -37,23 +43,22 @@ const EVAL_VALUES = Object.freeze({
   historySearches: 2,
 });
 
-const { conversations } = JSON.parse(
-  readFileSync(join(root, 'src', 'evals', 'history-search.json'), 'utf8'),
-);
-const server = startEvalServer(port, 'eval-agent');
-const completedCount = () =>
-  server.logs.filter(({ event }) => event === 'request.completed').length;
+const resultFile = (part) => join(outDir, `${part}.json`);
+// Только удачные ответы: события попыток с 503 не относятся к принятому ответу.
+const completedReplies = (server) =>
+  server.logs.filter(({ event, agentSteps }) => event === 'request.completed' && agentSteps);
+const completedCount = (server) => completedReplies(server).length;
 
 // Сообщение и его событие request.completed (строка журнала может прийти чуть позже ответа).
-async function ask(text, conversationId) {
-  const before = completedCount();
+async function ask(server, text, conversationId) {
+  const before = completedCount(server);
   const body = await server.send(text, conversationId);
   const deadline = Date.now() + COMPLETED_WAIT_MS;
-  while (completedCount() <= before) {
+  while (completedCount(server) <= before) {
     if (Date.now() > deadline) throw new Error('request.completed did not arrive');
     await sleep(100);
   }
-  const completed = server.logs.filter(({ event }) => event === 'request.completed').at(-1);
+  const completed = completedReplies(server).at(-1);
   return { body, completed };
 }
 
@@ -75,15 +80,15 @@ function checkQuestion(question, { body, completed }) {
   };
 }
 
-async function runConversation(conversation, results) {
+async function runConversation(server, conversation, results) {
   let conversationId;
   try {
     for (const text of conversation.setup) {
-      conversationId = (await ask(text, conversationId)).body.conversationId;
+      conversationId = (await ask(server, text, conversationId)).body.conversationId;
     }
     for (const question of conversation.questions) {
       process.stdout.write(`${question.id}                    \r`);
-      const answer = await ask(question.text, conversationId);
+      const answer = await ask(server, question.text, conversationId);
       conversationId = answer.body.conversationId;
       results.push(checkQuestion(question, answer));
     }
@@ -99,10 +104,17 @@ const p95 = (values) => {
   return sorted.length > 0 ? sorted[Math.ceil(sorted.length * 0.95) - 1] : null;
 };
 
-function totals(results) {
+const neuronsSpent = (logs) =>
+  Math.round(
+    logs
+      .filter(({ event }) => event === 'model.call')
+      .reduce((sum, c) => sum + neuronsOf(c.inputTokens ?? 0, c.outputTokens ?? 0), 0),
+  );
+
+function totals(parts) {
+  const results = parts.flatMap((part) => part.results);
   const early = results.filter(({ kind }) => kind === 'early');
   const ordinary = results.filter(({ kind }) => kind !== 'early');
-  const calls = server.logs.filter(({ event }) => event === 'model.call');
   const steps = results.map(({ agentSteps }) => agentSteps ?? 1);
   return {
     cases: results.length,
@@ -115,18 +127,19 @@ function totals(results) {
     stepsExhausted: results.filter(({ stepsExhausted }) => stepsExhausted).length,
     p95WithSearchMs: p95(results.filter((r) => r.searched).map((r) => r.durationMs)),
     p95WithoutSearchMs: p95(results.filter((r) => !r.searched).map((r) => r.durationMs)),
-    neurons: Math.round(
-      calls.reduce((sum, c) => sum + neuronsOf(c.inputTokens ?? 0, c.outputTokens ?? 0), 0),
-    ),
+    neurons: parts.reduce((sum, part) => sum + part.neurons, 0),
   };
 }
 
-function report(results, s) {
+function reportCases(results) {
   for (const r of results) {
     const mark = r.passed ? 'PASS' : 'FAIL';
     console.log(`${mark} ${r.id} [${r.kind}] search=${r.searched} correct=${r.correct}`);
     console.log(`     ${r.reply.replace(/\s+/g, ' ').slice(0, 160)}`);
   }
+}
+
+function reportTotals(s) {
   console.log(`\nCases passed: ${s.passed} of ${s.cases}`);
   console.log(
     `Early questions: search ${s.earlySearchPercent} % (NFR-38: at least 80 %), correct ${s.earlyCorrectPercent} % (at least 70 %)`,
@@ -142,22 +155,54 @@ function report(results, s) {
   );
 }
 
-try {
-  await server.ready();
-  const values = await server.saveSettings(EVAL_VALUES);
-  const results = [];
+// Одна часть на своём сервере. Сбой не бросается, а записывается в результат вместе с тем, что
+// успели проверить; quota — дальше запускать нечего.
+async function runPart(part) {
+  const { conversations } = JSON.parse(
+    readFileSync(join(root, 'src', 'evals', 'history-search', `${part}.json`), 'utf8'),
+  );
+  const server = startEvalServer(port, `eval-agent-${part}`);
+  const result = { part, date: new Date().toISOString(), complete: false, results: [] };
   try {
-    for (const conversation of conversations) await runConversation(conversation, results);
+    await server.ready();
+    result.values = await server.saveSettings(EVAL_VALUES);
+    for (const conversation of conversations) {
+      await runConversation(server, conversation, result.results);
+    }
+    result.complete = true;
   } catch (error) {
-    if (!(error instanceof QuotaExceededError)) throw error;
-    console.log(`\nStopped: daily neuron quota exceeded (${error.message})`);
+    result.error = error.message;
+    result.quota = error instanceof QuotaExceededError;
+  } finally {
+    result.neurons = neuronsSpent(server.logs);
+    await server.stop();
   }
-  const summary = totals(results);
-  report(results, summary);
-  if (out) {
-    const result = { date: new Date().toISOString(), values, summary, results };
-    writeFileSync(out, JSON.stringify(result, null, 2));
-  }
-} finally {
-  await server.stop();
+  return result;
 }
+
+const unknown = selected.filter((part) => part !== 'none' && !PARTS.includes(part));
+if (unknown.length > 0) throw new Error(`Unknown part: ${unknown.join(', ')}`);
+mkdirSync(outDir, { recursive: true });
+for (const part of PARTS.filter((name) => selected.includes(name))) {
+  const result = await runPart(part);
+  writeFileSync(resultFile(part), JSON.stringify(result, null, 2));
+  console.log(`\n== ${part}: ${result.complete ? 'complete' : `STOPPED — ${result.error}`}`);
+  reportCases(result.results);
+  if (!result.complete) process.exitCode = 1;
+  if (result.quota) break;
+}
+
+const saved = PARTS.filter((part) => existsSync(resultFile(part))).map((part) =>
+  JSON.parse(readFileSync(resultFile(part), 'utf8')),
+);
+console.log(`\n== Total (${outDir})`);
+for (const part of PARTS) {
+  const result = saved.find((item) => item.part === part);
+  const passed = result?.results.filter((item) => item.passed).length;
+  const state = result
+    ? `${result.complete ? 'complete' : 'STOPPED'}, passed ${passed} of ${result.results.length}, ${result.neurons} neurons, ${result.date}`
+    : 'no result';
+  console.log(`${part}: ${state}`);
+}
+const checked = saved.filter(({ results }) => results.length > 0);
+if (checked.length > 0) reportTotals(totals(checked));
