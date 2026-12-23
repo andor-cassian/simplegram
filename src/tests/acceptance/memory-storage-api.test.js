@@ -112,6 +112,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
     expect(body.messages[0].text).toBe(PROJECT);
   });
 
+  // Больше 100 сообщений подряд: на сервере CI дольше 5 с. Тайм-аут — с разрешения инженера 2026-12-23.
   it('AC-77 New chat удаляет пары, факты и индекс', async () => {
     const id = await conversationWithFact();
     await chat(scriptedAi(), numbered(5, 120), id);
@@ -121,7 +122,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
 
     expect(await userTables(id)).toEqual([]);
     await expectProblem(await history(id), 404, 'CONVERSATION_NOT_FOUND');
-  });
+  }, 20_000);
 
   it('AC-78 срок хранения истёк, а будильник не сработал: 404 и память удалена', async () => {
     const id = await conversationWithFact();
@@ -141,6 +142,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
     expect(await userTables(id)).toEqual([]);
   });
 
+  // Больше 100 сообщений подряд: на сервере CI дольше 5 с. Тайм-аут — с разрешения инженера 2026-12-23.
   it('AC-79 повтор с тем же Idempotency-Key находит ответ за пределами последних 100 пар', async () => {
     const key = crypto.randomUUID();
     const id = await chat(scriptedAi(), ['question 001']);
@@ -164,7 +166,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
     expect(await repeated.json()).toMatchObject({ reply: 'Answer for K' });
     expect(ai.run).not.toHaveBeenCalled();
     expect(await pairCount(id)).toBe(150);
-  });
+  }, 20_000);
 });
 
 // Этап 10 (AC-74, AC-75 изменены с разрешения инженера 2026-12-21, docs/specs/agent-loop.md):
