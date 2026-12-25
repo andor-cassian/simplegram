@@ -1,7 +1,8 @@
 // Приёмочные тесты API этапа 10: агентный цикл и инструмент search_history (US-28…US-31).
 // Спецификация: docs/specs/agent-loop.md, ADR-0012. Критерии утверждены инженером 2026-12-21.
 // Изменять только по явному запросу инженера (DEV-03). AC-134 и AC-137 — в Playwright
-// (admin-history-search.spec.js), AC-138 — eval на настоящей модели (scripts/eval-agent.js).
+// (admin-history-search.spec.js). AC-127, AC-128: инструмент есть, только когда есть что искать
+// (FR-133), изменено с разрешения инженера 2026-12-25. AC-138 — eval на настоящей модели (scripts/eval-agent.js).
 
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
@@ -136,9 +137,9 @@ describe('US-30. Поиск ограничен и не ломает ответ',
   });
 
   it('AC-127 ничего не найдено: модель получает «No matches.»', async () => {
-    const id = await chat(scriptedAi(), ['question 01']);
+    const id = await earlyProject();
     const ai = scriptedAi({
-      replies: [modelSearch('Bluebird'), modelAnswer('I do not remember.')],
+      replies: [modelSearch('Falcon'), modelAnswer('I do not remember.')],
     });
 
     await chat(ai, [QUESTION], id);
@@ -150,10 +151,11 @@ describe('US-30. Поиск ограничен и не ломает ответ',
     ['другой инструмент', modelText('{"name": "delete_history", "parameters": {"query": "x"}}')],
     ['search_history без query', { response: { action: 'search_history' }, usage: {} }],
   ])('AC-128 неверный вызов (%s): поиска нет, «Invalid call», шаг засчитан', async (_, step) => {
+    const id = await earlyProject();
     const ai = scriptedAi({ replies: [step, modelAnswer('ok')] });
     const log = captureLog();
 
-    await chat(ai, [QUESTION]);
+    await chat(ai, [QUESTION], id);
 
     expect(searchResults(replyInputs(ai)[1])[0].content).toContain('Invalid call: ');
     expect(toolEvents(log)).toMatchObject([{ step: 1, hits: 0, outcome: 'invalid' }]);

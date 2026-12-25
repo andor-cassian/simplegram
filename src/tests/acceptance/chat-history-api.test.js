@@ -134,7 +134,8 @@ describe('US-07. Бюджет, хранение и журнал', () => {
     await expectProblem(await history(id), 404, 'CONVERSATION_NOT_FOUND');
   });
 
-  it('AC-34 журнал содержит вызовы fold и reply без текста, сводки и идентификатора', async () => {
+  // Сжатие идёт после ответа (FR-127, изменено с разрешения инженера 2026-12-25).
+  it('AC-34 журнал содержит вызовы reply и fold без текста, сводки и идентификатора', async () => {
     const summary = 'Secret summary text that must stay out of logs.';
     // 10 пар по ~418 токенов больше окна 4 000: на 11-м вопросе — фолд.
     const id = await chat(
@@ -156,7 +157,7 @@ describe('US-07. Бюджет, хранение и журнал', () => {
     const lines = log.mock.calls.map(([line]) => line);
     const events = lines.map((line) => JSON.parse(line));
     const modelCalls = events.filter((event) => event.callKind);
-    expect(modelCalls.map((event) => event.callKind)).toEqual(['fold', 'reply']);
+    expect(modelCalls.map((event) => event.callKind)).toEqual(['reply', 'fold']);
     for (const call of modelCalls) {
       expect(call).toMatchObject({ outcome: 'ok' });
       expect(call.inputTokens).toBeGreaterThan(0);

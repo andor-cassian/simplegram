@@ -1,66 +1,30 @@
-// Сценарий «ответить в разговоре» (FR-10, FR-17…FR-20, ADR-0005): проверить вопрос, при
-// необходимости сжать память (компактинг или фолд), спросить модель, проверить ответы схемами.
-// Хранилище здесь не трогается: сценарий получает разговор и возвращает новое состояние,
-// сохраняет его вызывающий код. Сбой на любом шаге — исключение, разговор не меняется (FR-20).
-// Длины — в токенах (ADR-0007): токенизатор приходит зависимостью, в запасном режиме — оценка.
-// Этап 6 (ADR-0008): вызов сводки возвращает ещё и факты; после сжатия памяти сценарий ищет в
-// долговременной памяти (зависимость recall) и добавляет найденное блоком «Из памяти».
+// Сценарий «ответить в разговоре» (FR-10, ADR-0005): проверить вопрос, собрать промпт, спросить
+// модель, проверить ответ схемой. Хранилище здесь не трогается: сценарий получает разговор и
+// возвращает новое состояние, сохраняет его вызывающий код. Сбой — исключение, разговор не
+// меняется (FR-20). Длины — в токенах (ADR-0007), в запасном режиме — оценка.
 // Этап 7 (ADR-0009): для сравнения с фактом модели — грубая оценка того же промпта и
-// usage.prompt_tokens последнего вызова ответа, без фолда и повторов (FR-73, FR-74).
+// usage.prompt_tokens последнего вызова ответа, без повторов (FR-73, FR-74).
 // Этап 9 (ADR-0011): блок закреплённых фактов в каждом промпте (FR-93) и в размере промпта для выбора
-// шага (FR-94); сводка получает факты блока и больше их не извлекает (FR-101); подгрузка не
-// повторяет факты блока (FR-95). Факты извлекает отдельный сценарий extract-facts.js после ответа.
-// Этап 10 (ADR-0012): автоматической подгрузки нет — ответ идёт агентным циклом agent-loop.js,
-// модель сама вызывает search_history (FR-111…FR-117).
+// шага (FR-94). Факты извлекает отдельный сценарий extract-facts.js после ответа.
+// Этап 10 (ADR-0012): ответ идёт агентным циклом agent-loop.js, модель сама вызывает search_history.
+// ADR-0013: память сжимает compress-memory.js в фоне после ответа. Здесь только выбирается шаг
+// сжатия; промпт больше бюджета собирается из самых новых пар (FR-127, FR-129).
 
-import { conversationSummarySchema } from '../../../../../contracts/generated/conversation-summary.js';
 import { estimateTokens } from '../../../../../platform/tokenizer/estimate.js';
 import {
-  MEMORY_STEP,
   buildReplyMessages,
-  buildSummaryMessages,
   memoryDecision,
   messageTokens,
   messagesTokens,
+  newestFittingPairs,
   pairTokens,
   replyPromptTokens,
-  splitForStep,
   summaryTokens,
 } from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { assertValidMessageText, normalizeMessageText } from '../domain/message-text.js';
 import { selectPinned } from '../domain/pinned-facts.js';
 import { answerWithTools, joinPrompts } from './agent-loop.js';
-import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
-import { parseOutput } from './model-output.js';
-
-// Сводка проверяется по схеме; лишние поля ответа (facts этапа 6) не нужны и игнорируются (FR-101).
-function parseSummary(output) {
-  const data = parseOutput(output);
-  const summary = conversationSummarySchema.shape.summary.safeParse(data?.summary);
-  if (!summary.success || !summary.data.trim()) return { value: null };
-  return { value: summary.data.trim() };
-}
-
-const PARSER_BY_KIND = {
-  [MEMORY_STEP.fold]: parseSummary,
-  [MEMORY_STEP.compact]: parseSummary,
-};
-
-// Вызов сводки с повтором при ответе не по схеме. usage накапливается по всем вызовам сообщения.
-async function askValid(kind, messages, { askModel, attempts }, usage) {
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const result = await askModel({ kind, messages });
-    if (!result.ok) throw Object.assign(new ModelUnavailableError(result.reason), { kind, usage });
-    usage.inputTokens += result.usage?.prompt_tokens ?? 0;
-    usage.outputTokens += result.usage?.completion_tokens ?? 0;
-    const parsed = PARSER_BY_KIND[kind](result.output);
-    // inputTokens — usage.prompt_tokens принятого вызова, без прежних попыток (FR-74, FM-038).
-    if (parsed.value)
-      return { ...parsed, attempts: attempt, inputTokens: result.usage?.prompt_tokens };
-  }
-  throw Object.assign(new ModelBadOutputError(attempts), { kind, usage });
-}
 
 // Пары и сводка, сохранённые до этапа 5, ещё без числа токенов: досчитываются один раз (FR-47).
 // counted — пары, посчитанные в этом запросе: их числа не сохраняются, если подсчёт был оценкой.
@@ -89,27 +53,6 @@ function forStorage({ summaryTokens: tokens, window }, counted, isExact) {
   };
 }
 
-async function compressMemory({ step, memory, pinned }, deps, usage) {
-  if (step === MEMORY_STEP.reply) return memory;
-  const { toSummarize, kept } = splitForStep(step, memory.window, deps.policy);
-  const summaryPrompt =
-    step === MEMORY_STEP.compact ? deps.prompts.compact : deps.prompts.summarize;
-  const messages = buildSummaryMessages({
-    summaryPrompt,
-    previousSummary: memory.summary,
-    pairs: toSummarize,
-    pinnedFacts: pinned.facts.map(({ text }) => text),
-  });
-  const { value } = await askValid(step, messages, deps, usage);
-  // Сводка обрезается по границе токена (FR-48).
-  const summary = deps.tokenizer.truncate(value, deps.policy.summaryLengthTokens);
-  return {
-    summary,
-    summaryTokens: summaryTokens(deps.tokenizer.count, summary),
-    window: kept,
-  };
-}
-
 // Ответ агентным циклом (FR-111…FR-117). Кроме ответа — грубая оценка промпта последнего шага
 // и фактическое число входных токенов принятого вызова по usage (FR-73, FR-74).
 async function answer({ question, memory, pinned }, deps, usage) {
@@ -134,6 +77,8 @@ const toolEnabled = (deps) =>
   (deps.policy.historySearches ?? 0) > 0 &&
   deps.policy.recallTokens > 0;
 
+const withoutTool = (deps) => ({ ...deps, searchHistory: undefined });
+
 // Выбор шага памяти (FR-83): результаты поиска в пороге — по наибольшему размеру.
 function decideStep(fixed, stored, deps) {
   const recallReserveTokens = toolEnabled(deps) ? deps.policy.recallTokens : 0;
@@ -151,13 +96,28 @@ const fixedParts = ({ pinned, question }, deps) => ({
   questionTokens: messageTokens(deps.tokenizer.count, question),
 });
 
+// Что входит в промпт. Инструмент предлагается, только если есть что искать: пары вне промпта или
+// факты вне блока (FR-133). Если часть пар в промпт не вошла, искать уже есть что — промпт
+// собирается заново с местом под инструмент.
+function planPrompt({ stored, pinned, question, hasHidden }, deps) {
+  const planDeps = hasHidden ? deps : withoutTool(deps);
+  const fixed = fixedParts({ pinned, question }, planDeps);
+  const recallTokens = toolEnabled(planDeps) ? planDeps.policy.recallTokens : 0;
+  const window = newestFittingPairs({ ...fixed, ...stored, recallTokens }, deps.policy);
+  if (!hasHidden && window.length < stored.window.length) {
+    return planPrompt({ stored, pinned, question, hasHidden: true }, deps);
+  }
+  return { fixed, deps: planDeps, memory: { ...stored, window } };
+}
+
 // conversation: { summary, summaryTokens?, window: [{ text, reply, tokens? }],
+//   hasOlderPairs?: есть пары старше окна,
 //   facts?: действующие факты от новых к старым [{ id, kind, text, tokens }] }.
-// deps: { askModel, tokenizer: { count, truncate }, prompts: { system, summarize, compact, … },
-//   attempts, policy?, searchHistory?, toolPrompt?, finalPrompt?, startedAt? }. Лимит сообщения
-// в токенах проверяет воркер до вызова (FR-49).
+// deps: { askModel, tokenizer: { count }, prompts: { system }, attempts, policy?, searchHistory?,
+//   toolPrompt?, finalPrompt?, startedAt? }. Лимит сообщения в токенах проверяет воркер (FR-49).
 // searchHistory(terms, { windowSize }) — поиск в памяти разговора вне окна, по релевантности:
 //   [{ source: 'fact' | 'pair', id?, seq?, text, reply?, tokens, createdAt?, firstPair? }].
+// → { reply, step — какое сжатие нужно после ответа, trimmedPairs, window с новой парой, … }.
 export async function replyInConversation(conversation, rawQuestion, dependencies) {
   const deps = { policy: MEMORY_POLICY, startedAt: Date.now(), ...dependencies };
   const question = normalizeMessageText(rawQuestion);
@@ -169,27 +129,28 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
   if (conversation.summary && conversation.summaryTokens === undefined) counted.add('summary');
   const stored = withTokens(conversation, count, counted);
   const pinned = selectPinned(conversation.facts ?? [], deps.policy.pinnedFactsTokens ?? 0, count);
-  const fixed = fixedParts({ pinned, question }, deps);
-  const decision = decideStep(fixed, stored, deps);
-  const { step } = decision;
-  const memory = await compressMemory({ step, memory: stored, pinned }, deps, usage);
-  if (step !== MEMORY_STEP.reply) counted.add('summary');
+  const hasHidden =
+    Boolean(conversation.hasOlderPairs) || (conversation.facts?.length ?? 0) > pinned.facts.length;
+  const plan = planPrompt({ stored, pinned, question, hasHidden }, deps);
+  const { fixed, memory } = plan;
+  const decision = decideStep(fixed, stored, plan.deps);
   const { reply, attempts, roughTokens, inputTokens, agent, calls } = await answer(
     { question, memory, pinned },
-    deps,
+    plan.deps,
     usage,
   );
   const pair = { text: question, reply, tokens: pairTokens(count, { text: question, reply }) };
   counted.add(pair);
   const saved = forStorage(
-    { summaryTokens: memory.summaryTokens, window: [...memory.window, pair] },
+    { summaryTokens: stored.summaryTokens, window: [...stored.window, pair] },
     counted,
     deps.tokenizer.exact !== false,
   );
 
   return {
     reply,
-    step,
+    step: decision.step,
+    trimmedPairs: stored.window.length - memory.window.length,
     memoryTrigger: decision.trigger,
     promptFillPercent: decision.fillPercent,
     attempts,
@@ -198,7 +159,7 @@ export async function replyInConversation(conversation, rawQuestion, dependencie
     promptTokens: replyPromptTokens({ ...fixed, ...memory, recallTokens: agent.toolTokens }),
     roughTokens,
     replyInputTokens: inputTokens,
-    summary: memory.summary,
+    summary: stored.summary,
     pinnedFacts: pinned.facts.length,
     pinnedFactsTokens: pinned.tokens,
     agent,

@@ -35,7 +35,8 @@ function scriptedModel(outputs) {
 
 const run = (askModel, extra = {}) =>
   replyInConversation(
-    { summary: '', window: [], facts: extra.facts ?? [] },
+    // Есть пары вне окна, поэтому инструмент доступен (FR-133).
+    { summary: '', window: [], hasOlderPairs: true, facts: extra.facts ?? [] },
     'What was my project?',
     {
       askModel,

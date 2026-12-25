@@ -233,6 +233,17 @@ export class ConversationTables {
     return true;
   }
 
+  // Состояние сейчас, без ожидания: нужно перед записью, потому что за время вызова модели его
+  // могли изменить сжатие, другое сообщение или удаление (FR-130, FR-131, FM-083).
+  current() {
+    return this.#readState();
+  }
+
+  // Итог сжатия или отметка о нём: только метаданные и окно (FR-130).
+  saveState({ meta, window }) {
+    this.#storage.transactionSync(() => this.#writeState(meta, window));
+  }
+
   // Сообщение одной транзакцией (FR-60). message: { meta, window, pair: { seq, text, reply,
   // tokens?, key?, createdAt? } }. → { rowsWritten }.
   saveMessage({ meta, window, pair }) {

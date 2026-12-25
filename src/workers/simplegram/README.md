@@ -28,7 +28,7 @@
 | `ASSETS` | Static Assets | файлы интерфейса |
 | `AI` | Workers AI | ответ модели (ADR-0004) |
 | `MESSAGE_RATE_LIMITER` | Rate Limiting, 10 за 60 с | ограничение частоты по IP (ADR-0002) |
-| `CONVERSATIONS` | Durable Object `Conversation` (SQLite), миграция `v1` | разговор: сводка, окно, протокол пар, факты, индекс поиска, будильник удаления (ADR-0005, ADR-0008) |
+| `CONVERSATIONS` | Durable Object `Conversation` (SQLite), миграция `v1` | разговор: сводка, окно, протокол пар, факты, индекс поиска, будильник сжатия и удаления (ADR-0005, ADR-0008, ADR-0013) |
 | `SETTINGS` | Durable Object `Settings` (SQLite), миграция `v2` | настройки и промпты, журнал изменений, образцы точности подсчёта; один объект `global` (ADR-0006, ADR-0009) |
 | `SETTINGS_RATE_LIMITER` | Rate Limiting, 10 за 60 с | частота сохранений настроек по IP (FR-39) |
 | `SETTINGS_READ_RATE_LIMITER` | Rate Limiting, 60 за 60 с | частота чтений настроек по IP, общая на три адреса (FR-126) |

@@ -33,7 +33,7 @@ afterEach(async () => {
 function captureLog() {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  return () =>
+  return (name = 'request.completed') =>
     log.mock.calls
       .map(([line]) => {
         try {
@@ -42,7 +42,7 @@ function captureLog() {
           return null;
         }
       })
-      .filter((entry) => entry?.event === 'request.completed');
+      .filter((entry) => entry?.event === name);
 }
 
 const summaryCalls = (ai) => inputsOf(ai).filter(isSummaryCall);
@@ -100,8 +100,9 @@ describe('US-21. Раннее сжатие', () => {
     expect(JSON.stringify(fold.messages)).toContain('question 01');
     const last = completed().at(-1);
     expect(last).toMatchObject({ memoryStep: 'fold', memoryTrigger: 'threshold' });
-    // После фолда в окне не больше 2 000 токенов, затем добавилась новая пара (~910).
-    expect(last.windowTokens).toBeLessThanOrEqual(2000 + 1000);
+    // После фолда в окне не больше 2 000 токенов и новая пара (~910). Сжатие идёт после ответа,
+    // поэтому размер окна — в событии memory.compressed (FR-135, изменено с разрешения инженера 2026-12-25).
+    expect(completed('memory.compressed').at(-1).windowTokens).toBeLessThanOrEqual(2000 + 1000);
   });
 
   it('AC-97 ниже порога сжатия нет', async () => {
@@ -144,7 +145,9 @@ describe('US-21. Раннее сжатие', () => {
   });
 
   it('AC-100 фолд невозможен: в окне одна пара', async () => {
-    // Одна пара ~4 010 токенов: промпт больше порога 4 800, но меньше бюджета; свернуть нечего.
+    // Одна пара ~4 010 токенов: промпт больше порога 50 % = 4 000, но меньше бюджета; свернуть нечего.
+    // Порог снижен: без поиска его резерв в промпт не входит (FR-133, изменено с разрешения инженера 2026-12-25).
+    await saved({ compressAtPercent: 50 });
     const completed = captureLog();
     const ai = scriptedAi({ replies: [modelAnswer(emojiTokens(4000))] });
 
@@ -153,7 +156,7 @@ describe('US-21. Раннее сжатие', () => {
     expect(summaryCalls(ai)).toHaveLength(0);
     const last = completed().at(-1);
     expect(last.memoryStep).toBe('reply');
-    expect(last.promptFillPercent).toBeGreaterThan(60);
+    expect(last.promptFillPercent).toBeGreaterThan(50);
   });
 
   it('AC-101 журнал: заполнение промпта до сжатия в процентах бюджета', async () => {

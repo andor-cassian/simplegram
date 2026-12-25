@@ -15,7 +15,6 @@ import {
   userTexts,
   scriptedAi,
   request,
-  history,
   chat,
   numbered,
   expectProblem,
@@ -60,21 +59,21 @@ describe('US-05. Память разговора', () => {
 
     await chat(ai, ['question 11'], id);
 
+    // Сжатие идёт после ответа (FR-127, изменено с разрешения инженера 2026-12-25).
     expect(ai.run).toHaveBeenCalledTimes(2);
-    const [fold, reply] = inputsOf(ai);
+    const [reply, fold] = inputsOf(ai);
+    expect(isSummaryCall(reply)).toBe(false);
+    expect(userTexts(reply)).toEqual(numbered(1, 11));
     expect(isSummaryCall(fold)).toBe(true);
     const foldText = JSON.stringify(fold.messages);
     for (const question of numbered(1, 7)) expect(foldText).toContain(question);
     for (const question of numbered(8, 10)) expect(foldText).not.toContain(question);
 
-    expect(isSummaryCall(reply)).toBe(false);
-    expect(JSON.stringify(reply.messages)).toContain(summary);
-    expect(userTexts(reply)).toEqual([...numbered(8, 10), 'question 11']);
-
     ai.run.mockClear();
     await chat(ai, ['question 12'], id);
 
     expect(ai.run).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(inputsOf(ai)[0].messages)).toContain(summary);
     expect(userTexts(inputsOf(ai)[0])).toEqual([...numbered(8, 11), 'question 12']);
   });
 
@@ -96,57 +95,21 @@ describe('US-05. Память разговора', () => {
     }
 
     expect(compactedAt).toBe(3);
-    const [compaction, reply] = inputsOf(ai).slice(-2);
+    // Сжатие идёт после ответа, итог виден в следующем промпте (FR-127, изменено с разрешения инженера 2026-12-25).
+    const compaction = inputsOf(ai).at(-1);
     expect(isSummaryCall(compaction)).toBe(true);
+    await chat(ai, ['after'], id);
+    const reply = inputsOf(ai).findLast((input) => !isSummaryCall(input));
     for (let index = 1; index < compactedAt; index += 1) {
       expect(JSON.stringify(compaction.messages)).toContain(`long-${index} `);
     }
-    expect(windowAnswers(reply)).toEqual([]);
-    expect(userTexts(reply)).toEqual([longQuestion(compactedAt)]);
+    expect(windowAnswers(reply)).toHaveLength(1);
+    expect(userTexts(reply)).toEqual([longQuestion(compactedAt), 'after']);
     expect(JSON.stringify(reply.messages)).toContain(summary);
   });
 
-  it('AC-24 сбой фолда даёт 503 без вызова модели для ответа, вопрос не сохраняется', async () => {
-    const id = await chat(
-      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
-      numbered(1, 10),
-    );
-    const failing = scriptedAi({ summaries: [new Error('3040: capacity exceeded')] });
-
-    const response = await request(failing, { text: 'question 11', conversationId: id });
-
-    await expectProblem(response, 503, 'MODEL_UNAVAILABLE');
-    expect(inputsOf(failing).every(isSummaryCall)).toBe(true);
-    const { messages } = await (await history(id)).json();
-    expect(messages).toHaveLength(10);
-  });
-
-  it('AC-24 фолд дважды не по схеме даёт 502, после Retry фолд выполняется и приходит ответ', async () => {
-    const id = await chat(
-      scriptedAi({ replies: [modelAnswer(emojiTokens(400))] }),
-      numbered(1, 10),
-    );
-    const broken = scriptedAi({ summaries: [{ response: 'not a summary' }] });
-
-    await expectProblem(
-      await request(broken, { text: 'question 11', conversationId: id }),
-      502,
-      'MODEL_BAD_OUTPUT',
-    );
-    expect(broken.run).toHaveBeenCalledTimes(2);
-    expect(inputsOf(broken).every(isSummaryCall)).toBe(true);
-
-    const working = scriptedAi({ replies: [modelAnswer('Answer 11')] });
-    const retry = await request(working, { text: 'question 11', conversationId: id });
-
-    expect(retry.status).toBe(200);
-    expect(await retry.json()).toMatchObject({ reply: 'Answer 11' });
-    expect(working.run).toHaveBeenCalledTimes(2);
-    const { messages } = await (await history(id)).json();
-    expect(messages).toHaveLength(11);
-    expect(messages.at(-1)).toEqual({ text: 'question 11', reply: 'Answer 11' });
-  });
-
+  // AC-24 (503 и 502 при сбое сводки) заменён на AC-145 в background-compression-api.test.js:
+  // изменено с разрешения инженера 2026-12-25.
   it('AC-33 вопрос, на который модель не ответила, не попадает в память', async () => {
     const id = await chat(scriptedAi(), ['Hello']);
     const down = { run: vi.fn().mockRejectedValue(new Error('temporarily down')) };

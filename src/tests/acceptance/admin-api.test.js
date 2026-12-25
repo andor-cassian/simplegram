@@ -88,12 +88,15 @@ describe('US-09. Параметры меняются без выпуска', () 
     expect((await saved.json()).version).toBe(1);
 
     const ai = scriptedAi({ replies: [modelAnswer('ok')] });
-    const response = await request(ai, { text: 'question 05', conversationId: id });
+    // Сжатие идёт после ответа (FR-127, изменено с разрешения инженера 2026-12-25).
+    await chat(ai, ['question 05', 'question 06'], id);
 
-    expect(response.status).toBe(200);
     expect(inputsOf(ai).filter(isSummaryCall)).toHaveLength(1);
-    const [replyInput] = replyInputs(ai);
-    expect(userTexts(replyInput)).toEqual(['question 04', 'question 05']);
+    expect(userTexts(replyInputs(ai).at(-1))).toEqual([
+      'question 04',
+      'question 05',
+      'question 06',
+    ]);
   });
 
   it('AC-40 значение вне границ: 400 с названием поля, настройки не меняются', async () => {
@@ -206,12 +209,10 @@ describe('US-10. Промпты меняются в админке', () => {
 
     const ai = scriptedAi();
     expect((await request(ai, { text: 'Hello' })).status).toBe(200);
-    // Этап 10 (изменено с разрешения инженера 2026-12-22): пока поиск включён, после промпта
-    // из админки идёт описание инструмента search_history (FR-110).
     const { role, content } = inputsOf(ai)[0].messages[0];
     expect(role).toBe('system');
-    expect(content.startsWith(`${prompt}\n\n`)).toBe(true);
-    expect(content.slice(prompt.length)).toContain('search_history');
+    // В новом разговоре искать нечего, описания инструмента нет (FR-133, изменено с разрешения инженера 2026-12-25).
+    expect(content).toBe(prompt);
   });
 
   it('AC-43 пустой или слишком длинный промпт отклоняется', async () => {

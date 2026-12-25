@@ -106,6 +106,7 @@ describe('US-18. Три числа в журнале ответа', () => {
     expect(completed.roughTokens).toBeGreaterThan(completed.promptTokens);
   });
 
+  // Сжатие идёт после ответа: его токенов в записи ответа нет (FR-127, изменено с разрешения инженера 2026-12-25).
   it('AC-83 вызов фолда и повтор ответа не попадают в факт вызова ответа', async () => {
     const saved = await saveSettings({
       values: { windowMaxTokens: 500, windowAfterFoldTokens: 0 },
@@ -124,7 +125,7 @@ describe('US-18. Три числа в журнале ответа', () => {
     expect(completed.memoryStep).toBe('fold');
     expect(completed.attempts).toBe(2);
     expect(completed.replyInputTokens).toBe(400);
-    expect(completed.inputTokens).toBe(900 + 777 + 400);
+    expect(completed.inputTokens).toBe(777 + 400);
   });
 });
 

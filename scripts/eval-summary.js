@@ -28,6 +28,25 @@ const EVAL_VALUES = Object.freeze({
   windowAfterFoldTokens: 800,
 });
 
+const compressions = (logs, event) => logs.filter((entry) => entry.event === event).length;
+
+// Сжатие идёт в фоне после ответа (ADR-0013): следующее сообщение ждёт его конца, чтобы ответ
+// зависел от сводки, а не от ещё не свёрнутого окна.
+async function compressionFinished(logs) {
+  const planned = logs.filter(
+    ({ event, memoryStep }) =>
+      event === 'request.completed' && memoryStep && memoryStep !== 'reply',
+  ).length;
+  const deadline = Date.now() + 250_000;
+  while (
+    compressions(logs, 'memory.compressed') + compressions(logs, 'memory.compress_failed') <
+    planned
+  ) {
+    if (Date.now() > deadline) throw new Error('Compression did not finish');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 function summarizeLogs(logs) {
   const completed = logs.filter(({ event }) => event === 'request.completed');
   const messages = completed.filter(({ memoryStep }) => memoryStep);
@@ -39,7 +58,7 @@ function summarizeLogs(logs) {
   const input = messages.reduce((sum, entry) => sum + (entry.inputTokens ?? 0), 0);
   const output = messages.reduce((sum, entry) => sum + (entry.outputTokens ?? 0), 0);
   const neurons = Math.round(neuronsOf(input, output));
-  return { steps, folds: steps.filter(({ memoryStep }) => memoryStep !== 'reply').length, neurons };
+  return { steps, folds: compressions(logs, 'memory.compressed'), neurons };
 }
 
 async function run(conversation, server) {
@@ -47,6 +66,7 @@ async function run(conversation, server) {
   let conversationId;
   for (const [index, text] of conversation.messages.entries()) {
     conversationId = (await server.send(text, conversationId)).conversationId;
+    await compressionFinished(server.logs);
     process.stdout.write(`message ${index + 1}/${conversation.messages.length}\r`);
   }
   const answers = [];
