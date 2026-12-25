@@ -75,7 +75,8 @@ describe('US-12. Лимиты памяти в токенах', () => {
     await chat(ai, ['question 06'], id);
 
     expect(ai.run).toHaveBeenCalledTimes(2);
-    const [fold, reply] = inputsOf(ai);
+    // Сжатие идёт после ответа (FR-127, изменено с разрешения инженера 2026-12-25).
+    const [, fold] = inputsOf(ai);
     expect(isSummaryCall(fold)).toBe(true);
     // Этап 9 (FR-101): сводка больше не извлекает факты, запас 700 на факты убран — изменено
     // с разрешения инженера 2026-12-21 (было + 700 с этапа 6, FR-66).
@@ -84,8 +85,11 @@ describe('US-12. Лимиты памяти в токенах', () => {
     for (const question of numbered(1, 4)) expect(foldText).toContain(question);
     expect(foldText).not.toContain('question 05');
 
+    ai.run.mockClear();
+    await chat(ai, ['question 07'], id);
+    const [reply] = inputsOf(ai);
     expect(reply.messages[1].content).toContain(summary);
-    expect(userTexts(reply)).toEqual(['question 05', 'question 06']);
+    expect(userTexts(reply)).toEqual(['question 05', 'question 06', 'question 07']);
   });
 
   it('AC-54 компактинг по токенам: промпт больше 8 000 — всё окно сворачивается в одну сводку', async () => {
@@ -102,13 +106,17 @@ describe('US-12. Лимиты памяти в токенах', () => {
 
     await chat(ai, ['long-3'], id);
 
-    const [compaction, reply] = inputsOf(ai);
+    const [, compaction] = inputsOf(ai);
     expect(isSummaryCall(compaction)).toBe(true);
     expect(compaction.messages[0].content).toBe(compactPrompt.trim());
     expect(JSON.stringify(compaction.messages)).toContain('long-1');
     expect(JSON.stringify(compaction.messages)).toContain('long-2');
-    expect(windowAnswers(reply)).toEqual([]);
-    expect(userTexts(reply)).toEqual(['long-3']);
+    // Итог сжатия виден в следующем промпте (FR-127, изменено с разрешения инженера 2026-12-25).
+    ai.run.mockClear();
+    await chat(ai, ['long-4'], id);
+    const [reply] = inputsOf(ai);
+    expect(windowAnswers(reply)).toHaveLength(1);
+    expect(userTexts(reply)).toEqual(['long-3', 'long-4']);
     expect(JSON.stringify(reply.messages)).toContain(summary);
   });
 

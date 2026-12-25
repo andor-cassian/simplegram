@@ -17,7 +17,7 @@ import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 import { startFactsExtraction } from './facts-extraction.js';
-import { withModelCallLog } from './model-call-log.js';
+import { withModelCallLog } from '../adapters/model-call-log.js';
 import { trackTokenAccuracy } from './token-accuracy-log.js';
 
 export const MAX_BODY_BYTES = 8192;
@@ -47,9 +47,12 @@ function resultLogFields(result) {
     inputTokens: result.usage?.inputTokens,
     outputTokens: result.usage?.outputTokens,
     memoryStep: result.memoryStep,
+    // memoryStep — какое сжатие запланировано после ответа (FR-135, ADR-0013).
     // Причина сжатия и заполнение промпта до сжатия, % бюджета (FR-87, ADR-0010).
     memoryTrigger: result.memoryTrigger,
     promptFillPercent: result.promptFillPercent,
+    // Сколько пар окна не вошло в промпт (FR-129, FR-135).
+    trimmedPairs: result.trimmedPairs,
     // promptTokens — оценка токенизатором рядом с фактическим inputTokens (FR-52, NFR-17).
     promptTokens: result.promptTokens,
     // Точность подсчёта (FR-75): грубая оценка того же промпта и факт вызова ответа.

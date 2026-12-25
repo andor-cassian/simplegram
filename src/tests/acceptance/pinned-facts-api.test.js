@@ -122,7 +122,8 @@ describe('US-24. Факты в каждом промпте и порядок р�
     const id = await chatWithFacts(ai, ['My name is Anna.', 'question 02', 'question 03']);
     expect(inputsOf(ai).filter(isSummaryCall)).toHaveLength(0);
 
-    await chatWithFacts(ai, ['question 04'], id);
+    // Сводка появляется после ответа на 04 и видна в следующем промпте (FR-127, изменено с разрешения инженера 2026-12-25).
+    await chatWithFacts(ai, ['question 04', 'question 05'], id);
 
     const input = lastAnswer(ai);
     expect(inputsOf(ai).filter(isSummaryCall)).toHaveLength(1);
@@ -131,10 +132,10 @@ describe('US-24. Факты в каждом промпте и порядок р�
     expect(input.messages[2]).toEqual({ role: 'assistant', content: ACK });
     expect(input.messages[3]).toBe(summaryBlock(input));
     expect(input.messages[4]).toEqual({ role: 'assistant', content: ACK });
-    expect(input.messages.at(-1)).toEqual({ role: 'user', content: 'question 04' });
+    expect(input.messages.at(-1)).toEqual({ role: 'user', content: 'question 05' });
     expect(roles(input).filter((role) => role === 'system')).toHaveLength(1);
     // После блоков — пары окна user / assistant.
-    expect(roles(input).slice(5, -1)).toEqual(['user', 'assistant']);
+    expect(roles(input).slice(5, -1)).toEqual(['user', 'assistant', 'user', 'assistant']);
   });
 
   it('AC-111 пустые части пропускаются', async () => {
@@ -182,13 +183,20 @@ describe('US-24. Факты в каждом промпте и порядок р�
       extractions: [modelFacts([ANNA]), modelFacts([])],
     });
 
-    await chatWithFacts(ai, ['My name is Anna.', 'question 02', 'question 03', 'question 04']);
+    await chatWithFacts(ai, [
+      'My name is Anna.',
+      'question 02',
+      'question 03',
+      'question 04',
+      'question 05',
+    ]);
 
     const [fold] = inputsOf(ai).filter(isSummaryCall);
     const input = JSON.parse(fold.messages.at(-1).content);
     expect(input.pinned_facts).toEqual([ANNA.text]);
     expect(fold.response_format.json_schema.properties).not.toHaveProperty('facts');
-    // Ответ сводки без facts принят: сводка уже в промпте ответа этого же сообщения.
+    // Ответ сводки без facts принят: сводка в промпте следующего сообщения (FR-127,
+    // изменено с разрешения инженера 2026-12-25).
     expect(summaryBlock(lastAnswer(ai))?.content).toContain(
       'The visitor asked numbered questions.',
     );
@@ -250,10 +258,18 @@ describe('US-25. Извлечение фактов после каждого о�
   it('AC-116 устаревший факт не входит в блок и в поиск', async () => {
     const tuesday = fact('decision', 'The meeting is on Tuesday.');
     const thursday = fact('decision', 'The meeting is on Thursday.');
+    // Часть пар уходит из окна, чтобы поиск был доступен (FR-133, изменено с разрешения инженера 2026-12-25).
+    await useSmallWindow();
     const ai = scriptedAi({
+      replies: [modelAnswer(emojiTokens(200))],
       extractions: [modelFacts([tuesday]), modelFacts([thursday], [1]), modelFacts([])],
     });
-    const id = await chatWithFacts(ai, ['Meeting on Tuesday.', 'The meeting moved to Thursday.']);
+    const id = await chatWithFacts(ai, [
+      'Meeting on Tuesday.',
+      'The meeting moved to Thursday.',
+      'question 03',
+      'question 04',
+    ]);
 
     const second = JSON.parse(extractInputs(ai)[1].messages[1].content);
     expect(second.facts).toEqual([{ number: 1, kind: 'decision', text: tuesday.text }]);

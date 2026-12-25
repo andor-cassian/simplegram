@@ -71,7 +71,7 @@ describe('US-04. Ответ модели через API', () => {
     expect(JSON.stringify(problem)).not.toContain('allocation');
   });
 
-  it('AC-17 модель не ответила за 20 секунд — 503', async () => {
+  it('AC-17 модель не ответила за 30 секунд — 503', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ai = { run: vi.fn(() => new Promise(() => {})) };
 

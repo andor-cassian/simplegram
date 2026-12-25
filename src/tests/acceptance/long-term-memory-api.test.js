@@ -15,7 +15,8 @@ import {
   chat,
   chatWithFacts,
   history,
-  expectProblem,
+  inputsOf,
+  isSummaryCall,
 } from './support/api.js';
 import {
   PAIR_REPLY,
@@ -87,25 +88,28 @@ describe('US-15. Факты и подгрузка из долговременн�
     expect(await pairCount(id)).toBe(2);
   });
 
-  it('AC-68 сбой вызова сводки: 502, факты, сводка, окно и пара не сохраняются', async () => {
+  // Сбой сводки больше не мешает ответу (FR-128, изменено с разрешения инженера 2026-12-25).
+  it('AC-68 сбой вызова сводки: ответ приходит, сводка и окно не меняются, факты не появляются', async () => {
     await useSmallWindow();
     const id = await chat(
       scriptedAi({ replies: [modelAnswer(PAIR_REPLY)] }),
       smallPairs(PROJECT, 2, 3),
     );
-    const before = await sql(id, 'SELECT key, value FROM state ORDER BY key');
     const broken = scriptedAi({ summaries: [{ response: 'not a summary' }] });
 
-    await expectProblem(
-      await request(broken, { text: 'question 04', conversationId: id }),
-      502,
-      'MODEL_BAD_OUTPUT',
-    );
+    await chat(broken, ['question 04'], id);
 
-    expect(broken.run).toHaveBeenCalledTimes(2);
+    expect(inputsOf(broken).filter(isSummaryCall)).toHaveLength(2);
     expect(await facts(id)).toEqual([]);
-    expect(await pairCount(id)).toBe(3);
-    expect(await sql(id, 'SELECT key, value FROM state ORDER BY key')).toEqual(before);
+    expect(await pairCount(id)).toBe(4);
+    const state = Object.fromEntries(
+      (await sql(id, 'SELECT key, value FROM state')).map(({ key, value }) => [
+        key,
+        JSON.parse(value),
+      ]),
+    );
+    expect(state.meta.summary).toBe('');
+    expect(state.window.map(({ text }) => text)).toEqual(smallPairs(PROJECT, 2, 3, 4));
   });
 
   // Этап 10 (AC-69…AC-73 изменены с разрешения инженера 2026-12-21, docs/specs/agent-loop.md):
@@ -156,8 +160,10 @@ describe('US-15. Факты и подгрузка из долговременн�
   });
 
   it('AC-71 пара, которая ещё в окне, в результат поиска не попадает', async () => {
-    const ai = scriptedAi();
-    const id = await chat(ai, [PROJECT, 'question 02']);
+    // Более старые пары уже свёрнуты: иначе инструмента нет (FR-133, изменено с разрешения инженера 2026-12-25).
+    await useSmallWindow();
+    const ai = scriptedAi({ replies: [modelAnswer(PAIR_REPLY)] });
+    const id = await chat(ai, [...smallPairs('question 01', 2, 3, 4), PROJECT]);
     const ask = scriptedAi({ replies: [modelSearch('Борей'), modelAnswer('ok')] });
 
     await chat(ask, ['Как называется мой проект?'], id);

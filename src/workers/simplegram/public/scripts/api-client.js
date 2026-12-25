@@ -5,7 +5,7 @@ const MESSAGES_URL = '/api/v1/messages';
 const conversationUrl = (conversationId) =>
   `/api/v1/conversations/${encodeURIComponent(conversationId)}`;
 
-// Сервер ждёт фолд или компактинг до 15 с и ответ модели до 20 с, браузер — до 45 с (NFR-11).
+// Сервер ждёт каждый вызов ответа до 30 с, все вместе — до 40 с, браузер — до 45 с (NFR-11).
 const TIMEOUT_MS = 45_000;
 
 // 404 при отправке: разговора на сервере уже нет (FR-24).

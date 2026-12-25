@@ -77,21 +77,4 @@ describe('replyInConversation: pinned facts block (FR-93, FR-94, FR-101)', () =>
       replyMessages(askModel).some(({ content }) => content.startsWith('<pinned_facts>')),
     ).toBe(false);
   });
-
-  it('passes the block facts to the summary call, which returns only the summary', async () => {
-    const askModel = fakeModel({
-      summaries: [{ summary: 'Folded.', facts: [{ kind: 'detail', text: 'x' }] }],
-    });
-
-    const result = await run({ summary: '', window: pairs(10), facts: FACTS }, 'q11', askModel);
-
-    expect(result.step).toBe('fold');
-    expect(result.summary).toBe('Folded.');
-    const fold = askModel.mock.calls.map(([call]) => call).find(({ kind }) => kind === 'fold');
-    expect(JSON.parse(fold.messages[1].content).pinned_facts).toEqual([
-      'Name is Ann.',
-      'Lives in Oslo.',
-    ]);
-    expect(result).not.toHaveProperty('facts');
-  });
 });

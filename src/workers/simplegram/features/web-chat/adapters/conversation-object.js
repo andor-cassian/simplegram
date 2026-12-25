@@ -8,8 +8,12 @@
 // Этап 10 (ADR-0012): модель ответа ищет в памяти разговора инструментом search_history; поиск
 // выполняет этот объект и только по своим таблицам (TM-036). У пары и факта — время (FR-119).
 //
-// Модель объект не вызывает сам: функцию «спросить модель» передаёт воркер по RPC вместе
-// с сообщением (ADR-0005, п. 7). Политику памяти и промпты воркер тоже передаёт с сообщением —
+// ADR-0013: память сжимается в фоне. После ответа, которому нужно сжатие, объект ставит будильник на
+// сейчас, и alarm() вызывает сводку. Тот же будильник удаляет разговор по сроку хранения.
+//
+// Модель для ответа и фактов объект не вызывает сам: функцию «спросить модель» передаёт воркер
+// по RPC вместе с сообщением (ADR-0005, п. 7). У будильника запроса нет, поэтому для сжатия —
+// env.AI объекта. Политику памяти и промпты воркер тоже передаёт с сообщением —
 // это действующие настройки из админки (ADR-0006); без них — значения по умолчанию.
 // Окно и сводка хранятся вместе с числом токенов, посчитанным один раз (FR-46, ADR-0007).
 // По RPC теряются классы ошибок, поэтому методы возвращают результат данными:
@@ -22,16 +26,20 @@ import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
 import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
+import { compressMemory } from '../application/compress-memory.js';
 import { extractFacts } from '../application/extract-facts.js';
 import { ModelBadOutputError, ModelUnavailableError } from '../application/model-errors.js';
 import { replyInConversation } from '../application/reply-in-conversation.js';
-import { windowTokens } from '../domain/conversation-context.js';
+import { readChatSettings } from '../../settings/adapters/settings-store.js';
+import { MEMORY_STEP, windowTokens } from '../domain/conversation-context.js';
 import { MEMORY_POLICY, retentionMs } from '../domain/memory-policy.js';
 import { matchExpression } from '../domain/memory-recall.js';
 import { InvalidMessageTextError } from '../domain/message-text.js';
 import { ConversationTables } from './conversation-tables.js';
+import { withModelCallLog } from './model-call-log.js';
 import { MODEL_CONFIG } from './model-config.js';
 import { SEARCH_TOOL_NAME, TOOL_PROMPTS } from './tool-prompts.js';
+import { createWorkersAiModel } from './workers-ai-model.js';
 
 const PROMPTS = Object.freeze({
   system: systemPrompt,
@@ -46,6 +54,37 @@ function logToolCalls(calls, requestId) {
     logEvent('info', 'tool.called', { requestId, tool: SEARCH_TOOL_NAME, ...call });
     if (errorName) logEvent('warn', 'tool.failed', { requestId, step: call.step, errorName });
   }
+}
+
+// Итог сжатия в журнале: только числа (FR-135).
+function logCompression(result, { memoryStep, windowTokens: tokens, ...fields }) {
+  if (result.status === 'ok') {
+    logEvent('info', 'memory.compressed', {
+      ...fields,
+      memoryStep,
+      pairs: result.folded,
+      summaryTokens: result.summaryTokens,
+      windowTokens: tokens,
+    });
+  } else if (result.status === 'failed') {
+    logEvent('warn', 'memory.compress_failed', { ...fields, memoryStep, reason: result.reason });
+  }
+}
+
+// Номер самой старой пары окна: окно — последние пары протокола.
+const firstSequence = ({ meta, window }) => meta.nextSequence - window.length;
+
+// Состояние после сжатия: отметка снята; при успехе — новая сводка и окно без свёрнутых пар.
+// first — номер первой пары окна, прочитанного до вызова модели.
+function compressedState(current, result, first) {
+  const meta = {
+    ...current.meta,
+    compression: { ...current.meta.compression, pending: false },
+  };
+  if (result.status !== 'ok') return { meta, window: current.window };
+  const { summary, summaryTokens } = result;
+  const folded = Math.max(0, first + result.folded - firstSequence(current));
+  return { meta: { ...meta, summary, summaryTokens }, window: current.window.slice(folded) };
 }
 
 function failureFrom(error) {
@@ -63,6 +102,10 @@ function failureFrom(error) {
 export class Conversation extends DurableObject {
   #queue = Promise.resolve();
   #tables = new ConversationTables(this.ctx.storage);
+  // Идёт сжатие: второе одновременно не запускается (FR-130).
+  #compressing = false;
+  // Сколько сжатий записано этим экземпляром: сообщение видит, что окно изменилось, пока модель отвечала.
+  #compressions = 0;
 
   // Запросы, меняющие разговор, выполняются строго по одному, включая вызовы модели
   // (FR-25, TM-013): иначе во время ожидания модели второй запрос прочитал бы старое окно.
@@ -93,24 +136,38 @@ export class Conversation extends DurableObject {
     logEvent('info', event);
   }
 
-  // Пара, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008).
-  // Возвращает номер сохранённой пары — по ней потом извлекаются факты (FR-96).
-  async #save(state, result, idempotencyKey, policy) {
+  // Состояние с новой парой. Если за время ответа записалось сжатие, пара добавляется к новому окну,
+  // а не к прочитанному до вызова модели (FR-130, FM-083).
+  #merged(state, result, compressionsBefore) {
+    const current = this.#tables.current();
+    if (!current || this.#compressions === compressionsBefore) {
+      const { summary, summaryTokens, window } = result;
+      // Отметка — текущая: неудачное сжатие могло снять её, пока модель отвечала.
+      const { compression } = (current ?? state)?.meta ?? {};
+      return { meta: { ...state?.meta, summary, summaryTokens, compression }, window };
+    }
+    return { meta: current.meta, window: [...current.window, result.window.at(-1)] };
+  }
+
+  // Пара, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008), вместе с
+  // отметкой о нужном сжатии. Возвращает номер пары — по ней потом извлекаются факты (FR-96).
+  async #save({ meta, window }, { step }, { idempotencyKey, policy, requestId }) {
     const now = Date.now();
-    const sequence = state?.meta.nextSequence ?? 0;
-    const { text, reply, tokens } = result.window.at(-1);
+    const sequence = meta.nextSequence ?? 0;
+    const { text, reply, tokens } = window.at(-1);
     const createdAt = new Date(now).toISOString();
+    const needed = step !== MEMORY_STEP.reply && !this.#compressing;
+    // Новая пара остаётся в окне: сворачиваются только пары до неё.
+    const compression = needed
+      ? { pending: true, step, beforeSequence: sequence, requestId }
+      : meta.compression;
     this.#tables.saveMessage({
-      meta: {
-        lastMessageAt: now,
-        summary: result.summary,
-        summaryTokens: result.summaryTokens,
-        nextSequence: sequence + 1,
-      },
-      window: result.window,
+      meta: { ...meta, lastMessageAt: now, nextSequence: sequence + 1, compression },
+      window,
       pair: { seq: sequence, text, reply, tokens, key: idempotencyKey, createdAt },
     });
-    await this.ctx.storage.setAlarm(now + retentionMs(policy));
+    const compressNow = compression?.pending && !this.#compressing;
+    await this.ctx.storage.setAlarm(compressNow ? now : now + retentionMs(policy));
     return sequence;
   }
 
@@ -135,8 +192,10 @@ export class Conversation extends DurableObject {
       summary: state?.meta.summary ?? '',
       summaryTokens: state?.meta.summaryTokens,
       window: state?.window ?? [],
+      hasOlderPairs: Boolean(state) && firstSequence(state) > 0,
       facts: this.#tables.activeFacts(),
     };
+    const compressionsBefore = this.#compressions;
     const result = await replyInConversation(conversation, text, {
       askModel,
       tokenizer,
@@ -147,13 +206,18 @@ export class Conversation extends DurableObject {
       ...TOOL_PROMPTS,
     });
     logToolCalls(result.toolCalls, requestId);
-    const sequence = await this.#save(state, result, idempotencyKey, policy);
+    const sequence = await this.#save(this.#merged(state, result, compressionsBefore), result, {
+      idempotencyKey,
+      policy,
+      requestId,
+    });
     return {
       status: 'ok',
       reply: result.reply,
       sequence,
       memoryStep: result.step,
       memoryTrigger: result.memoryTrigger,
+      trimmedPairs: result.trimmedPairs,
       promptFillPercent: result.promptFillPercent,
       attempts: result.attempts,
       usage: result.usage,
@@ -243,8 +307,63 @@ export class Conversation extends DurableObject {
     });
   }
 
-  // Будильник ставится на срок хранения после последнего сообщения (NFR-04, FM-009).
+  // Один вызов сводки по отметке в метаданных. Итог применяется к состоянию на момент записи:
+  // из окна уходят только свёрнутые пары, новые остаются (FR-130). Сбой — только в журнал (FR-128).
+  async #compress(state, { policy, prompts, modelConfig }) {
+    const { step, beforeSequence, requestId } = state.meta.compression;
+    const first = firstSequence(state);
+    const startedAt = Date.now();
+    const result = await compressMemory(
+      {
+        step,
+        summary: state.meta.summary,
+        pairs: state.window.slice(0, Math.max(0, beforeSequence - first)),
+        facts: this.#tables.activeFacts(),
+      },
+      {
+        askModel: withModelCallLog(createWorkersAiModel(this.env.AI, modelConfig), requestId),
+        attempts: MODEL_CONFIG.attempts,
+        policy,
+        prompts,
+        tokenizer: openTokenizer({ requestId }),
+      },
+      // Исключение из alarm() платформа повторила бы до 6 раз, каждый раз с вызовом модели
+      // (ADR-0013, п. 5).
+    ).catch((error) => ({ status: 'failed', reason: error?.name ?? 'error' }));
+    const current = this.#tables.current();
+    // Разговор удалён во время сжатия: итог отбрасывается (FR-131).
+    if (!current) return;
+    const { meta, window } = compressedState(current, result, first);
+    this.#tables.saveState({ meta, window });
+    if (result.status === 'ok') this.#compressions += 1;
+    logCompression(result, {
+      requestId,
+      memoryStep: step,
+      windowTokens: windowTokens(window),
+      durationMs: Date.now() - startedAt,
+    });
+  }
+
+  // Будильник один на две задачи (ADR-0013, п. 2): сжатие по отметке и срок хранения (NFR-04, FM-009).
+  // Срок ставится до вызова модели, чтобы сбой сжатия не оставил разговор без будильника (FM-084).
   async alarm() {
-    await this.#erase('conversation.expired');
+    const compression = this.#tables.current()?.meta.compression;
+    if (!compression) {
+      await this.#erase('conversation.expired');
+      return;
+    }
+    const { chat } = await readChatSettings(this.env, compression.requestId);
+    // Платформа может повторить будильник после сбоя: живой разговор он не удаляет, истёкший
+    // удаляет #load.
+    const state = await this.#load(chat.policy, compression.requestId);
+    if (!state) return;
+    await this.ctx.storage.setAlarm(state.meta.lastMessageAt + retentionMs(chat.policy));
+    if (!state.meta.compression?.pending || this.#compressing) return;
+    this.#compressing = true;
+    try {
+      await this.#compress(state, chat);
+    } finally {
+      this.#compressing = false;
+    }
   }
 }

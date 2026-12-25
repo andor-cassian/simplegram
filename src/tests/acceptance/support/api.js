@@ -6,14 +6,19 @@
 // изоляте с тестами, поэтому подмена времени и журнала действует и на них.
 
 import { env } from 'cloudflare:workers';
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import {
+  createExecutionContext,
+  runInDurableObject,
+  waitOnExecutionContext,
+} from 'cloudflare:test';
 import { expect, vi } from 'vitest';
 import { app } from '../../../workers/simplegram/index.js';
 import { problemSchema } from '../../../contracts/generated/simplegram.js';
 
 export const API = 'http://localhost/api/v1';
 export const MODEL_ID = '@cf/meta/llama-4-scout-17b-16e-instruct';
-export const MODEL_TIMEOUT_MS = 20_000;
+// 30 с вместо 20 (FR-134), изменено с разрешения инженера 2026-12-25.
+export const MODEL_TIMEOUT_MS = 30_000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 let ipCounter = 0;
@@ -93,6 +98,33 @@ export function scriptedAi({
   };
 }
 
+// Сжатие памяти идёт в фоне по будильнику объекта разговора (docs/specs/background-compression.md,
+// ADR-0013; добавлено с разрешения инженера 2026-12-25). У будильника нет запроса с заглушкой,
+// поэтому она ставится в env самого объекта.
+const conversationObject = (id) => env.CONVERSATIONS.get(env.CONVERSATIONS.idFromString(id));
+
+export const useModel = (id, ai) =>
+  runInDurableObject(conversationObject(id), (instance) => {
+    instance.env = { ...instance.env, AI: ai };
+  });
+
+const compressionPending = (id) =>
+  runInDurableObject(conversationObject(id), (_, state) => {
+    const [table] = state.storage.sql
+      .exec("SELECT name FROM sqlite_master WHERE name = 'state'")
+      .toArray();
+    if (!table) return false;
+    const [meta] = state.storage.sql.exec("SELECT value FROM state WHERE key = 'meta'").toArray();
+    return Boolean(meta && JSON.parse(meta.value).compression?.pending);
+  });
+
+// Ждёт конца фонового сжатия, если оно запланировано.
+export const compressionSettled = (id) =>
+  vi.waitFor(async () => expect(await compressionPending(id)).toBe(false), {
+    timeout: 3000,
+    interval: 5,
+  });
+
 export function request(ai, body, { ip = nextIp(), headers = {}, ctx } = {}) {
   return app.request(
     `${API}/messages`,
@@ -110,13 +142,16 @@ export const post = (ai, text, ip) => request(ai, { text }, { ip });
 export const history = (id) => app.request(`${API}/conversations/${id}/messages`, {}, env);
 export const remove = (id) => app.request(`${API}/conversations/${id}`, { method: 'DELETE' }, env);
 
-// Отправляет сообщения по одному в разговор (новый, если id нет) и возвращает его id.
+// Отправляет сообщения по одному в разговор (новый, если id нет), после каждого ждёт фоновое
+// сжатие. Возвращает id разговора.
 export async function chat(ai, texts, conversationId) {
   let id = conversationId;
   for (const text of texts) {
+    if (id) await useModel(id, ai);
     const response = await request(ai, id ? { text, conversationId: id } : { text });
     expect(response.status).toBe(200);
     id = (await response.json()).conversationId;
+    await compressionSettled(id);
   }
   return id;
 }
@@ -126,11 +161,13 @@ export async function chat(ai, texts, conversationId) {
 export async function chatWithFacts(ai, texts, conversationId) {
   let id = conversationId;
   for (const text of texts) {
+    if (id) await useModel(id, ai);
     const ctx = createExecutionContext();
     const response = await request(ai, id ? { text, conversationId: id } : { text }, { ctx });
     expect(response.status).toBe(200);
     id = (await response.json()).conversationId;
     await waitOnExecutionContext(ctx);
+    await compressionSettled(id);
   }
   return id;
 }

@@ -178,6 +178,18 @@ export function memoryDecision(parts, policy = MEMORY_POLICY) {
 export const chooseMemoryStep = (parts, policy = MEMORY_POLICY) =>
   memoryDecision(parts, policy).step;
 
+// Пары, которые входят в промпт ответа (FR-129): самые новые, пока промпт вместе с местом под
+// результаты поиска (recallTokens) не больше бюджета. Остальные ждут сжатия в хранилище.
+export function newestFittingPairs(parts, policy = MEMORY_POLICY) {
+  let left = policy.promptBudgetTokens - replyPromptTokens({ ...parts, window: [] });
+  let start = parts.window.length;
+  while (start > 0 && parts.window[start - 1].tokens <= left) {
+    start -= 1;
+    left -= parts.window[start].tokens;
+  }
+  return parts.window.slice(start);
+}
+
 // Какие пары уходят в сводку и какие остаются в окне.
 export function splitForStep(step, window, policy = MEMORY_POLICY) {
   if (step === MEMORY_STEP.compact) return { toSummarize: window, kept: [] };

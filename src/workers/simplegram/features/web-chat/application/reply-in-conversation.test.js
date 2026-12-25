@@ -8,20 +8,16 @@ import { replyInConversation } from './reply-in-conversation.js';
 const summaryBlockTokens = (summary) =>
   `<conversation_summary>\n${summary}\n</conversation_summary>`.length + 'Noted.'.length + 2 * 5;
 
-const PROMPTS = { system: 'SYSTEM', summarize: 'SUMMARIZE', compact: 'COMPACT' };
+const PROMPTS = { system: 'SYSTEM' };
 const EMPTY = { summary: '', window: [] };
 const USAGE = { prompt_tokens: 10, completion_tokens: 4 };
 const ok = (output) => ({ ok: true, output, usage: USAGE });
 
-// Заглушка модели: отдельные очереди для ответа и для сводки, последний элемент повторяется.
-function fakeModel({
-  replies = [{ reply: 'Fine' }],
-  summaries = [{ summary: 'Short summary.' }],
-} = {}) {
-  const queues = { reply: [...replies], summary: [...summaries] };
-  const next = (queue) => (queue.length > 1 ? queue.shift() : queue[0]);
-  return vi.fn(async ({ kind }) => {
-    const item = next(kind === 'reply' ? queues.reply : queues.summary);
+// Заглушка модели: ответы по очереди, последний повторяется.
+function fakeModel({ replies = [{ reply: 'Fine' }] } = {}) {
+  const queue = [...replies];
+  return vi.fn(async () => {
+    const item = queue.length > 1 ? queue.shift() : queue[0];
     return item?.ok === false ? item : ok(item);
   });
 }
@@ -131,71 +127,67 @@ describe('replyInConversation: reply', () => {
   });
 });
 
-describe('replyInConversation: memory steps (FR-17, FR-18, FR-20)', () => {
-  it('folds the 5 oldest pairs with the previous summary before answering', async () => {
-    const askModel = fakeModel({ summaries: [{ summary: 'New summary.' }] });
+describe('replyInConversation: memory step after the reply (FR-127, FR-129, FR-133)', () => {
+  const kinds = (askModel) => askModel.mock.calls.map(([{ kind }]) => kind);
+  const searchable = { searchHistory: async () => [], toolPrompt: 'TOOL', finalPrompt: 'FINAL' };
+
+  it('asks only for the reply, keeps the window and names the needed fold', async () => {
+    const askModel = fakeModel();
 
     const result = await run({ summary: 'Old summary.', window: pairs(10) }, 'q11', askModel);
 
-    const [fold, reply] = askModel.mock.calls.map(([request]) => request);
-    expect(fold.kind).toBe('fold');
-    expect(fold.messages[0].content).toBe('SUMMARIZE');
-    expect(JSON.parse(fold.messages[1].content)).toMatchObject({
-      previous_summary: 'Old summary.',
-      conversation: pairs(5).map(({ text, reply: answer }) => ({
-        visitor: text,
-        assistant: answer,
-      })),
-    });
-    expect(reply.kind).toBe('reply');
-    expect(result.step).toBe('fold');
-    expect(result.summary).toBe('New summary.');
-    expect(result.window.map(({ text }) => text)).toEqual(['q6', 'q7', 'q8', 'q9', 'q10', 'q11']);
-    expect(result.summaryTokens).toBe(summaryBlockTokens('New summary.'));
+    expect(kinds(askModel)).toEqual(['reply']);
+    expect(result).toMatchObject({ step: 'fold', summary: 'Old summary.', trimmedPairs: 0 });
+    expect(result.window.map(({ text }) => text)).toEqual([
+      ...pairs(10).map(({ text }) => text),
+      'q11',
+    ]);
   });
 
-  it('compacts the whole window when the prompt exceeds the budget', async () => {
-    const askModel = fakeModel({ summaries: [{ summary: 'Compact.' }] });
-    const window = pairs(4, 2100);
+  it('puts only the newest fitting pairs into a prompt over the budget, stores them all', async () => {
+    const askModel = fakeModel();
 
-    const result = await run({ summary: '', window }, 'next', askModel);
+    const result = await run({ summary: '', window: pairs(4, 2100) }, 'next', askModel);
 
-    const [compaction] = askModel.mock.calls.map(([request]) => request);
-    expect(compaction.kind).toBe('compact');
-    expect(compaction.messages[0].content).toBe('COMPACT');
-    expect(JSON.parse(compaction.messages[1].content).conversation).toHaveLength(4);
-    expect(result).toMatchObject({ step: 'compact', summary: 'Compact.' });
-    expect(result.window).toEqual([{ text: 'next', reply: 'Fine', tokens: 4 + 5 + 16 + 5 }]);
+    const texts = askModel.mock.calls[0][0].messages.map(({ content }) => content);
+    expect(texts).not.toContain('q1');
+    expect(texts).toContain('q2');
+    expect(result).toMatchObject({ step: 'compact', trimmedPairs: 1 });
+    expect(result.window).toHaveLength(5);
     expect(result.promptTokens).toBeLessThanOrEqual(POLICY.promptBudgetTokens);
   });
 
-  it('cuts a summary longer than the limit at a token boundary (FR-48)', async () => {
-    const policy = { ...POLICY, summaryLengthTokens: 10 };
-    const askModel = fakeModel({ summaries: [{ summary: 'A very long summary text' }] });
+  it('answers even when not a single pair fits', async () => {
+    const askModel = fakeModel();
 
-    const result = await run({ summary: '', window: pairs(10) }, 'q', askModel, { policy });
+    const result = await run({ summary: '', window: pairs(1, 9000) }, 'next', askModel);
 
-    expect(result.summary).toBe('A very lon');
+    expect(result).toMatchObject({ reply: 'Fine', trimmedPairs: 1 });
   });
 
-  it('does not ask for the reply when the fold fails, and reports the step', async () => {
-    const askModel = fakeModel({ summaries: [{ ok: false, reason: 'error' }] });
+  it('offers the tool and leaves room for its results once pairs are trimmed', async () => {
+    const askModel = fakeModel();
 
-    const failure = await run({ summary: '', window: pairs(10) }, 'q11', askModel).catch((e) => e);
+    const result = await run({ summary: '', window: pairs(4, 1995) }, 'next', askModel, searchable);
 
-    expect(failure).toBeInstanceOf(ModelUnavailableError);
-    expect(failure.kind).toBe('fold');
-    expect(askModel.mock.calls.every(([request]) => request.kind === 'fold')).toBe(true);
+    expect(askModel.mock.calls[0][0].withTool).toBe(true);
+    expect(result.trimmedPairs).toBe(1);
   });
 
-  it('retries a fold that is not by the schema once, then gives up', async () => {
-    const askModel = fakeModel({ summaries: ['not json'] });
+  it.each([
+    ['everything is in the prompt', {}, false],
+    ['pairs were folded before', { hasOlderPairs: true }, true],
+    [
+      'a fact is not in the pinned block',
+      { facts: [{ id: 1, kind: 'detail', text: 'x', tokens: 9000 }] },
+      true,
+    ],
+  ])('when %s, the tool is offered: %#', async (_name, extra, offered) => {
+    const askModel = fakeModel();
 
-    const failure = await run({ summary: '', window: pairs(10) }, 'q11', askModel).catch((e) => e);
+    await run({ summary: '', window: pairs(1), ...extra }, 'next', askModel, searchable);
 
-    expect(failure).toBeInstanceOf(ModelBadOutputError);
-    expect(failure.kind).toBe('fold');
-    expect(askModel).toHaveBeenCalledTimes(2);
+    expect(askModel.mock.calls[0][0].withTool).toBe(offered);
   });
 });
 
@@ -243,23 +235,18 @@ describe('replyInConversation: estimated counts are not saved (AUD-2026-004, FR-
 });
 
 describe('replyInConversation: token accuracy (FR-73, FR-74, ADR-0009)', () => {
-  it('takes the model input tokens of the accepted reply call, not of the fold or retries', async () => {
-    const askModel = vi.fn(async ({ kind }) => {
-      if (kind === 'fold') {
-        return { ok: true, output: { summary: 'S.' }, usage: { prompt_tokens: 900 } };
-      }
-      const calls = askModel.mock.calls.filter(([request]) => request.kind === 'reply').length;
-      return calls === 1
+  it('takes the model input tokens of the accepted reply call, not of retries', async () => {
+    const askModel = vi.fn(async () => {
+      return askModel.mock.calls.length === 1
         ? { ok: true, output: 'plain text', usage: { prompt_tokens: 777 } }
         : { ok: true, output: { reply: 'Fine' }, usage: { prompt_tokens: 400 } };
     });
 
     const result = await run({ summary: '', window: pairs(10) }, 'Next?', askModel);
 
-    expect(result.step).toBe('fold');
     expect(result.attempts).toBe(2);
     expect(result.replyInputTokens).toBe(400);
-    expect(result.usage.inputTokens).toBe(900 + 777 + 400);
+    expect(result.usage.inputTokens).toBe(777 + 400);
   });
 
   it('leaves the model input tokens undefined when the model sends no usage', async () => {

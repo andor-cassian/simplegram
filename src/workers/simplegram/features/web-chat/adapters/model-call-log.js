@@ -2,7 +2,7 @@
 // Текст промпта и ответа сюда не попадает (NFR-04). Ошибка модели — только в журнал, не в ответ API.
 
 import { logEvent } from '../../../../../platform/logger.js';
-import { MODEL_CONFIG } from '../adapters/model-config.js';
+import { MODEL_CONFIG } from './model-config.js';
 
 export function withModelCallLog(askModel, requestId) {
   return async function loggedAskModel(request) {
