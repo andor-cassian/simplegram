@@ -183,8 +183,9 @@ describe('US-32. Длинный разговор не останавливает
     expect(response.status).toBe(200);
     await compressionSettled(id);
     expect((await stateOf(id)).meta.summary).toBe(SUMMARY);
-    expect(await windowTexts(id)).not.toContain('question 01');
-    expect((await windowTexts(id)).at(-1)).toBe('question 05');
+    expect(await windowTexts(id)).toEqual(numbered(3, 5));
+    // Шаг выбран по прежнему, длинному окну: второе сжатие сразу после первого не нужно.
+    expect(inputsOf(ai).filter(isSummaryCall)).toHaveLength(1);
   });
 
   it('AC-148 удаление во время сжатия: разговор не появляется снова', async () => {

@@ -87,6 +87,10 @@ function compressedState(current, result, first) {
   return { meta: { ...meta, summary, summaryTokens }, window: current.window.slice(folded) };
 }
 
+// Сжатие закончилось, пока модель отвечала: шаг выбран по прежнему окну, второе сжатие сразу после
+// первого не нужно. Новое окно оценит следующее сообщение (FR-130).
+const withoutStep = (result) => ({ ...result, step: MEMORY_STEP.reply, memoryTrigger: undefined });
+
 function failureFrom(error) {
   const details = { kind: error.kind, usage: error.usage };
   if (error instanceof ModelUnavailableError) {
@@ -196,7 +200,7 @@ export class Conversation extends DurableObject {
       facts: this.#tables.activeFacts(),
     };
     const compressionsBefore = this.#compressions;
-    const result = await replyInConversation(conversation, text, {
+    const replied = await replyInConversation(conversation, text, {
       askModel,
       tokenizer,
       prompts,
@@ -205,6 +209,7 @@ export class Conversation extends DurableObject {
       searchHistory: this.#searchFor(state),
       ...TOOL_PROMPTS,
     });
+    const result = this.#compressions === compressionsBefore ? replied : withoutStep(replied);
     logToolCalls(result.toolCalls, requestId);
     const sequence = await this.#save(this.#merged(state, result, compressionsBefore), result, {
       idempotencyKey,
