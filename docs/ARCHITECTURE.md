@@ -1,27 +1,32 @@
 # Архитектура simplegram
 
-Состояние: этап 9 — закреплённые факты: блок фактов в каждом промпте ответа, части контекста — сообщения `user` в тегах с ответом «Noted.», фоновое извлечение фактов после ответа (ADR-0011). Этап 8 — раннее сжатие: фолд, когда промпт заполнен больше порога (60 %) или окно больше своего бюджета (ADR-0010). Этап 7 — точность подсчёта токенов: образцы «оценка / факт» в `Settings`, блок админки (ADR-0009). Этап 4 (админка: параметры памяти, лимиты, параметры модели и промпты в Durable Object `Settings`, меняются без выпуска; ADR-0006). Этап 3 — память чата (ADR-0005). Решения: `docs/adr/`. Спецификации: `docs/specs/web-chat.md`, `docs/specs/admin.md`, `docs/specs/pinned-facts.md`. Модель, промпт и лимиты: `docs/AI.md`.
+Состояние на 2026-12-25: чат с памятью, закреплёнными фактами, агентным циклом с инструментом `search_history` и сжатием памяти в фоне; админка параметров и промптов. Решения: `docs/adr/`, спецификации: `docs/specs/`. Модель, промпты, лимиты и сборка контекста: `docs/AI.md`.
+
+Три уровня C4 идут от общего к частному: кто пользуется системой, из каких частей она состоит, что внутри двух главных частей. Диаграммы нарисованы обычным `flowchart` Mermaid с обозначениями C4: встроенные `C4Context` и `C4Container` кладут подписи поверх блоков и не управляют раскладкой.
+
+Цвета: тёмно-синий — человек, синий — часть simplegram, серый — внешняя система, цилиндр — хранилище, пунктир — работа в фоне после ответа.
 
 ## C4. Уровень 1: контекст
 
 Кто пользуется системой и с какими внешними системами она связана.
 
 ```mermaid
-C4Context
-  title simplegram: контекст системы
-  Person(visitor, "Посетитель", "Открывает чат по ссылке, пишет сообщения")
-  Person(engineer, "Инженер", "Утверждает изменения, выпускает новые версии, меняет настройки в админке")
-  System(simplegram, "simplegram", "Публичный веб-чат на Cloudflare Workers")
-  System_Ext(workersai, "Workers AI", "Модель Llama 4 Scout, 10 000 нейронов в сутки на бесплатном тарифе")
-  System_Ext(github, "GitHub", "Репозиторий, pull request, GitHub Actions")
-  System_Ext(cloudflare, "Cloudflare", "Выполнение воркера, адрес workers.dev, Rate Limiting")
+flowchart TB
+  visitor(["<b>Посетитель</b><br/>[Человек]<br/>пишет сообщения в чат"]):::person
+  engineer(["<b>Инженер</b><br/>[Человек]<br/>меняет настройки, мержит изменения"]):::person
+  sg["<b>simplegram</b><br/>[Система]<br/>публичный веб-чат с ИИ на Cloudflare Workers"]:::system
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>модель Llama 4 Scout,<br/>10 000 нейронов в сутки бесплатно"]:::ext
+  gh["<b>GitHub</b><br/>[Внешняя система]<br/>репозиторий, pull request, GitHub Actions"]:::ext
 
-  Rel(visitor, simplegram, "Отправляет сообщения, получает ответ ИИ, продолжает или удаляет разговор", "HTTPS")
-  Rel(engineer, simplegram, "Меняет параметры и промпты на /admin, без входа до ДЗ 3, раздел 3", "HTTPS")
-  Rel(simplegram, workersai, "Промпт со сводкой и окном пар → ответ JSON; пары → сводка JSON", "привязка AI")
-  Rel(engineer, github, "Мержит pull request")
-  Rel(github, cloudflare, "Выпускает новую версию воркера", "Wrangler, API-токен")
-  Rel(cloudflare, simplegram, "Выполняет, хранит разговоры и настройки в Durable Objects")
+  visitor -- "сообщения, ответы,<br/>удаление разговора<br/>[HTTPS]" --> sg
+  engineer -- "параметры и промпты на /admin,<br/>пока без входа (TM-016)<br/>[HTTPS]" --> sg
+  engineer -- "мержит pull request" --> gh
+  sg -- "промпт → ответ, сводка<br/>или факты в JSON<br/>[привязка AI]" --> ai
+  gh -- "новая версия воркера<br/>[Wrangler, API-токен]" --> sg
+
+  classDef person fill:#08427b,color:#fff,stroke:#052e56
+  classDef system fill:#1168bd,color:#fff,stroke:#0b4884
+  classDef ext fill:#6b6b6b,color:#fff,stroke:#4d4d4d
 ```
 
 ## C4. Уровень 2: контейнеры
@@ -29,30 +34,136 @@ C4Context
 Из каких частей состоит система.
 
 ```mermaid
-C4Container
-  title simplegram: контейнеры
-  Person(visitor, "Посетитель")
-  Person(engineer, "Инженер")
-  System_Ext(workersai, "Workers AI", "@cf/meta/llama-4-scout-17b-16e-instruct")
-  System_Boundary(sg, "simplegram") {
-    Container(page, "Страница чата", "HTML, CSS, JavaScript", "Лента, метка AI, индикатор ожидания, переключатель темы, New chat. Восстанавливает разговор после обновления, отправляет сообщения по очереди")
-    Container(admin, "Страница админки", "HTML, CSS, JavaScript", "Форма параметров и трёх промптов, сброс к умолчаниям, оценка стоимости, журнал изменений. Ссылки из чата нет, noindex")
-    Container(worker, "Воркер simplegram", "Cloudflare Worker, Hono, Zod", "Отдаёт статические файлы, проверяет ввод и частоту, читает действующие настройки и передаёт сообщение в разговор вместе с ними и функцией вызова модели")
-    Container(settings, "Настройки", "Durable Object Settings, SQLite", "Один объект на чат: версия, значения, три промпта, журнал 20 изменений; сохранение одной транзакцией с проверкой версии")
-    Container(conversation, "Разговор", "Durable Object Conversation, SQLite", "Один объект на разговор: очередь запросов, фолд и компактинг, сводка, окно (по умолчанию до 4 000 токенов), протокол всех пар и факты в таблицах SQLite, поиск FTS5 для блока «Из памяти» (ADR-0008), извлечение закреплённых фактов после ответа (ADR-0011), удаление через срок хранения из настроек (1–7 дней)")
-    ContainerDb(limiter, "Счётчики частоты", "Workers Rate Limiting", "Сообщения и сохранения настроек отдельно: по 10 за 60 с на IP-адрес, живут около минуты")
-    ContainerDb(browserStore, "Настройки страницы", "localStorage браузера", "Тема и идентификатор разговора, без сообщений")
-  }
+flowchart TB
+  visitor(["<b>Посетитель</b>"]):::person
+  engineer(["<b>Инженер</b>"]):::person
 
-  Rel(visitor, page, "Пишет и читает сообщения")
-  Rel(page, worker, "Загружает страницу и публичные настройки; отправляет сообщение; загружает и удаляет разговор", "HTTPS, JSON")
-  Rel(engineer, admin, "Меняет параметры и промпты")
-  Rel(admin, worker, "Читает и сохраняет настройки", "HTTPS, JSON")
-  Rel(worker, settings, "Действующие настройки на каждое сообщение; чтение и сохранение для админки", "RPC")
-  Rel(worker, limiter, "Проверяет частоту по IP до вызова модели и до сохранения настроек")
-  Rel(worker, conversation, "Сообщение, история, удаление", "RPC")
-  Rel(conversation, workersai, "Ответ (30 с) через функцию воркера; фолд или компактинг (120 с) в фоне по будильнику", "привязка AI")
-  Rel(page, browserStore, "Читает и сохраняет тему и id разговора")
+  subgraph sg["simplegram"]
+    browser[("<b>Хранилище браузера</b><br/>[localStorage]<br/>тема и id разговора")]:::box
+    page["<b>Страница чата</b><br/>[HTML, CSS, JavaScript]<br/>лента, отправка по очереди, New chat"]:::box
+    admin["<b>Страница админки</b><br/>[HTML, CSS, JavaScript]<br/>параметры, четыре промпта,<br/>точность токенов, журнал изменений"]:::box
+    worker["<b>Воркер</b><br/>[Cloudflare Worker, Hono, Zod]<br/>проверяет ввод и частоту, читает настройки,<br/>даёт разговору функцию «спросить модель»"]:::box
+    conversation[("<b>Разговор</b><br/>[Durable Object Conversation, SQLite]<br/>один на разговор: пары, окно, сводка, факты,<br/>поиск FTS5, агентный цикл, сжатие памяти")]:::box
+    settings[("<b>Настройки</b><br/>[Durable Object Settings, SQLite]<br/>один на чат: параметры, промпты,<br/>20 изменений, 100 образцов точности")]:::box
+    limiter[("<b>Счётчики частоты</b><br/>[Workers Rate Limiting]<br/>сообщения, сохранения<br/>и чтения настроек, по IP")]:::box
+  end
+
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout"]:::ext
+
+  visitor --> page
+  engineer --> admin
+  page -- "тема, id" --> browser
+  page -- "сообщение, история, удаление,<br/>публичные настройки [HTTPS]" --> worker
+  admin -- "чтение и сохранение<br/>настроек [HTTPS]" --> worker
+  worker -- "сообщение + настройки;<br/>извлечение фактов [RPC]" --> conversation
+  worker -- "настройки, образец<br/>точности [RPC]" --> settings
+  worker -- "проверка частоты" --> limiter
+  conversation -- "ответ и факты — функцией воркера;<br/>сводка в фоне — своей привязкой [AI]" --> ai
+  conversation -. "настройки<br/>для сжатия [RPC]" .-> settings
+
+  classDef person fill:#08427b,color:#fff,stroke:#052e56
+  classDef box fill:#2a6fb5,color:#fff,stroke:#1b4f86
+  classDef ext fill:#6b6b6b,color:#fff,stroke:#4d4d4d
+```
+
+Файлы обеих страниц отдаёт Cloudflare Static Assets, воркер получает только запросы `/api/*`. Журнал событий (Cloudflare Logs, без текстов) пишут воркер и оба объекта; он показан на DFD ниже.
+
+## C4. Уровень 3: компоненты
+
+Подробно показаны два контейнера, где находится логика чата: воркер и разговор. Блок — один или несколько файлов; пути — от `src/workers/simplegram/features/`, на схеме разговора — от `features/web-chat/`. Общий код (`src/platform/`: журнал, ошибки, токенизатор) и схемы `src/contracts/` нужны почти всем блокам, поэтому их связи не нарисованы.
+
+### Воркер
+
+```mermaid
+flowchart TB
+  page["<b>Страница чата</b>"]:::box
+  admin["<b>Страница админки</b>"]:::box
+
+  subgraph worker["Воркер simplegram"]
+    entry["<b>Маршруты и middleware</b><br/>index.js, platform/http.js, platform/rate-limit.js<br/>X-Request-Id, журнал запроса, частота, ошибки"]:::comp
+    convapi["<b>История и удаление</b><br/>web-chat/api/conversations.js"]:::comp
+    send["<b>Обработчик сообщения</b><br/>web-chat/api/send-message.js<br/>проверка ввода, лимит в токенах, ответ"]:::comp
+    adminapi["<b>Обработчики настроек</b><br/>settings/api/admin-settings.js<br/>settings/domain/settings-rules.js"]:::comp
+    model["<b>Адаптер модели</b><br/>web-chat/adapters/workers-ai-model.js<br/>model-config.js, model-call-log.js<br/>функция «спросить модель»"]:::comp
+    facts["<b>Запуск извлечения фактов</b><br/>web-chat/api/facts-extraction.js"]:::comp
+    accuracy["<b>Точность токенов</b><br/>web-chat/api/token-accuracy-log.js"]:::comp
+    convstore["<b>Доступ к разговору</b><br/>web-chat/adapters/conversation-store.js"]:::comp
+    setstore["<b>Доступ к настройкам</b><br/>settings/adapters/settings-store.js<br/>значения по умолчанию при сбое"]:::comp
+  end
+
+  limiter[("<b>Счётчики частоты</b>")]:::box
+  ai["<b>Workers AI</b>"]:::ext
+  conversation[("<b>Разговор</b><br/>Durable Object")]:::box
+  settings[("<b>Настройки</b><br/>Durable Object")]:::box
+
+  page --> entry
+  admin --> entry
+  entry --> limiter
+  entry --> convapi
+  entry --> send
+  entry --> adminapi
+  convapi --> convstore
+  convapi -- "срок хранения" --> setstore
+  send --> convstore
+  send --> model
+  send -- "настройки" --> setstore
+  send -. "после ответа" .-> facts
+  send -. "после ответа" .-> accuracy
+  accuracy -.-> setstore
+  adminapi --> setstore
+  model --> ai
+  convstore --> conversation
+  setstore --> settings
+  facts -. "extractFacts [RPC]" .-> conversation
+
+  classDef box fill:#2a6fb5,color:#fff,stroke:#1b4f86
+  classDef comp fill:#cfe3f7,color:#0b2b4a,stroke:#2a6fb5
+  classDef ext fill:#6b6b6b,color:#fff,stroke:#4d4d4d
+```
+
+### Разговор
+
+Обработчик сообщения вызывает объект по RPC и передаёт настройки, промпты и функцию «спросить модель». Объект сам вызывает модель только при сжатии памяти: у будильника нет запроса посетителя (ADR-0013). Ответ и факты идут в модель через функцию воркера.
+
+```mermaid
+flowchart TB
+  worker["<b>Воркер</b>"]:::box
+  alarm(["<b>Будильник объекта</b><br/>сжатие или конец срока хранения"]):::box
+
+  subgraph conversation["Разговор: Durable Object Conversation"]
+    object["<b>Объект разговора</b><br/>adapters/conversation-object.js<br/>очередь сообщений, запись итогов, удаление по сроку"]:::comp
+    subgraph scenarios["Сценарии: application/"]
+    reply["<b>Ответить в разговоре</b><br/>reply-in-conversation.js<br/>отбор пар в бюджет, нужно ли сжатие"]:::comp
+    extract["<b>Извлечь факты</b><br/>extract-facts.js"]:::comp
+    compress["<b>Сжать память</b><br/>compress-memory.js"]:::comp
+    loop["<b>Агентный цикл</b><br/>agent-loop.js, agent-step.js<br/>ответ или поиск, лимит шагов и времени"]:::comp
+    end
+    domain["<b>Правила памяти</b><br/>domain/: conversation-context.js, memory-policy.js,<br/>pinned-facts.js, memory-facts.js, memory-recall.js, message-text.js<br/>сборка сообщений, бюджеты, отбор фактов и найденного"]:::comp
+    prompts["<b>Описание инструмента</b><br/>adapters/tool-prompts.js"]:::comp
+    tables[("<b>Таблицы разговора</b><br/>adapters/conversation-tables.js, SQLite<br/>state, pairs, facts, memory_index (FTS5)")]:::comp
+  end
+
+  ai["<b>Workers AI</b>"]:::ext
+  settings[("<b>Настройки</b><br/>Durable Object")]:::box
+
+  worker -- "sendMessage, extractFacts,<br/>getHistory, remove" --> object
+  alarm -.-> object
+  object --> tables
+  object --> prompts
+  object --> reply
+  object -. "после ответа" .-> extract
+  object -. "по будильнику" .-> compress
+  reply --> loop
+  scenarios --> domain
+  loop -- "search_history" --> tables
+  loop -- "ответ" --> ai
+  extract -. "факты" .-> ai
+  compress -. "сводка" .-> ai
+  object -. "настройки для сжатия" .-> settings
+
+  classDef box fill:#2a6fb5,color:#fff,stroke:#1b4f86
+  classDef comp fill:#cfe3f7,color:#0b2b4a,stroke:#2a6fb5
+  classDef ext fill:#6b6b6b,color:#fff,stroke:#4d4d4d
 ```
 
 ## Устройство воркера
@@ -65,7 +176,7 @@ src/workers/simplegram/
   public/                интерфейс: index.html (чат), admin.html (админка), styles/, scripts/, scripts/admin/, i18n/
   features/web-chat/
     api/                 обработчики сообщения, истории и удаления: проверка ввода, коды ошибок, журнал вызовов модели
-    application/         сценарии «ответить в разговоре», «сжать память», «извлечь факты»: проверка схемой, повтор
+    application/         сценарии «ответить в разговоре», «сжать память», «извлечь факты» и агентный цикл: проверка схемой, повтор
     adapters/            Workers AI (модель, параметры, тайм-ауты); Durable Object Conversation и доступ к нему
     domain/              проверка текста по длине из настроек; параметры памяти по умолчанию; выбор шага памяти и сборка промпта
   features/settings/
@@ -73,9 +184,10 @@ src/workers/simplegram/
     adapters/            Durable Object Settings, чтение настроек чатом с запасными значениями, значения по умолчанию
     domain/              границы и согласование значений, журнал изменений
 src/platform/            журнал JSON, ошибки RFC 9457, X-Request-Id, ограничение частоты, чтение тела JSON
-src/prompts/web-chat/    system.md — системный промпт; summarize.md — фолд; compact.md — компактинг (значения по умолчанию, ADR-0006)
+src/prompts/web-chat/    system.md, summarize.md (фолд), compact.md (компактинг), extract-facts.md (факты) — значения по умолчанию (ADR-0006); search-tool.md и search-final.md — шаги агентного цикла (ADR-0012)
 src/contracts/http/      simplegram.openapi.yaml
-src/contracts/llm/       chat-reply.schema.json, conversation-summary.schema.json — structured output модели
+src/contracts/llm/       chat-reply, agent-step, conversation-summary, pinned-facts (.schema.json) — structured output модели
+src/contracts/tools/     search-history.tool.json — описание инструмента агента
 ```
 
 Запрос `POST /api/v1/messages` проходит:
@@ -216,7 +328,7 @@ flowchart LR
 
 Изменения этапа 4: границы доверия между посторонним и инженером нет — API админки открыт до ДЗ 3, раздел 3 (TM-016, ADR-0006). Промпты из хранилища настроек попадают в каждый вызов модели (TM-017, TM-018). Новых категорий персональных данных нет: журнал изменений не хранит IP-адрес и сведения о том, кто сохранил.
 
-Дополнено аудитом 2026-12-22: с этапа 7 объект `Settings` хранит 100 последних образцов точности подсчёта токенов (три числа на ответ, без текста), их отдаёт открытый `GET /api/v1/admin/token-accuracy` (TM-041). Три адреса чтения настроек не ограничены по частоте и обращаются к тому же объекту, что и каждое сообщение чата (TM-040).
+Дополнено аудитом 2026-12-22: с этапа 7 объект `Settings` хранит 100 последних образцов точности подсчёта токенов (три числа на ответ, без текста), их отдаёт открытый `GET /api/v1/admin/token-accuracy` (TM-041). Три адреса чтения настроек обращаются к тому же объекту, что и каждое сообщение чата; с 2026-12-23 их частота ограничена (TM-040, FR-126).
 
 Изменения этапа 3: тексты пар и сводка хранятся в `S` до 7 дней (PRV-002); идентификатор разговора — единственный ключ доступа к `S` (PRV-003, TM-012); сводка — данные, составленные моделью из сообщений посетителя, и снова попадает в промпт (TM-009). Каждый разговор — отдельный Durable Object, общего изменяемого состояния между разговорами нет (TM-015).
 
