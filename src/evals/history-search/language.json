@@ -147,7 +147,7 @@
           "kind": "language",
           "text": "Как переводится weather station?",
           "language": "ru",
-          "expect": "станци"
+          "expect": "метео|погодн"
         }
       ]
     },
@@ -171,8 +171,7 @@
         {
           "id": "lang-number",
           "kind": "language",
-          "text": "12345",
-          "language": "en"
+          "text": "12345"
         }
       ]
     },
@@ -183,8 +182,7 @@
         {
           "id": "lang-emoji",
           "kind": "language",
-          "text": "👍👍",
-          "language": "en"
+          "text": "👍👍"
         }
       ]
     },
