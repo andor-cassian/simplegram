@@ -45,7 +45,7 @@ const models = new ModelSettings(
     group: byId('group-reply-model'),
     select: byId('reply-model'),
     active: byId('active-model'),
-    use: byId('use-model'),
+    unsaved: byId('active-model-unsaved'),
   },
   texts,
 );
@@ -201,7 +201,7 @@ byId('reply-model').addEventListener('change', (event) => {
   models.select(event.target.value);
   updateCost();
 });
-byId('use-model').addEventListener('click', () => models.use());
+byId('active-model').addEventListener('change', (event) => models.use(event.target.value));
 byId('restore-defaults').addEventListener('click', restoreDefaults);
 byId('load-retry').addEventListener('click', load);
 elements.reload.addEventListener('click', load);

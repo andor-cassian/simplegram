@@ -17,9 +17,10 @@ export const adminEn = {
   // Какие поля свои у каждой модели (FR-159).
   replyModelHint:
     'Prompt budget, History searches, Reply max_tokens, Reply temperature and System prompt below belong to this model. Everything else is shared.',
-  activeModel: (name) => `New chats use: ${name}`,
-  useModel: (name) => `Use ${name} for new chats`,
-  activeModelHint: 'Applies to new chats only, after Save.',
+  activeModelLabel: 'Model for new chats',
+  activeModelHint: 'Started chats keep their model.',
+  // Выбор ещё не на сервере: name — модель, которая работает сейчас (FR-167).
+  activeModelUnsaved: (name) => `Not saved yet: new chats still use ${name}. Press Save.`,
   groupMemory: 'Memory',
   groupLimits: 'Limits',
   groupModel: 'Model',
