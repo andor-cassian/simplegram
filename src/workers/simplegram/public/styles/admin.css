@@ -88,6 +88,7 @@
 }
 
 .field__label {
+  margin: 0;
   font-size: var(--font-size-s);
   font-weight: 600;
 }

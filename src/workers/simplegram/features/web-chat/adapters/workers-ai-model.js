@@ -6,25 +6,15 @@
 //
 // Функция «спросить модель» передаётся в Durable Object разговора по RPC, поэтому она не бросает
 // исключений, а возвращает данные: при RPC теряются классы ошибок и их поля.
+//
+// Модель ответа выбирается по имени request.model (ADR-0015); память ведёт модель по умолчанию.
 
-import agentStepJsonSchema from '../../../../../contracts/llm/agent-step.schema.json';
-import chatReplyJsonSchema from '../../../../../contracts/llm/chat-reply.schema.json';
-import conversationSummaryJsonSchema from '../../../../../contracts/llm/conversation-summary.schema.json';
-import pinnedFactsJsonSchema from '../../../../../contracts/llm/pinned-facts.schema.json';
 import { MODEL_CONFIG } from './model-config.js';
+import { modelOrDefault } from './models/model-list.js';
 
-// Поле $schema описывает диалект JSON Schema и модели не нужно.
-const withoutDialect = (schema) =>
-  Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$schema'));
-
-const SCHEMA_BY_KIND = Object.freeze({
-  reply: withoutDialect(chatReplyJsonSchema),
-  fold: withoutDialect(conversationSummaryJsonSchema),
-  compact: withoutDialect(conversationSummaryJsonSchema),
-  extract: withoutDialect(pinnedFactsJsonSchema),
-});
-
-const AGENT_STEP_SCHEMA = withoutDialect(agentStepJsonSchema);
+// Параметры ответа свои у каждой модели (FR-159); без настроек модели — общие для вида вызова.
+const callOf = ({ kind, model }, config) =>
+  (kind === 'reply' && config.replyCalls?.[model]) || config.call[kind];
 
 class ModelTimeoutError extends Error {}
 
@@ -36,41 +26,36 @@ function withTimeout(promise, timeoutMs) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-export function buildModelInput({ kind, messages, withTool }, config = MODEL_CONFIG) {
-  const call = config.call[kind];
-  return {
-    messages,
-    max_tokens: call.maxTokens,
-    temperature: call.temperature,
-    response_format: {
-      type: 'json_schema',
-      json_schema: withTool ? AGENT_STEP_SCHEMA : SCHEMA_BY_KIND[kind],
-    },
-  };
-}
+export const buildModelInput = (request, config = MODEL_CONFIG) =>
+  modelOrDefault(request.model).buildInput(request, callOf(request, config));
 
 // Тайм-аут вызова: вида вызова, но не больше остатка срока цикла (FR-114).
 const timeoutOf = (request, config) =>
-  Math.min(config.call[request.kind].timeoutMs, request.timeoutMs ?? Infinity);
+  Math.min(callOf(request, config).timeoutMs, request.timeoutMs ?? Infinity);
 
-// tool_calls — запасной путь разбора шага (FR-111): с response_format модель его не заполняет.
-const successOf = (result) => ({
-  ok: true,
-  output: result?.response,
-  toolCalls: result?.tool_calls?.length ? result.tool_calls : undefined,
-  usage: result?.usage ?? {},
-});
+// Один вид результата для всех моделей (FR-151): формат ответа знает только файл модели.
+function successOf(model, result) {
+  const { output, toolCalls, usage } = model.readResult(result);
+  return {
+    ok: true,
+    output,
+    toolCalls: toolCalls?.length ? toolCalls : undefined,
+    usage: usage ?? {},
+  };
+}
 
-// Возвращает функцию «спросить модель»: { kind, messages, withTool?, timeoutMs? } →
+// Возвращает функцию «спросить модель»: { kind, messages, model?, withTool?, timeoutMs? } →
 //   { ok: true, output, toolCalls?, usage } | { ok: false, reason, errorName?, errorMessage? }.
 // reason: error — ошибка Workers AI или исчерпанная квота; timeout; binding_missing.
 export function createWorkersAiModel(ai, config = MODEL_CONFIG) {
   return async function askModel(request) {
     if (!ai) return { ok: false, reason: 'binding_missing' };
+    const model = modelOrDefault(request.model);
     try {
       return successOf(
+        model,
         await withTimeout(
-          ai.run(config.model, buildModelInput(request, config)),
+          ai.run(model.address, buildModelInput(request, config)),
           timeoutOf(request, config),
         ),
       );

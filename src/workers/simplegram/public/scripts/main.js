@@ -71,7 +71,7 @@ async function send(id) {
   }
   if (result.isSent) {
     conversation.set(result.conversationId);
-    state.markSent(id, result.reply);
+    state.markSent(id, result.reply, result.model);
     return;
   }
   // Разговор истёк: Retry отправит сообщение в новый разговор (FR-24, AC-28).
@@ -108,7 +108,7 @@ async function restoreConversation() {
   state.setStatus('loading');
   const result = await loadHistory(conversationId);
   if (result.status === 'ok') {
-    state.restore(result.messages, result.truncated);
+    state.restore(result.messages, result.truncated, result.model);
   } else if (result.status === 'notFound') {
     conversation.clear();
     state.setStatus('expired');

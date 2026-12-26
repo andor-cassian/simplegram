@@ -5,8 +5,8 @@
 import compactPrompt from '../../../../../prompts/web-chat/compact.md';
 import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
-import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { MODEL_CONFIG } from '../../web-chat/adapters/model-config.js';
+import { DEFAULT_MODEL } from '../../web-chat/adapters/models/model-list.js';
 import { MEMORY_POLICY } from '../../web-chat/domain/memory-policy.js';
 
 const { reply, fold } = MODEL_CONFIG.call;
@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   }),
   // Пробелы по краям файлов не нужны модели и не проходили бы сравнение с сохранённым текстом.
   prompts: Object.freeze({
-    system: systemPrompt.trim(),
+    system: DEFAULT_MODEL.systemPrompt,
     summarize: summarizePrompt.trim(),
     compact: compactPrompt.trim(),
     extract: extractPrompt.trim(),

@@ -12,7 +12,7 @@ import { createProblemResponse } from '../../../../../platform/problem.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
-import { MODEL_CONFIG } from '../adapters/model-config.js';
+import { modelOrDefault } from '../adapters/models/model-list.js';
 import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
@@ -96,7 +96,10 @@ function messageLengthProblem(text, policy, tokenizer) {
 }
 
 function responseFor(c, result, conversationId) {
-  if (result.status === 'ok') return c.json({ reply: result.reply, conversationId });
+  if (result.status === 'ok') {
+    const model = modelOrDefault(result.model).name;
+    return c.json({ reply: result.reply, conversationId, model });
+  }
   if (result.status === 'not_found') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
   if (result.status === 'invalid')
     return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(MAX_MESSAGE_LENGTH));
@@ -127,7 +130,7 @@ export async function sendMessage(c) {
   if (!conversation) return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
 
   const settings = await readChatSettings(c.env, c.get('requestId'));
-  const { policy, prompts, modelConfig } = settings.chat;
+  const { policy, prompts, modelConfig, replyModels } = settings.chat;
   const tokenizer = openTokenizer({ requestId: c.get('requestId') });
   const tooLong = messageLengthProblem(text, policy, tokenizer);
   if (tooLong) {
@@ -146,6 +149,7 @@ export async function sendMessage(c) {
       isNew: conversation.isNew,
       policy,
       prompts,
+      replyModels,
       requestId: c.get('requestId'),
     },
     askModel,
@@ -157,7 +161,7 @@ export async function sendMessage(c) {
     textLength: text.length,
     // Время подсчёта токенов в воркере и в объекте разговора (FR-52).
     tokenizeMs: tokenizer.elapsedMs() + (result.tokenizeMs ?? 0),
-    model: MODEL_CONFIG.model,
+    model: modelOrDefault(result.model).address,
     modelMs: Date.now() - startedAt,
     settingsVersion: settings.version,
     settingsMs: settings.settingsMs,
@@ -173,7 +177,10 @@ export async function sendMessage(c) {
 async function afterReply(c, { result, stub, settings, askModel }) {
   const { policy, prompts } = settings;
   // Без ExecutionContext (тесты) запись образца выполняется до ответа, иначе — после (FR-77).
-  await trackTokenAccuracy(c, result, policy.driftWarningPercent);
+  // Другую модель токенизатор Llama 4 считает приближённо: её образцы исказили бы сводку (FR-157).
+  if (modelOrDefault(result.model).exactTokens) {
+    await trackTokenAccuracy(c, result, policy.driftWarningPercent);
+  }
   // Факты из этой пары — в фоне после ответа (FR-96).
   startFactsExtraction(
     c,

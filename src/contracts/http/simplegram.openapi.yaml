@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.6.0
+  version: 3.7.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -36,6 +36,10 @@ info:
 
     Версия 3.6.0 (docs/specs/admin.md, FR-126), совместимо: чтение настроек ограничено по частоте —
     ответ 429 у трёх операций чтения, у `/api/v1/settings` ещё и 503. Успешные ответы не меняются.
+
+    Версия 3.7.0 (docs/specs/reply-model.md, ADR-0015), совместимо: выбор модели ответа. Поле `model` в ответе
+    на сообщение и в истории; `activeModel`, `models` и `replyModels` в настройках админки, в запросе сохранения
+    `activeModel` и `models` необязательны. `values` и `prompts` — общие параметры и настройки Llama 4 Scout.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -45,7 +49,8 @@ paths:
       operationId: sendMessage
       summary: Отправить сообщение в разговор и получить ответ модели
       description: |
-        Принимает одно сообщение и возвращает ответ модели Llama 4 Scout (FR-04).
+        Принимает одно сообщение и возвращает ответ модели разговора (FR-04). Новый разговор берёт модель,
+        включённую в админке, и остаётся на ней (FR-147).
         Без `conversationId` сервер создаёт новый разговор; идентификатор всегда возвращается в ответе (FR-16).
         Модель получает системный промпт, блок закреплённых фактов, сводку разговора, пары из окна
         и новый вопрос (FR-10, FR-90). После успешного ответа сервер в фоне извлекает факты из пары
@@ -105,6 +110,7 @@ paths:
                 reply:
                   value:
                     reply: Your name is Ann.
+                    model: Llama 4 Scout
                     conversationId: 4f1c0e9a7b3d2c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506
         '400':
           description: |
@@ -241,6 +247,7 @@ paths:
                       - text: What is my name?
                         reply: Your name is Ann.
                     truncated: false
+                    model: Llama 4 Scout
         '400':
           $ref: '#/components/responses/InvalidConversationId'
         '404':
@@ -634,7 +641,7 @@ components:
     SendMessageResponse:
       type: object
       additionalProperties: false
-      required: [reply, conversationId]
+      required: [reply, conversationId, model]
       properties:
         reply:
           type: string
@@ -645,10 +652,15 @@ components:
           type: string
           description: Разговор, в котором сохранена пара; клиент запоминает его для следующих сообщений.
           pattern: '^[0-9a-f]{64}$'
+        model:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Название модели разговора для подписи у ответа (FR-158).
     ConversationMessages:
       type: object
       additionalProperties: false
-      required: [messages, truncated]
+      required: [messages, truncated, model]
       properties:
         messages:
           type: array
@@ -672,6 +684,11 @@ components:
         truncated:
           type: boolean
           description: true, если более старые пары удалены из истории и не показываются (NFR-12).
+        model:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Название модели разговора для подписи у ответов (FR-158). У разговора одна модель.
     PublicSettings:
       type: object
       additionalProperties: false
@@ -815,6 +832,40 @@ components:
             maxLength: 3000,
             description: 'Промпт извлечения закреплённых фактов (FR-96, FR-97).',
           }
+    ReplyModelId: &replyModelId
+      type: string
+      enum: [llama-4-scout, gpt-oss-20b]
+      description: Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.
+    ModelSettings: &modelSettings
+      type: object
+      additionalProperties: false
+      required: [values, prompts]
+      description: Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.
+      properties:
+        values:
+          type: object
+          additionalProperties: false
+          required: [promptBudgetTokens, replyMaxTokens, replyTemperature, historySearches]
+          properties:
+            promptBudgetTokens: { type: integer, minimum: 2000, maximum: 12000 }
+            replyMaxTokens: { type: integer, minimum: 100, maximum: 800 }
+            replyTemperature: { type: number, minimum: 0, maximum: 1 }
+            historySearches: { type: integer, minimum: 0, maximum: 3 }
+        prompts:
+          type: object
+          additionalProperties: false
+          required: [system]
+          properties:
+            system: { type: string, minLength: 1, maxLength: 3000 }
+    ModelSettingsById: &modelSettingsById
+      type: object
+      additionalProperties: false
+      required: [gpt-oss-20b]
+      description: |
+        Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.
+        В запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).
+      properties:
+        gpt-oss-20b: *modelSettings
     UpdateSettingsRequest:
       type: object
       additionalProperties: false
@@ -826,11 +877,26 @@ components:
           description: Версия, которую клиент получил в последнем ответе (FR-35).
         values: *settingsValues
         prompts: *prompts
+        activeModel: *replyModelId
+        models: *modelSettingsById
     AdminSettings:
       type: object
       additionalProperties: false
       required:
-        [version, updatedAt, values, prompts, promptTokens, defaults, bounds, readOnly, changes]
+        [
+          version,
+          updatedAt,
+          values,
+          prompts,
+          activeModel,
+          models,
+          replyModels,
+          promptTokens,
+          defaults,
+          bounds,
+          readOnly,
+          changes,
+        ]
       properties:
         version:
           type: integer
@@ -842,6 +908,43 @@ components:
           description: Время последнего сохранения; null, если не сохранялись.
         values: *settingsValues
         prompts: *prompts
+        activeModel: *replyModelId
+        models: *modelSettingsById
+        replyModels:
+          type: array
+          minItems: 1
+          description: Все модели ответа для списка в админке и оценки стоимости (FR-150, FR-156).
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              [
+                id,
+                name,
+                inputNeuronsPerMillion,
+                outputNeuronsPerMillion,
+                reasoningTokens,
+                systemTokens,
+                defaults,
+              ]
+            properties:
+              id: *replyModelId
+              name: { type: string, minLength: 1, maxLength: 40 }
+              inputNeuronsPerMillion: { type: number, exclusiveMinimum: 0 }
+              outputNeuronsPerMillion: { type: number, exclusiveMinimum: 0 }
+              reasoningTokens:
+                {
+                  type: integer,
+                  minimum: 0,
+                  description: 'Запас max_tokens на рассуждения сверх длины ответа (FR-152).',
+                }
+              systemTokens:
+                {
+                  type: integer,
+                  minimum: 0,
+                  description: 'Длина действующего промпта System модели по токенизатору Llama 4 (FR-157).',
+                }
+              defaults: *modelSettings
         promptTokens:
           type: object
           additionalProperties: false
@@ -888,7 +991,8 @@ components:
             - rateLimitPeriodSeconds
             - historyMaxPairs
           properties:
-            model: { type: string }
+            model:
+              { type: string, description: 'Модель памяти: сжатие и извлечение фактов (FR-149).' }
             attempts: { type: integer }
             replyTimeoutSeconds: { type: integer }
             summaryTimeoutSeconds: { type: integer }

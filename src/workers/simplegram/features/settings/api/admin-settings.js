@@ -16,13 +16,17 @@ import { settingsStub } from '../adapters/settings-store.js';
 const MAX_BODY_BYTES = 16_384;
 const CONTRACT_DETAIL = 'Settings must match the API contract.';
 
-function adminView({ version, updatedAt, values, prompts, promptTokens, changes }) {
+function adminView(state) {
+  const { version, updatedAt, values, prompts, activeModel, models, changes } = state;
   return {
     version,
     updatedAt,
     values,
     prompts,
-    promptTokens,
+    activeModel,
+    models,
+    replyModels: state.replyModels,
+    promptTokens: state.promptTokens,
     defaults: DEFAULT_SETTINGS,
     bounds: SETTINGS_BOUNDS,
     readOnly: READ_ONLY,
@@ -67,8 +71,9 @@ async function sha256(text) {
 // без текста промптов и без IP-адреса (PRV-001).
 async function logUpdate(c, { state, fields }) {
   const prompts = {};
-  for (const { field } of fields.filter(({ field: name }) => name.startsWith('prompts.'))) {
-    const text = state.prompts[field.slice('prompts.'.length)];
+  for (const { field, to: text } of fields.filter(({ field: name }) =>
+    /(^|\.)prompts\./.test(name),
+  )) {
     prompts[field] = { length: text.length, sha256: await sha256(text) };
   }
   logEvent('info', 'settings.updated', {

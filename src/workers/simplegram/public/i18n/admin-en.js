@@ -12,6 +12,14 @@ export const adminEn = {
     'This page is not protected yet: anyone with the link can change these settings. Every change is logged.',
   loading: 'Loading settings…',
   loadFailed: "Couldn't load settings.",
+  groupReplyModel: 'Reply model',
+  replyModelLabel: 'Model settings',
+  // Какие поля свои у каждой модели (FR-159).
+  replyModelHint:
+    'Prompt budget, History searches, Reply max_tokens, Reply temperature and System prompt below belong to this model. Everything else is shared.',
+  activeModel: (name) => `New chats use: ${name}`,
+  useModel: (name) => `Use ${name} for new chats`,
+  activeModelHint: 'Applies to new chats only, after Save.',
   groupMemory: 'Memory',
   groupLimits: 'Limits',
   groupModel: 'Model',
@@ -57,6 +65,7 @@ export const adminEn = {
     replyMaxTokens: 'Reply max_tokens',
     replyTemperature: 'Reply temperature',
     summaryTemperature: 'Summary temperature',
+    activeModel: 'Model for new chats',
     windowMaxPairs: 'Window, pairs',
     foldPairs: 'Fold portion, pairs',
     promptBudgetChars: 'Prompt budget, characters',
@@ -111,7 +120,7 @@ export const adminEn = {
       ? 'Early compression: a summary call about every message (300-token exchanges).'
       : `Early compression: a summary call about every ${messages} messages (300-token exchanges).`,
   readOnly: {
-    model: 'Model',
+    model: 'Memory model',
     attempts: 'Attempts per call',
     timeouts: 'Timeouts',
     rateLimit: 'Rate limit',

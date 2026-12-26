@@ -71,6 +71,11 @@
   opacity: 0.75;
 }
 
+.message__model {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}
+
 .message__label {
   display: inline-block;
   margin-bottom: var(--space-1);

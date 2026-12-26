@@ -9,6 +9,7 @@
 // отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
 // С этапа 9 — бюджет фактов pinnedFactsTokens (FR-102) и промпт extract (FR-103) так же.
 // С этапа 10 — лимит поисков historySearches (FR-122) так же.
+// ADR-0015: включённая модель ответа и свои настройки моделей — activeModel и models (FR-145, FR-159).
 
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
@@ -24,7 +25,9 @@ import {
   withOptionalPrompts,
   withOptionalValues,
 } from '../domain/settings-rules.js';
+import { diffModelSettings } from '../domain/model-settings-rules.js';
 import { appendSample } from '../domain/token-accuracy.js';
+import { checkModels, defaultModels, modelCatalog, storedModels } from './reply-model-settings.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 import { withToolPrompt } from '../../web-chat/adapters/tool-prompts.js';
 
@@ -38,6 +41,7 @@ const defaultState = () => ({
   updatedAt: null,
   values: DEFAULT_SETTINGS.values,
   prompts: DEFAULT_SETTINGS.prompts,
+  ...defaultModels(),
 });
 
 // Записи журнала до этапа 5 были только сохранениями в админке.
@@ -74,8 +78,12 @@ export class Settings extends DurableObject {
       values: withOptionalValues(stored.values, DEFAULT_SETTINGS.values),
       prompts: withOptionalPrompts(stored.prompts, DEFAULT_SETTINGS.prompts),
     };
-    const checked = validateSettings(stored, tokenizer.exact ? tokenizer.count : null);
-    if (checked.ok) return { ...stored, ...checked.settings, fallback: false };
+    const count = tokenizer.exact ? tokenizer.count : null;
+    const checked = validateSettings(stored, count);
+    if (checked.ok) {
+      const models = storedModels(stored, checked.settings, count);
+      return { ...stored, ...checked.settings, ...models, fallback: false };
+    }
     return {
       ...defaultState(),
       version: stored.version,
@@ -92,10 +100,42 @@ export class Settings extends DurableObject {
     return { exact: tokenizer.exact, ...counts };
   }
 
+  // Состояние для админки: длины промптов и список моделей.
+  #withCounts(state, tokenizer) {
+    return {
+      ...state,
+      promptTokens: this.#promptTokens(state.prompts, tokenizer),
+      replyModels: modelCatalog(state, tokenizer.count),
+    };
+  }
+
+  // Проверка всего, что сохраняется: общие настройки, затем каждая модель (FR-162).
+  // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
+  #check(sent, current, { count }) {
+    // Параметры после этапа 5 и промпт extract необязательны в запросе (контракт 3.1.0–3.4.0):
+    // если поля нет — сохраняется прежнее значение.
+    const values = withOptionalValues(sent.values, current.values);
+    const prompts = withOptionalPrompts(sent.prompts, current.prompts);
+    const checked = validateSettings({ values, prompts }, count);
+    if (!checked.ok) return checked;
+    // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).
+    // С поиском описание инструмента — часть системного промпта ответа (FR-110, ADR-0012).
+    const { system } = checked.settings.prompts;
+    const { historySearches } = checked.settings.values;
+    const room = checkCompressionRoom(
+      checked.settings.values,
+      count(historySearches > 0 ? withToolPrompt(system) : system),
+    );
+    if (room) return room;
+    const models = checkModels(sent, current, checked.settings, count);
+    return models.ok ? { ok: true, settings: { ...checked.settings, ...models.settings } } : models;
+  }
+
   // RPC: настройки для сообщения чата.
   async getEffective() {
-    const { version, values, prompts, fallback } = await this.#current(openTokenizer());
-    return { version, values, prompts, fallback };
+    const current = await this.#current(openTokenizer());
+    const { version, values, prompts, activeModel, models, fallback } = current;
+    return { version, values, prompts, activeModel, models, fallback };
   }
 
   // RPC: всё для админки — настройки, длины промптов в токенах и журнал.
@@ -103,7 +143,7 @@ export class Settings extends DurableObject {
     const tokenizer = openTokenizer();
     const current = await this.#current(tokenizer);
     const changes = withKind((await this.ctx.storage.get(CHANGES_KEY)) ?? []);
-    return { ...current, promptTokens: this.#promptTokens(current.prompts, tokenizer), changes };
+    return { ...this.#withCounts(current, tokenizer), changes };
   }
 
   // RPC: образец точности подсчёта токенов { rough, tokenizer, actual } (FR-76, FR-77).
@@ -127,26 +167,10 @@ export class Settings extends DurableObject {
 
   // RPC: сохранить. { status: 'ok', state, fields } | { status: 'invalid', field, detail } | { status: 'conflict' }.
   // Проверка версии, запись настроек и журнала — одна транзакция (FR-35, FM-014, TM-022).
-  // Бюджет проверяется и по оценке, если словарь не открылся: оценка сверху строже (FR-50, FR-53).
-  async save({ version, values: sent, prompts: sentPrompts }) {
+  async save({ version, ...sent }) {
     const tokenizer = openTokenizer();
-    // Параметры после этапа 5 и промпт extract необязательны в запросе (контракт 3.1.0–3.4.0):
-    // если поля нет — сохраняется прежнее значение.
-    const current = await this.#current(tokenizer);
-    const values = withOptionalValues(sent, current.values);
-    const prompts = withOptionalPrompts(sentPrompts, current.prompts);
-    const checked = validateSettings({ values, prompts }, tokenizer.count);
+    const checked = this.#check(sent, await this.#current(tokenizer), tokenizer);
     if (!checked.ok) return { status: 'invalid', field: checked.field, detail: checked.detail };
-    // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).
-    // С поиском описание инструмента — часть системного промпта ответа (FR-110, ADR-0012).
-    const { system } = checked.settings.prompts;
-    const room = checkCompressionRoom(
-      checked.settings.values,
-      tokenizer.count(
-        checked.settings.values.historySearches > 0 ? withToolPrompt(system) : system,
-      ),
-    );
-    if (room) return { status: 'invalid', field: room.field, detail: room.detail };
 
     return this.ctx.storage.transaction(async (txn) => {
       const before = await this.#current(tokenizer, txn);
@@ -156,7 +180,7 @@ export class Settings extends DurableObject {
         updatedAt: new Date().toISOString(),
         ...checked.settings,
       };
-      const fields = diffSettings(before, next);
+      const fields = [...diffSettings(before, next), ...diffModelSettings(before, next)];
       const changes = appendChange(withKind((await txn.get(CHANGES_KEY)) ?? []), {
         version: next.version,
         changedAt: next.updatedAt,
@@ -164,8 +188,7 @@ export class Settings extends DurableObject {
         fields,
       });
       await txn.put({ [STATE_KEY]: next, [CHANGES_KEY]: changes });
-      const promptTokens = this.#promptTokens(next.prompts, tokenizer);
-      return { status: 'ok', state: { ...next, promptTokens, changes }, fields };
+      return { status: 'ok', state: { ...this.#withCounts(next, tokenizer), changes }, fields };
     });
   }
 }
