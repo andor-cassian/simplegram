@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Проверка агентного цикла search_history на настоящей модели (docs/specs/agent-loop.md, FR-125,
-// NFR-38, NFR-40). Запускается вручную, в npm run check и CI не входит: тратит нейроны Workers AI
+// NFR-38, NFR-40) и языка ответа (docs/specs/answer-language.md, NFR-47…NFR-49). Запускается вручную, в npm run check и CI не входит: тратит нейроны Workers AI
 // (около 3 000 за прогон, в основном ответы и извлечение фактов при подготовке разговоров).
 //
 // Набор разделён на части — файлы src/evals/history-search/<часть>.json. Каждая часть идёт на своём
@@ -23,8 +23,11 @@ import {
   sleep,
   startEvalServer,
 } from './eval-server.js';
+import { isReplyIn } from './reply-language.js';
 
-const PARTS = ['team', 'trip', 'general', 'visible'];
+const PARTS = ['team', 'trip', 'general', 'visible', 'language', 'long'];
+// Вопросы, которым поиск не нужен; у early и switched деталь ушла из окна.
+const NO_SEARCH = ['general', 'visible', 'language', 'long'];
 const port = Number(argument('--port', '8792'));
 const outDir = argument('--out', join(tmpdir(), 'simplegram-eval-agent-results'));
 const selected = argument('--part', PARTS.join(',')).split(',');
@@ -40,8 +43,12 @@ const EVAL_VALUES = Object.freeze({
   replyMaxTokens: 100,
   pinnedFactsTokens: 0,
   recallTokens: 500,
-  historySearches: 2,
+  historySearches: 1,
 });
+
+// Ответы не на английском длиннее 100 токенов: обрезанный JSON давал бы повторы и ложные сбои.
+const LONG_REPLIES = Object.freeze({ ...EVAL_VALUES, replyMaxTokens: 200 });
+const valuesOf = (part) => (['language', 'long'].includes(part) ? LONG_REPLIES : EVAL_VALUES);
 
 const resultFile = (part) => join(outDir, `${part}.json`);
 // Только удачные ответы: события попыток с 503 не относятся к принятому ответу.
@@ -64,20 +71,44 @@ async function ask(server, text, conversationId) {
 
 function checkQuestion(question, { body, completed }) {
   const searched = (completed.toolCalls ?? 0) > 0;
+  const languageOk = question.language ? isReplyIn(question.language, body.reply) : undefined;
   const correct = question.expect ? new RegExp(question.expect, 'i').test(body.reply) : true;
-  const wantSearch = question.kind === 'early';
+  const wantSearch = !NO_SEARCH.includes(question.kind);
   return {
     id: question.id,
     kind: question.kind,
     searched,
     correct,
-    passed: correct && searched === wantSearch,
+    languageOk,
+    passed: correct && languageOk !== false && searched === wantSearch,
     agentSteps: completed.agentSteps,
     toolHits: completed.toolHits,
     stepsExhausted: completed.stepsExhausted,
     durationMs: completed.durationMs,
     reply: body.reply,
   };
+}
+
+const failedQuestion = ({ id, kind, language }, error) => ({
+  id,
+  kind,
+  searched: false,
+  correct: false,
+  languageOk: language ? false : undefined,
+  passed: false,
+  error: error.message,
+  reply: `NO REPLY — ${error.message}`,
+});
+
+// Медленная модель не должна прятать остальные вопросы; квота останавливает всю часть.
+async function askQuestion(server, question, conversationId) {
+  try {
+    const answer = await ask(server, question.text, conversationId);
+    return { result: checkQuestion(question, answer), body: answer.body };
+  } catch (error) {
+    if (error instanceof QuotaExceededError) throw error;
+    return { result: failedQuestion(question, error) };
+  }
 }
 
 async function runConversation(server, conversation, results) {
@@ -88,9 +119,9 @@ async function runConversation(server, conversation, results) {
     }
     for (const question of conversation.questions) {
       process.stdout.write(`${question.id}                    \r`);
-      const answer = await ask(server, question.text, conversationId);
-      conversationId = answer.body.conversationId;
-      results.push(checkQuestion(question, answer));
+      const { result, body } = await askQuestion(server, question, conversationId);
+      conversationId = body?.conversationId ?? conversationId;
+      results.push(result);
     }
   } finally {
     if (conversationId) await server.remove(conversationId);
@@ -111,10 +142,23 @@ const neuronsSpent = (logs) =>
       .reduce((sum, c) => sum + neuronsOf(c.inputTokens ?? 0, c.outputTokens ?? 0), 0),
   );
 
+// Расход и время по видам вызовов: видно, что именно стоило дорого.
+const callsOf = (logs) =>
+  logs
+    .filter(({ event }) => event === 'model.call')
+    .map(({ callKind, outcome, inputTokens, outputTokens, modelMs }) => ({
+      callKind,
+      outcome,
+      inputTokens,
+      outputTokens,
+      modelMs,
+    }));
+
 function totals(parts) {
   const results = parts.flatMap((part) => part.results);
   const early = results.filter(({ kind }) => kind === 'early');
-  const ordinary = results.filter(({ kind }) => kind !== 'early');
+  const ordinary = results.filter(({ kind }) => kind === 'general' || kind === 'visible');
+  const ofKind = (name) => results.filter(({ kind }) => kind === name);
   const steps = results.map(({ agentSteps }) => agentSteps ?? 1);
   return {
     cases: results.length,
@@ -123,6 +167,9 @@ function totals(parts) {
     earlyCorrectPercent: share(early, ({ correct }) => correct),
     ordinarySearchPercent: share(ordinary, ({ searched }) => searched),
     ordinaryCorrectPercent: share(ordinary, ({ correct }) => correct),
+    languagePercent: share(ofKind('language'), ({ languageOk }) => languageOk),
+    longSearchPercent: share(ofKind('long'), ({ searched }) => searched),
+    switchedCorrect: `${ofKind('switched').filter(({ correct }) => correct).length} of ${ofKind('switched').length}`,
     meanAgentSteps: Math.round((steps.reduce((a, b) => a + b, 0) / steps.length) * 100) / 100,
     stepsExhausted: results.filter(({ stepsExhausted }) => stepsExhausted).length,
     p95WithSearchMs: p95(results.filter((r) => r.searched).map((r) => r.durationMs)),
@@ -134,7 +181,9 @@ function totals(parts) {
 function reportCases(results) {
   for (const r of results) {
     const mark = r.passed ? 'PASS' : 'FAIL';
-    console.log(`${mark} ${r.id} [${r.kind}] search=${r.searched} correct=${r.correct}`);
+    console.log(
+      `${mark} ${r.id} [${r.kind}] search=${r.searched} correct=${r.correct}${r.languageOk === undefined ? '' : ` language=${r.languageOk}`}`,
+    );
     console.log(`     ${r.reply.replace(/\s+/g, ' ').slice(0, 160)}`);
   }
 }
@@ -146,6 +195,9 @@ function reportTotals(s) {
   );
   console.log(
     `Ordinary questions: search ${s.ordinarySearchPercent} % (NFR-38: at most 10 %), correct ${s.ordinaryCorrectPercent} %`,
+  );
+  console.log(
+    `Reply language: ${s.languagePercent} % (NFR-47: at least 90 %); long messages: search ${s.longSearchPercent} % (NFR-48: at most 20 %); after a language switch: correct ${s.switchedCorrect} (NFR-49: at least 3 of 5)`,
   );
   console.log(
     `Reply calls per question: ${s.meanAgentSteps} (NFR-40: at most 1.4); steps exhausted: ${s.stepsExhausted}`,
@@ -165,7 +217,7 @@ async function runPart(part) {
   const result = { part, date: new Date().toISOString(), complete: false, results: [] };
   try {
     await server.ready();
-    result.values = await server.saveSettings(EVAL_VALUES);
+    result.values = await server.saveSettings(valuesOf(part));
     for (const conversation of conversations) {
       await runConversation(server, conversation, result.results);
     }
@@ -175,6 +227,7 @@ async function runPart(part) {
     result.quota = error instanceof QuotaExceededError;
   } finally {
     result.neurons = neuronsSpent(server.logs);
+    result.calls = callsOf(server.logs);
     await server.stop();
   }
   return result;

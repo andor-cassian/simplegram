@@ -171,6 +171,7 @@ describe('US-16. Весь разговор хранится и удаляетс�
 
 // Этап 10 (AC-74, AC-75 изменены с разрешения инженера 2026-12-21, docs/specs/agent-loop.md):
 // подгрузку заменил инструмент search_history, его журнал — tool.called и поля request.completed.
+// AC-74: по умолчанию один поиск (FR-144), изменено с разрешения инженера 2026-12-26.
 describe('US-17. Журнал и настройка подгрузки', () => {
   it('AC-74 журнал поиска: число записей и токены, без текстов', async () => {
     const id = await conversationWithFact();
@@ -180,7 +181,7 @@ describe('US-17. Журнал и настройка подгрузки', () => {
     await chat(ask, ['Как называется проект Борей?'], id);
 
     const completed = completedEvent(log);
-    expect(completed).toMatchObject({ agentSteps: 2, toolCalls: 1, stepsExhausted: false });
+    expect(completed).toMatchObject({ agentSteps: 2, toolCalls: 1, stepsExhausted: true });
     expect(completed.toolHits).toEqual({ facts: 1, pairs: 1 });
     expect(completed.toolTokens).toBeGreaterThan(0);
     const called = logEvents(log).find(({ event }) => event === 'tool.called');

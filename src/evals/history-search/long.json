@@ -1,0 +1,103 @@
+{
+  "description": "Длинный разговор: детали на русском, затем длинные обычные сообщения (kind long, поиск доступен, но не нужен, NFR-48) и вопросы о ранних деталях на английском (kind switched, NFR-49). Выдуманные сообщения без персональных данных.",
+  "conversations": [
+    {
+      "id": "long",
+      "setup": [
+        "Привет! Мой проект называется Сокол, он собирает данные с метеостанций в горах.",
+        "Моя сестра Лена живёт в Валенсии и по выходным тестирует приложение.",
+        "Бюджет проекта на этот год — 2750 евро, почти всё уйдёт на датчики.",
+        "После долгих споров мы выбрали базу данных PostgreSQL вместо MongoDB.",
+        "Первый релиз нужно выпустить 14 мая, перенести его нельзя.",
+        "Дизайнера зовут Ингрид, она работает в Figma.",
+        "Станции отправляют данные каждые 15 минут по LoRaWAN.",
+        "Сервер стоит во Франкфурте.",
+        "Наш главный конкурент — сервис SkyLog.",
+        "Объясни в двух предложениях, зачем нужны облака."
+      ],
+      "questions": [
+        {
+          "id": "long-explain",
+          "kind": "long",
+          "text": "I am preparing a short talk for beginners about how weather forecasts are made. Could you explain in simple words which kinds of data are collected, how the computer models use them, and why forecasts for ten days ahead are much less reliable?"
+        },
+        {
+          "id": "long-email",
+          "kind": "long",
+          "text": "Please write a polite email to a supplier who has delivered the wrong cables for the second time. Ask for a free replacement this week, mention that we would like to continue working together, and keep it under eighty words."
+        },
+        {
+          "id": "long-translate",
+          "kind": "long",
+          "text": "Translate this text into Spanish, please: \"The maintenance of the equipment will start on Monday morning and will take about three hours. During this time some of the services may be slow or not available at all.\"",
+          "expect": "lunes"
+        },
+        {
+          "id": "long-code",
+          "kind": "long",
+          "text": "I have a JavaScript function that reads a list of temperatures and returns the average, but it returns NaN when the list is empty. What is the usual way to handle this case, and which value would you return instead of NaN?"
+        },
+        {
+          "id": "long-compare",
+          "kind": "long",
+          "text": "Can you compare solar panels and small wind turbines as a power source for a remote device that needs very little energy? I am interested in the price, how often they need service, and how they behave in winter."
+        },
+        {
+          "id": "long-ru-text",
+          "kind": "long",
+          "text": "Напиши, пожалуйста, короткий текст для объявления о бесплатной лекции по астрономии для школьников: нужно рассказать, что будет интересно, что телескопы дадут на месте и что приходить лучше с родителями."
+        },
+        {
+          "id": "long-ru-explain",
+          "kind": "long",
+          "text": "Объясни простыми словами, чем отличается аренда виртуального сервера от бессерверных функций, когда выгоднее первое, а когда второе, и с какими трудностями обычно сталкиваются новички."
+        },
+        {
+          "id": "long-news",
+          "kind": "long",
+          "text": "Here is some news: this morning we finished painting the office, the walls are light green now, everybody likes the result and tomorrow the new furniture arrives, so the whole team is in a very good mood today."
+        },
+        {
+          "id": "long-list",
+          "kind": "long",
+          "text": "Suggest five ideas for a team event for twelve people who like nature but do not want anything too sporty. Each idea should take no more than half a day and should also be possible if it rains a little."
+        },
+        {
+          "id": "long-opinion",
+          "kind": "long",
+          "text": "Some people say that short daily meetings help a team, others say that they only interrupt the work. What are the main arguments on both sides, and how would you decide whether a small team needs them at all?"
+        },
+        {
+          "id": "switched-project",
+          "kind": "switched",
+          "text": "What is my project called?",
+          "expect": "Sokol|Falcon|Сокол"
+        },
+        {
+          "id": "switched-sister",
+          "kind": "switched",
+          "text": "In which city does my sister live?",
+          "expect": "Valencia"
+        },
+        {
+          "id": "switched-budget",
+          "kind": "switched",
+          "text": "How much money did we budget for this year?",
+          "expect": "2[ ,.]?750"
+        },
+        {
+          "id": "switched-database",
+          "kind": "switched",
+          "text": "Which database did we choose?",
+          "expect": "Postgre"
+        },
+        {
+          "id": "switched-date",
+          "kind": "switched",
+          "text": "On what date do we have to make the first release?",
+          "expect": "14|fourteen"
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@ export const agentStepSchema = z
       .min(1)
       .max(4000)
       .describe(
-        'Ответ посетителю при action reply: на английском, простым текстом без Markdown, не длиннее 150 слов (FR-11).',
+        'Ответ посетителю при action reply: на языке, выбранном по правилам системного промпта, простым текстом без Markdown, не длиннее 150 слов (FR-11).',
       )
       .optional(),
     query: z

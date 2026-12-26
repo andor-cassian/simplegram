@@ -28,8 +28,8 @@ export const DEFAULT_VALUES = Object.freeze({
   driftWarningPercent: 3,
   compressAtPercent: 60,
   pinnedFactsTokens: 300,
-  // Этап 10 (добавлено с разрешения инженера 2026-12-22, FR-113).
-  historySearches: 2,
+  // Этап 10 (добавлено с разрешения инженера 2026-12-22, FR-113); 1 вместо 2 — 2026-12-26, FR-144.
+  historySearches: 1,
 });
 
 export const BOUNDS = Object.freeze({

@@ -2,7 +2,8 @@
 // Спецификация: docs/specs/agent-loop.md, ADR-0012. Критерии утверждены инженером 2026-12-21.
 // Изменять только по явному запросу инженера (DEV-03). AC-134 и AC-137 — в Playwright
 // (admin-history-search.spec.js). AC-127, AC-128: инструмент есть, только когда есть что искать
-// (FR-133), изменено с разрешения инженера 2026-12-25. AC-138 — eval на настоящей модели (scripts/eval-agent.js).
+// (FR-133), изменено с разрешения инженера 2026-12-25. AC-125, AC-136, AC-139: по умолчанию один
+// поиск (FR-144), изменено с разрешения инженера 2026-12-26. AC-138 — eval на настоящей модели (scripts/eval-agent.js).
 
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
@@ -105,6 +106,7 @@ describe('US-28. Модель ищет в истории сама', () => {
 describe('US-30. Поиск ограничен и не ломает ответ', () => {
   it('AC-125 лимит поисков: два поиска, третий вызов без инструмента, ответ приходит', async () => {
     const id = await earlyProject();
+    await useSmallWindow({ historySearches: 2 });
     const ai = scriptedAi({
       replies: [modelSearch('Bluebird'), modelSearch('project'), modelAnswer('Bluebird.')],
     });
@@ -310,7 +312,7 @@ describe('US-30. Лимит поисков в админке', () => {
     expect(completedEvent(log)).toMatchObject({ toolCalls: 0, stepsExhausted: false });
   });
 
-  it('AC-136 настройки без historySearches читаются как 2', async () => {
+  it('AC-136 настройки без historySearches читаются как 1', async () => {
     const values = { ...DEFAULT_VALUES };
     delete values.historySearches;
     const settings = env.SETTINGS.get(env.SETTINGS.idFromName('global'));
@@ -330,7 +332,7 @@ describe('US-30. Лимит поисков в админке', () => {
       }),
     );
 
-    expect((await adminState()).values.historySearches).toBe(2);
+    expect((await adminState()).values.historySearches).toBe(1);
   });
 });
 
@@ -343,7 +345,7 @@ describe('US-28. Журнал цикла', () => {
     await chat(ai, [QUESTION], id);
 
     const completed = completedEvent(log);
-    expect(completed).toMatchObject({ agentSteps: 2, toolCalls: 1, stepsExhausted: false });
+    expect(completed).toMatchObject({ agentSteps: 2, toolCalls: 1, stepsExhausted: true });
     expect(completed.toolHits).toEqual({ facts: 0, pairs: 1 });
     expect(completed.toolTokens).toBeGreaterThan(0);
     const [called] = toolEvents(log);
