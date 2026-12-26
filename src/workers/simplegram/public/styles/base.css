@@ -34,6 +34,10 @@ select {
   color: inherit;
 }
 
+:root[data-lettering='aurebesh'] :is(input, select) {
+  font-family: inherit;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
@@ -60,6 +64,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-bottom: var(--border-width) solid var(--color-border);
 }
@@ -67,6 +72,11 @@ select {
 .app-title {
   margin: 0;
   font-size: var(--font-size-l);
+}
+
+/* Знаки Aurebesh шире латинских: крупное название на телефоне наезжало бы на кнопки. */
+:root[data-lettering='aurebesh'] .app-title {
+  font-size: var(--font-size-m);
 }
 
 .app-header__actions {
@@ -95,6 +105,7 @@ select {
 
 .theme-toggle {
   display: inline-grid;
+  flex-shrink: 0;
   place-items: center;
   width: var(--size-target);
   height: var(--size-target);
@@ -103,6 +114,18 @@ select {
   border-radius: var(--radius-round);
   background-color: var(--color-surface);
   cursor: pointer;
+}
+
+/* Кнопка показывает буквы, которые включит, поэтому её шрифт противоположен шрифту страницы. */
+.lettering-toggle {
+  color: var(--color-accent);
+  font-family: var(--font-family-aurebesh);
+  font-size: var(--font-size-s);
+  font-weight: 600;
+}
+
+:root[data-lettering='aurebesh'] .lettering-toggle {
+  font-family: var(--font-family-latin);
 }
 
 .theme-toggle__icon {

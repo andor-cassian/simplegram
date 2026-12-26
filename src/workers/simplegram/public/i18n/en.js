@@ -34,6 +34,11 @@ export const en = {
   deleteFailed: "Couldn't delete the conversation. Press New chat to try again.",
   hintTooLong: 'Message is too long. Shorten it to send.',
   counter: (length, max) => `${length} / ${max}`,
+  // На кнопке — буквы, которые включатся: «AB» выводится шрифтом Aurebesh.
+  letteringAurebeshMark: 'AB',
+  letteringEnglishMark: 'EN',
+  letteringToAurebesh: 'Switch to Aurebesh letters',
+  letteringToEnglish: 'Switch to English letters',
   themeToDark: 'Switch to dark theme',
   themeToLight: 'Switch to light theme',
 };

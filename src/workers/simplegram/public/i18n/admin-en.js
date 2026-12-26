@@ -3,6 +3,10 @@
 import { en } from './en.js';
 
 export const adminEn = {
+  letteringAurebeshMark: en.letteringAurebeshMark,
+  letteringEnglishMark: en.letteringEnglishMark,
+  letteringToAurebesh: en.letteringToAurebesh,
+  letteringToEnglish: en.letteringToEnglish,
   themeToDark: en.themeToDark,
   themeToLight: en.themeToLight,
   retry: en.retry,
