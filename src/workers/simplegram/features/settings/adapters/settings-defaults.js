@@ -2,11 +2,11 @@
 // Источник значений по умолчанию — код и файлы промптов в репозитории: MEMORY_POLICY,
 // MODEL_CONFIG и src/prompts/web-chat/. Админка их не меняет, только переопределяет.
 
-import compactPrompt from '../../../../../prompts/web-chat/compact.md';
-import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
-import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
+import compactPrompt from '../../../../../prompts/web-chat/all-models/compact.md';
+import extractPrompt from '../../../../../prompts/web-chat/all-models/extract-facts.md';
+import summarizePrompt from '../../../../../prompts/web-chat/all-models/summarize.md';
 import { MODEL_CONFIG } from '../../web-chat/adapters/model-config.js';
-import { DEFAULT_MODEL } from '../../web-chat/adapters/models/model-list.js';
+import { DEFAULT_MODEL } from '../../web-chat/adapters/models/all-models/model-list.js';
 import { MEMORY_POLICY } from '../../web-chat/domain/memory-policy.js';
 
 const { reply, fold } = MODEL_CONFIG.call;

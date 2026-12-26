@@ -8,9 +8,9 @@
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import compactPrompt from '../../prompts/web-chat/compact.md';
-import extractPrompt from '../../prompts/web-chat/extract-facts.md';
-import summarizePrompt from '../../prompts/web-chat/summarize.md';
+import compactPrompt from '../../prompts/web-chat/all-models/compact.md';
+import extractPrompt from '../../prompts/web-chat/all-models/extract-facts.md';
+import summarizePrompt from '../../prompts/web-chat/all-models/summarize.md';
 import systemPrompt from '../../prompts/web-chat/llama-4-scout/system.md';
 import {
   chatWithFacts,

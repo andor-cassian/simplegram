@@ -6,7 +6,7 @@ import { conversationIdSchema } from '../../../../../contracts/generated/simpleg
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { openConversation } from '../adapters/conversation-store.js';
-import { modelOrDefault } from '../adapters/models/model-list.js';
+import { modelOrDefault } from '../adapters/models/all-models/model-list.js';
 
 const ID_DETAIL = 'Conversation id must be 64 lowercase hexadecimal characters.';
 

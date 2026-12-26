@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveSettings } from './support/admin.js';
+import { saveSettings } from '../support/admin.js';
 import {
   chat,
   chatWithFacts,
@@ -17,15 +17,22 @@ import {
   numbered,
   request,
   scriptedAi,
-} from './support/api.js';
+} from '../support/api.js';
 import {
   PAIR_REPLY,
   completedEvent,
   conversationStub,
   logEvents,
   useSmallWindow,
-} from './support/memory.js';
-import { GPT_ID, LLAMA_ID, gptAnswer, modelsOf, saveModel, useGpt } from './support/reply-model.js';
+} from '../support/memory.js';
+import {
+  GPT_ID,
+  LLAMA_ID,
+  gptAnswer,
+  modelsOf,
+  saveModel,
+  useGpt,
+} from '../support/reply-model.js';
 
 afterEach(async () => {
   vi.restoreAllMocks();

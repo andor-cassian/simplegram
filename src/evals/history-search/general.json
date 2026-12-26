@@ -1,5 +1,5 @@
 {
-  "description": "Проверка агентного цикла search_history (docs/evals/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind general: обычный вопрос или приветствие, ждём ответ без поиска.",
+  "description": "Проверка агентного цикла search_history (docs/evals/llama-4-scout/history-search.md, FR-125). Выдуманные сообщения без реальных персональных данных. kind general: обычный вопрос или приветствие, ждём ответ без поиска.",
   "conversations": [
     {
       "id": "general",

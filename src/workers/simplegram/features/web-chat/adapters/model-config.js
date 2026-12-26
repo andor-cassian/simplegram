@@ -1,11 +1,11 @@
 // Модель и параметры вызовов зафиксированы здесь и только здесь (AI-02, ADR-0004, ADR-0005).
 // Смена модели или параметров проверяется вручную на живом адресе: eval нет (NFR-10).
 
-import { DEFAULT_MODEL } from './models/model-list.js';
+import { DEFAULT_MODEL } from './models/all-models/model-list.js';
 
 const CALL = Object.freeze({
-  // Ответ посетителю (FR-04, NFR-09, NFR-11); тайм-аут 30 с — FR-134.
-  reply: Object.freeze({ maxTokens: 400, temperature: 0.3, timeoutMs: 30_000 }),
+  // Ответ посетителю: у каждой модели свои значения в её файле, здесь — модель по умолчанию.
+  reply: DEFAULT_MODEL.replyCall,
   // Фолд и компактинг: сводка 500 токенов + 100 на JSON (FR-48; запас на факты этапа 6 убран
   // на этапе 9, FR-101), ниже температура — нужна точность, не стиль (FR-19). Из настроек —
   // settings-defaults.js. Тайм-аут 120 с: сжатие идёт в фоне, а медленной модели на 600 токенов

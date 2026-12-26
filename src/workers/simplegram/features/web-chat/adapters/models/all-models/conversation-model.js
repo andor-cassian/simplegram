@@ -1,7 +1,7 @@
 // Модель разговора (FR-147, ADR-0015): новый разговор берёт включённую в админке модель, начатый
 // остаётся на своей. Разговоры до появления выбора модели имени не хранят — их ведёт модель по умолчанию.
 
-import { logEvent } from '../../../../../../platform/logger.js';
+import { logEvent } from '../../../../../../../platform/logger.js';
 import { DEFAULT_MODEL, findModel, modelOrDefault } from './model-list.js';
 
 export function modelOfConversation(state, activeId) {

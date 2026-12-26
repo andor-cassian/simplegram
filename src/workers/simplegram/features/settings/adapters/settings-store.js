@@ -37,7 +37,7 @@ export async function readChatSettings(env, requestId) {
       ...chat,
       modelConfig: {
         ...modelConfig,
-        replyCalls: toReplyCalls(effective, modelConfig.call.reply),
+        replyCalls: toReplyCalls(effective),
       },
       replyModels: toReplyModels(effective),
     },

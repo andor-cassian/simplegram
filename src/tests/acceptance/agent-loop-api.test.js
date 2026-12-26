@@ -9,8 +9,8 @@ import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import systemPrompt from '../../prompts/web-chat/llama-4-scout/system.md';
-import summarizePrompt from '../../prompts/web-chat/summarize.md';
-import compactPrompt from '../../prompts/web-chat/compact.md';
+import summarizePrompt from '../../prompts/web-chat/all-models/summarize.md';
+import compactPrompt from '../../prompts/web-chat/all-models/compact.md';
 import {
   modelAnswer,
   modelSearch,

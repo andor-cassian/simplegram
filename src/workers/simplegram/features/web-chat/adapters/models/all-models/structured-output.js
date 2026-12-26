@@ -1,10 +1,10 @@
 // Схемы structured output и общие поля запроса к Workers AI — одинаковые для всех моделей ответа
 // (ADR-0004, ADR-0015).
 
-import agentStepJsonSchema from '../../../../../../contracts/llm/agent-step.schema.json';
-import chatReplyJsonSchema from '../../../../../../contracts/llm/chat-reply.schema.json';
-import conversationSummaryJsonSchema from '../../../../../../contracts/llm/conversation-summary.schema.json';
-import pinnedFactsJsonSchema from '../../../../../../contracts/llm/pinned-facts.schema.json';
+import agentStepJsonSchema from '../../../../../../../contracts/llm/agent-step.schema.json';
+import chatReplyJsonSchema from '../../../../../../../contracts/llm/chat-reply.schema.json';
+import conversationSummaryJsonSchema from '../../../../../../../contracts/llm/conversation-summary.schema.json';
+import pinnedFactsJsonSchema from '../../../../../../../contracts/llm/pinned-facts.schema.json';
 
 // Поле $schema описывает диалект JSON Schema и модели не нужно.
 const withoutDialect = (schema) =>

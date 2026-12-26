@@ -10,7 +10,7 @@
 // Модель ответа выбирается по имени request.model (ADR-0015); память ведёт модель по умолчанию.
 
 import { MODEL_CONFIG } from './model-config.js';
-import { modelOrDefault } from './models/model-list.js';
+import { modelOrDefault } from './models/all-models/model-list.js';
 
 // Параметры ответа свои у каждой модели (FR-159); без настроек модели — общие для вида вызова.
 const callOf = ({ kind, model }, config) =>

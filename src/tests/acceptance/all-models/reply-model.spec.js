@@ -11,7 +11,7 @@ import {
   saveButton,
   stubAdmin,
   stubAdminProblem,
-} from './support/admin-page.js';
+} from '../support/admin-page.js';
 import {
   CONVERSATION_ID,
   HISTORY_PATTERN,
@@ -22,7 +22,7 @@ import {
   stubProblem,
   systemMessages,
   userMessages,
-} from './support/page.js';
+} from '../support/page.js';
 
 const own = (system, replyTemperature) => ({
   values: { promptBudgetTokens: 8000, replyMaxTokens: 400, replyTemperature, historySearches: 1 },

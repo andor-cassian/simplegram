@@ -5,7 +5,7 @@ import {
   DEFAULT_MODEL,
   REPLY_MODELS,
   findModel,
-} from '../../web-chat/adapters/models/model-list.js';
+} from '../../web-chat/adapters/models/all-models/model-list.js';
 import { withToolPrompt } from '../../web-chat/adapters/tool-prompts.js';
 import { ownSettings, validateModelSettings } from '../domain/model-settings-rules.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
@@ -15,10 +15,14 @@ const OTHER_MODELS = REPLY_MODELS.filter(({ id }) => id !== DEFAULT_MODEL.id);
 const byModel = (build) =>
   Object.fromEntries(OTHER_MODELS.map((model) => [model.id, build(model)]));
 
-const defaultsOf = (model) => ({
-  ...ownSettings(DEFAULT_SETTINGS),
-  prompts: { system: model.systemPrompt },
-});
+const defaultsOf = (model) => {
+  const { values } = ownSettings(DEFAULT_SETTINGS);
+  const { maxTokens, temperature } = model.replyCall;
+  return {
+    values: { ...values, replyMaxTokens: maxTokens, replyTemperature: temperature },
+    prompts: { system: model.systemPrompt },
+  };
+};
 
 export const defaultModels = () => ({
   activeModel: DEFAULT_MODEL.id,
@@ -73,12 +77,16 @@ export function toReplyModels({ activeModel, models }) {
   return { active: activeModel, own };
 }
 
-// Параметры вызова ответа моделей со своими настройками; reply — общие: тайм-аут у моделей один.
-export const toReplyCalls = ({ models }, reply) =>
+// Параметры вызова ответа моделей со своими настройками; тайм-аут — из файла модели.
+export const toReplyCalls = ({ models }) =>
   Object.fromEntries(
     Object.entries(models).map(([id, { values }]) => [
       id,
-      { ...reply, maxTokens: values.replyMaxTokens, temperature: values.replyTemperature },
+      {
+        ...findModel(id).replyCall,
+        maxTokens: values.replyMaxTokens,
+        temperature: values.replyTemperature,
+      },
     ]),
   );
 

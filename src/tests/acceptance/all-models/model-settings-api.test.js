@@ -5,11 +5,11 @@
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it } from 'vitest';
-import gptSystemPrompt from '../../prompts/web-chat/gpt-oss-20b/system.md';
-import { adminSettingsSchema } from '../../contracts/generated/simplegram.js';
-import { adminState, putSettings, readAdmin, saveSettings } from './support/admin.js';
-import { chat, expectProblem, inputsOf, scriptedAi } from './support/api.js';
-import { gptAnswer, saveModel, useGpt } from './support/reply-model.js';
+import gptSystemPrompt from '../../../prompts/web-chat/gpt-oss-20b/system.md';
+import { adminSettingsSchema } from '../../../contracts/generated/simplegram.js';
+import { adminState, putSettings, readAdmin, saveSettings } from '../support/admin.js';
+import { chat, expectProblem, inputsOf, scriptedAi } from '../support/api.js';
+import { gptAnswer, saveModel, useGpt } from '../support/reply-model.js';
 
 afterEach(reset);
 

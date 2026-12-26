@@ -12,7 +12,7 @@ import { createProblemResponse } from '../../../../../platform/problem.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
-import { modelOrDefault } from '../adapters/models/model-list.js';
+import { modelOrDefault } from '../adapters/models/all-models/model-list.js';
 import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
