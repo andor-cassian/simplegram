@@ -94,6 +94,26 @@
   font-weight: 600;
 }
 
+.field__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.field__changed:not(:empty) {
+  /* Лента: правый край с вырезом. */
+  padding: 0 var(--space-4) 0 var(--space-2);
+  background-color: var(--color-changed-tape);
+  color: var(--color-changed-stripe);
+  font-size: var(--font-size-s);
+  font-weight: 600;
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--space-2)) 50%, 100% 100%, 0 100%);
+}
+
+legend .field__changed:not(:empty) {
+  margin-inline-start: var(--space-2);
+}
+
 .field__input,
 .field__textarea {
   min-height: var(--size-target);
@@ -108,6 +128,25 @@
   font-family: inherit;
 }
 
+.field__input[data-changed],
+.field__textarea[data-changed] {
+  /* Рамка как сигнальная лента. Отступ меньше на прибавку рамки, чтобы поле не прыгало. */
+  --tape-extra: calc(var(--border-width-changed) - var(--border-width));
+  --tape-padding: calc(var(--space-2) - var(--tape-extra)) calc(var(--space-3) - var(--tape-extra));
+  --tape-inside: linear-gradient(var(--color-bg), var(--color-bg)) padding-box;
+  --tape-stripes: repeating-linear-gradient(
+      -45deg,
+      var(--color-changed-tape) 0 var(--space-2),
+      var(--color-changed-stripe) var(--space-2) var(--space-4)
+    )
+    border-box;
+  --tape-background: var(--tape-inside), var(--tape-stripes);
+
+  padding: var(--tape-padding);
+  border: var(--border-width-changed) solid transparent;
+  background: var(--tape-background);
+}
+
 .field__input[aria-invalid='true'],
 .field__textarea[aria-invalid='true'] {
   border-color: var(--color-danger);
@@ -119,9 +158,16 @@
   font-size: var(--font-size-s);
 }
 
+.admin__unsaved {
+  align-self: center;
+  margin: 0;
+  color: var(--color-changed);
+  font-weight: 600;
+}
+
 .field__unsaved {
   margin: 0;
-  color: var(--color-accent);
+  color: var(--color-changed);
   font-size: var(--font-size-s);
   font-weight: 600;
 }

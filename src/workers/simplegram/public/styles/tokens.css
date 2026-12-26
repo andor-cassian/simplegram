@@ -18,6 +18,8 @@
   --radius-m: 16px;
   --radius-round: 999px;
   --border-width: 1px;
+  --border-width-changed: 4px;
+  --color-changed-stripe: #14100a;
 
   --size-target: 44px;
   --size-icon: 22px;
@@ -40,6 +42,8 @@
   --color-bubble-system: #f4f8f5;
   --color-danger: #a8231b;
   --color-focus: #0b5c45;
+  --color-changed: #9c4a00;
+  --color-changed-tape: #f08a00;
   --shadow-bubble: 0 1px 2px rgb(23 38 31 / 12%);
 }
 
@@ -57,5 +61,7 @@
   --color-bubble-system: #18261f;
   --color-danger: #ff9a8f;
   --color-focus: #6fdcb5;
+  --color-changed: #ffa62b;
+  --color-changed-tape: #ffa62b;
   --shadow-bubble: 0 1px 2px rgb(0 0 0 / 40%);
 }

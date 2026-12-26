@@ -21,6 +21,10 @@ export const adminEn = {
   activeModelHint: 'Started chats keep their model.',
   // Выбор ещё не на сервере: name — модель, которая работает сейчас (FR-167).
   activeModelUnsaved: (name) => `Not saved yet: new chats still use ${name}. Press Save.`,
+  // Правки в настройках моделей, которые сейчас не показаны (FR-169).
+  otherModelsUnsaved: (names) => `Unsaved changes in ${names.join(', ')}`,
+  changed: 'Changed',
+  unsavedCount: (count) => `Unsaved changes: ${count}`,
   groupMemory: 'Memory',
   groupLimits: 'Limits',
   groupModel: 'Model',
