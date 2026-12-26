@@ -22,9 +22,9 @@
 // { status: 'ok' | 'not_found' | 'invalid' | 'model_unavailable' | 'bad_output', … }.
 
 import { DurableObject } from 'cloudflare:workers';
-import compactPrompt from '../../../../../prompts/web-chat/compact.md';
-import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
-import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
+import compactPrompt from '../../../../../prompts/web-chat/all-models/compact.md';
+import extractPrompt from '../../../../../prompts/web-chat/all-models/extract-facts.md';
+import summarizePrompt from '../../../../../prompts/web-chat/all-models/summarize.md';
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { compressMemory } from '../application/compress-memory.js';
@@ -39,8 +39,8 @@ import { InvalidMessageTextError } from '../domain/message-text.js';
 import { ConversationTables } from './conversation-tables.js';
 import { withModelCallLog } from './model-call-log.js';
 import { MODEL_CONFIG } from './model-config.js';
-import { modelOfConversation, withReplyModel } from './models/conversation-model.js';
-import { DEFAULT_MODEL } from './models/model-list.js';
+import { modelOfConversation, withReplyModel } from './models/all-models/conversation-model.js';
+import { DEFAULT_MODEL } from './models/all-models/model-list.js';
 import { SEARCH_TOOL_NAME, toolPromptsOf } from './tool-prompts.js';
 import { createWorkersAiModel } from './workers-ai-model.js';
 

@@ -175,7 +175,7 @@ export const matchExpression = (terms) => terms.map((term) => `"${term}"*`).join
 // Тексты результата search_history без найденных записей (FR-109, FR-112, FR-115, FM-066).
 export const SEARCH_RESULT = Object.freeze({
   // Подсказка после «No matches.»: видимые сообщения в поиск не входят, а модель без неё отвечала
-  // «не помню» при ответе в окне (eval 2026-12-22, docs/evals/history-search.md).
+  // «не помню» при ответе в окне (eval 2026-12-22, docs/evals/llama-4-scout/history-search.md).
   noMatches: 'No matches. The answer may still be in the conversation above.',
   noTerms: 'No search terms in query.',
   unavailable: 'Search unavailable.',

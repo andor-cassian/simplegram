@@ -11,8 +11,8 @@ import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { seedStage5Conversation, sql } from './support/memory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import summarizePrompt from '../../prompts/web-chat/summarize.md';
-import compactPrompt from '../../prompts/web-chat/compact.md';
+import summarizePrompt from '../../prompts/web-chat/all-models/summarize.md';
+import compactPrompt from '../../prompts/web-chat/all-models/compact.md';
 import { adminSettingsSchema } from '../../contracts/generated/simplegram.js';
 import {
   modelAnswer,

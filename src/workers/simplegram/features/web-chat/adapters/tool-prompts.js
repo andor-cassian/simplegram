@@ -4,9 +4,9 @@
 // (FR-165), описание инструмента и указание последнего шага общие.
 
 import searchHistoryTool from '../../../../../contracts/tools/search-history.tool.json';
-import searchFinalPrompt from '../../../../../prompts/web-chat/search-final.md';
+import searchFinalPrompt from '../../../../../prompts/web-chat/all-models/search-final.md';
 import { joinPrompts } from '../application/agent-loop.js';
-import { DEFAULT_MODEL } from './models/model-list.js';
+import { DEFAULT_MODEL } from './models/all-models/model-list.js';
 
 export const SEARCH_TOOL_NAME = searchHistoryTool.name;
 

@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEURONS_PER_MILLION } from '../src/workers/simplegram/public/scripts/admin/cost-estimate.js';
+import { PRICE as LLAMA_PRICE } from '../src/workers/simplegram/features/web-chat/adapters/models/llama-4-scout/price.js';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -15,8 +15,8 @@ export const argument = (name, fallback) => {
   const index = process.argv.indexOf(name);
   return index > 0 ? process.argv[index + 1] : fallback;
 };
-// prices — цены моделей по адресу Workers AI; без них — цена Llama 4 Scout.
-export const neuronsOf = (input, output, price = NEURONS_PER_MILLION) =>
+// price — цена модели; без неё — цена Llama 4 Scout.
+export const neuronsOf = (input, output, price = LLAMA_PRICE) =>
   (input * price.input + output * price.output) / 1_000_000;
 
 const RATE_LIMIT_WAIT_MS = 15_000;

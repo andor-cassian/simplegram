@@ -6,6 +6,8 @@
 // Цены Llama 4 Scout в Workers AI — ADR-0004: нейронов за миллион токенов. По ним считаются сжатие и
 // факты: память ведёт Llama 4 Scout. Ответ считается по цене показанной модели (FR-156).
 
+// Страница не может читать файлы сервера, поэтому это копия models/llama-4-scout/price.js; совпадение
+// проверяет model-prices.test.js.
 export const NEURONS_PER_MILLION = Object.freeze({ input: 24_545, output: 77_273 });
 export const DAILY_FREE_NEURONS = 10_000;
 // max_tokens вызова сводки — длина сводки + 100 (FR-44); с этапа 9 сводка без фактов (FR-101).

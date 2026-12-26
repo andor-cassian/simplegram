@@ -8,7 +8,7 @@
 
 import { createExecutionContext, reset, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import extractPrompt from '../../prompts/web-chat/extract-facts.md';
+import extractPrompt from '../../prompts/web-chat/all-models/extract-facts.md';
 import {
   chat,
   chatWithFacts,

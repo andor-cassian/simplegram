@@ -4,7 +4,7 @@
 
 import { reset } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../workers/simplegram/index.js';
+import { app } from '../../../workers/simplegram/index.js';
 import { env } from 'cloudflare:workers';
 import {
   API,
@@ -15,8 +15,8 @@ import {
   modelSummary,
   request,
   scriptedAi,
-} from './support/api.js';
-import { PAIR_REPLY, logEvents, searchResults, sql, useSmallWindow } from './support/memory.js';
+} from '../support/api.js';
+import { PAIR_REPLY, logEvents, searchResults, sql, useSmallWindow } from '../support/memory.js';
 import {
   GPT_ID,
   REASONING,
@@ -25,7 +25,7 @@ import {
   gptSearch,
   modelsOf,
   useGpt,
-} from './support/reply-model.js';
+} from '../support/reply-model.js';
 
 beforeEach(() => useGpt());
 afterEach(async () => {
