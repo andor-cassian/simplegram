@@ -13,7 +13,7 @@ export const adminEn = {
   loading: 'Loading settings…',
   loadFailed: "Couldn't load settings.",
   groupReplyModel: 'Reply model',
-  replyModelLabel: 'Model settings',
+  replyModelLabel: 'View model settings',
   // Какие поля свои у каждой модели (FR-159).
   replyModelHint:
     'Prompt budget, History searches, Reply max_tokens, Reply temperature and System prompt below belong to this model. Everything else is shared.',
