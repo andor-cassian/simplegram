@@ -73,7 +73,7 @@ test.describe('US-16. Описание обработки данных', () => {
 
     const note = page.getByText(PRIVACY_NOTE, { exact: false });
     await expect(note).toContainText(
-      'simplegram is a personal, non-commercial study project. Your messages, a short summary and key facts from them are stored on Cloudflare',
+      'Imperial-Comnet/HOLONET-01 is a personal, non-commercial study project. Your messages, a short summary and key facts from them are stored on Cloudflare',
     );
   });
 });

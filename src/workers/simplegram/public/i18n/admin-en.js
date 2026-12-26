@@ -3,10 +3,14 @@
 import { en } from './en.js';
 
 export const adminEn = {
+  letteringAurebeshMark: en.letteringAurebeshMark,
+  letteringEnglishMark: en.letteringEnglishMark,
+  letteringToAurebesh: en.letteringToAurebesh,
+  letteringToEnglish: en.letteringToEnglish,
   themeToDark: en.themeToDark,
   themeToLight: en.themeToLight,
   retry: en.retry,
-  title: 'simplegram admin',
+  title: 'admin',
   backToChat: 'Back to chat',
   openWarning:
     'This page is not protected yet: anyone with the link can change these settings. Every change is logged.',

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Админка не публикуется: ссылки из чата нет, поисковикам закрыта (FR-29). -->
     <meta name="robots" content="noindex, nofollow" />
-    <title>simplegram admin</title>
+    <title>Imperial-Comnet/HOLONET-01 admin</title>
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script src="/scripts/theme-init.js"></script>
@@ -17,9 +17,19 @@
   <body>
     <div class="admin">
       <header class="app-header">
-        <h1 class="app-title" data-i18n="title"></h1>
+        <h1 class="app-title">
+          <span class="app-title__part">Imperial-Comnet/</span><wbr /><span class="app-title__part"
+            >HOLONET-01</span
+          >
+          <span data-i18n="title"></span>
+        </h1>
         <div class="app-header__actions">
           <a class="admin__link" href="/" data-i18n="backToChat"></a>
+          <button
+            type="button"
+            class="theme-toggle lettering-toggle"
+            id="lettering-toggle"
+          ></button>
           <button type="button" class="theme-toggle" id="theme-toggle">
             <svg
               class="theme-toggle__icon theme-toggle__icon--moon"

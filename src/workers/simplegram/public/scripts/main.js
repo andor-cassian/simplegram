@@ -6,6 +6,7 @@ import { DEFAULT_LIMITS, createChatState, isSendable } from './chat-state.js';
 import { applyTexts, renderComposer, renderFeed, renderNewChat } from './chat-view.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { createSendQueue } from './send-queue.js';
+import { setupLetteringToggle } from './lettering.js';
 import { setupThemeToggle } from './theme.js';
 
 const elements = {
@@ -138,6 +139,7 @@ async function startNewChat() {
 
 applyTexts(document, texts);
 setupThemeToggle(elements.themeToggle, texts);
+setupLetteringToggle(document.getElementById('lettering-toggle'), texts);
 renderLimits();
 applyPublicSettings();
 conversation.load();

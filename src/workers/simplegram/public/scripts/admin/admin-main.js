@@ -2,6 +2,7 @@
 
 import { adminEn as texts } from '../../i18n/admin-en.js';
 import { applyTexts } from '../chat-view.js';
+import { setupLetteringToggle } from '../lettering.js';
 import { setupThemeToggle } from '../theme.js';
 import { loadAdminSettings, saveAdminSettings } from './admin-api.js';
 import {
@@ -192,6 +193,7 @@ function restoreDefaults() {
 
 applyTexts(document, texts);
 setupThemeToggle(byId('theme-toggle'), texts);
+setupLetteringToggle(byId('lettering-toggle'), texts);
 buildForm(elements.form, texts, { onReset: resetPrompt });
 setSaving(false);
 
