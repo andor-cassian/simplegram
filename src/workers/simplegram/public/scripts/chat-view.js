@@ -19,8 +19,18 @@ function createElement(tag, className, text) {
   return element;
 }
 
+// Язык сообщения неизвестен, а страница объявлена английской: пустой lang не даёт экранному
+// диктору читать его по-английски, dir="auto" выбирает направление письма по тексту (FR-140).
+function createMessageText(text) {
+  const element = createElement('span', 'message__text', text);
+  element.lang = '';
+  element.dir = 'auto';
+  return element;
+}
+
 function renderUserMessage(message, texts, onRetry) {
-  const item = createElement('li', 'message', message.text);
+  const item = createElement('li', 'message');
+  item.append(createMessageText(message.text));
   item.dataset.author = 'user';
   item.dataset.status = message.status;
   if (message.status === 'failed') {
@@ -44,7 +54,7 @@ function renderSystemMessage(reply, texts) {
   item.append(
     createElement('span', 'visually-hidden', texts.aiReplyLabel),
     label,
-    createElement('span', 'message__text', reply),
+    createMessageText(reply),
   );
   return item;
 }

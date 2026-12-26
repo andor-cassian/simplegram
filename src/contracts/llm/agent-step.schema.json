@@ -15,7 +15,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "Ответ посетителю при action reply: на английском, простым текстом без Markdown, не длиннее 150 слов (FR-11)."
+      "description": "Ответ посетителю при action reply: на языке, выбранном по правилам системного промпта, простым текстом без Markdown, не длиннее 150 слов (FR-11)."
     },
     "query": {
       "type": "string",
