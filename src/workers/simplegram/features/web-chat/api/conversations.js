@@ -6,6 +6,7 @@ import { conversationIdSchema } from '../../../../../contracts/generated/simpleg
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { openConversation } from '../adapters/conversation-store.js';
+import { modelOrDefault } from '../adapters/models/model-list.js';
 
 const ID_DETAIL = 'Conversation id must be 64 lowercase hexadecimal characters.';
 
@@ -35,7 +36,8 @@ export async function getConversationMessages(c) {
 
   c.set('logFields', { ...c.get('logFields'), pairs: result.messages.length });
   c.header('Cache-Control', 'no-store');
-  return c.json({ messages: result.messages, truncated: result.truncated });
+  const { messages, truncated, model } = result;
+  return c.json({ messages, truncated, model: modelOrDefault(model).name });
 }
 
 export async function deleteConversation(c) {

@@ -114,11 +114,15 @@ export function fillForm(root, { values, prompts, bounds, promptTokens }, texts)
     input.disabled = !known;
     if (!known) return;
     setPrompt(root, name, prompts[name]);
-    root.querySelector(`#${name}-tokens`).textContent = texts.promptTokens(
-      promptTokens[name],
-      promptTokens.exact,
-    );
+    showPromptTokens(root, name, promptTokens, texts);
   });
+}
+
+export function showPromptTokens(root, name, promptTokens, texts) {
+  root.querySelector(`#${name}-tokens`).textContent = texts.promptTokens(
+    promptTokens[name],
+    promptTokens.exact,
+  );
 }
 
 export function setPrompt(root, name, text) {

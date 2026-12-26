@@ -39,7 +39,7 @@ export function renderFacts(list, facts) {
   );
 }
 
-function renderPromptChange(name, { from, to }, texts) {
+function renderPromptChange(name, { from, to, prefix }, texts) {
   const item = createElement('li', 'admin__change-field');
   const details = createElement('details', 'admin__change-texts');
   details.append(
@@ -49,14 +49,26 @@ function renderPromptChange(name, { from, to }, texts) {
     createElement('p', 'admin__change-label', texts.newText),
     createElement('pre', 'admin__change-text', String(to)),
   );
-  item.append(createElement('span', '', texts.promptChanged(texts.prompts[name])), details);
+  item.append(
+    createElement('span', '', prefix + texts.promptChanged(texts.prompts[name])),
+    details,
+  );
   return item;
 }
 
-function renderFieldChange(change, texts) {
-  const [kind, name] = change.field.split('.');
-  if (kind === 'prompts') return renderPromptChange(name, change, texts);
-  const label = texts.changeLabels[name] ?? name;
+// Поле журнала: values.<имя>, prompts.<имя>, activeModel или models.<модель>.<поле> (FR-145).
+function parseField(field, nameOf) {
+  const [, id, own] = field.match(/^models\.([^.]+)\.(.+)$/) ?? [];
+  const [kind, name = kind] = (own ?? field).split('.');
+  return { kind, name, prefix: id ? `${nameOf(id)}: ` : '' };
+}
+
+function renderFieldChange(field, { texts, nameOf }) {
+  const { kind, name, prefix } = parseField(field.field, nameOf);
+  if (kind === 'prompts') return renderPromptChange(name, { ...field, prefix }, texts);
+  const change =
+    kind === 'activeModel' ? { from: nameOf(field.from), to: nameOf(field.to) } : field;
+  const label = prefix + (texts.changeLabels[name] ?? name);
   return createElement(
     'li',
     'admin__change-field',
@@ -64,7 +76,8 @@ function renderFieldChange(change, texts) {
   );
 }
 
-function renderChange(change, texts) {
+function renderChange(change, context) {
+  const { texts } = context;
   const item = createElement('li', 'admin__change');
   const time = createElement(
     'time',
@@ -76,7 +89,7 @@ function renderChange(change, texts) {
   if (change.kind === 'convertedToTokens') {
     fields.append(createElement('li', 'admin__change-field', texts.convertedToTokens));
   }
-  fields.append(...change.fields.map((field) => renderFieldChange(field, texts)));
+  fields.append(...change.fields.map((field) => renderFieldChange(field, context)));
   item.append(
     createElement('span', 'admin__change-version', texts.version(change.version)),
     time,
@@ -85,8 +98,9 @@ function renderChange(change, texts) {
   return item;
 }
 
-export function renderChanges({ list, empty }, changes, texts) {
-  list.replaceChildren(...changes.map((change) => renderChange(change, texts)));
+// context: { texts, nameOf } — словарь и название модели по её имени.
+export function renderChanges({ list, empty }, changes, context) {
+  list.replaceChildren(...changes.map((change) => renderChange(change, context)));
   empty.hidden = changes.length > 0;
 }
 

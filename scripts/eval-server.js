@@ -15,8 +15,9 @@ export const argument = (name, fallback) => {
   const index = process.argv.indexOf(name);
   return index > 0 ? process.argv[index + 1] : fallback;
 };
-export const neuronsOf = (input, output) =>
-  (input * NEURONS_PER_MILLION.input + output * NEURONS_PER_MILLION.output) / 1_000_000;
+// prices — цены моделей по адресу Workers AI; без них — цена Llama 4 Scout.
+export const neuronsOf = (input, output, price = NEURONS_PER_MILLION) =>
+  (input * price.input + output * price.output) / 1_000_000;
 
 const RATE_LIMIT_WAIT_MS = 15_000;
 const MODEL_RETRIES = 2;
@@ -81,8 +82,9 @@ async function waitReady(base) {
   throw new Error(`wrangler dev did not start on ${base}`);
 }
 
-// Параметры поверх текущих; возвращает сохранённые значения.
-async function saveSettings(base, values) {
+// Параметры поверх текущих для всех моделей; model — какую модель включить (ADR-0015). Настройки
+// моделей получают те же значения: сравнение идёт при одинаковых лимитах. Возвращает сохранённое.
+async function saveSettings(base, values, model) {
   const state = await (await fetch(`${base}/api/v1/admin/settings`)).json();
   const response = await fetch(`${base}/api/v1/admin/settings`, {
     method: 'PUT',
@@ -91,11 +93,20 @@ async function saveSettings(base, values) {
       version: state.version,
       values: { ...state.values, ...values },
       prompts: state.prompts,
+      ...(model && { activeModel: model, models: withValues(state.models, values) }),
     }),
   });
   if (!response.ok) throw new Error(`Settings were not saved: ${response.status}`);
   return (await response.json()).values;
 }
+
+const withValues = (models, values) =>
+  Object.fromEntries(
+    Object.entries(models).map(([id, own]) => {
+      const known = Object.entries(values).filter(([name]) => name in own.values);
+      return [id, { ...own, values: { ...own.values, ...Object.fromEntries(known) } }];
+    }),
+  );
 
 // 503: квота — остановка; иначе ошибка с причиной из журнала, когда повторы закончились.
 function unavailableError(logs, attempt) {
@@ -139,7 +150,7 @@ export function startEvalServer(port, name) {
     logs,
     persist,
     ready: () => waitReady(base),
-    saveSettings: (values) => saveSettings(base, values),
+    saveSettings: (values, model) => saveSettings(base, values, model),
     send: (text, conversationId) => send(base, logs, text, conversationId),
     remove: (id) => fetch(`${base}/api/v1/conversations/${id}`, { method: 'DELETE' }),
     async stop() {

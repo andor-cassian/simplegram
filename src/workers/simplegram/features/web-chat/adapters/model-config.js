@@ -1,6 +1,8 @@
 // Модель и параметры вызовов зафиксированы здесь и только здесь (AI-02, ADR-0004, ADR-0005).
 // Смена модели или параметров проверяется вручную на живом адресе: eval нет (NFR-10).
 
+import { DEFAULT_MODEL } from './models/model-list.js';
+
 const CALL = Object.freeze({
   // Ответ посетителю (FR-04, NFR-09, NFR-11); тайм-аут 30 с — FR-134.
   reply: Object.freeze({ maxTokens: 400, temperature: 0.3, timeoutMs: 30_000 }),
@@ -15,8 +17,9 @@ const CALL = Object.freeze({
   extract: Object.freeze({ maxTokens: 400, temperature: 0.2, timeoutMs: 15_000 }),
 });
 
+// model — модель памяти и модель ответа по умолчанию; остальные — в models/ (ADR-0015).
 export const MODEL_CONFIG = Object.freeze({
-  model: '@cf/meta/llama-4-scout-17b-16e-instruct',
+  model: DEFAULT_MODEL.address,
   // Попыток на каждый вызов: ответ не по схеме повторяется один раз (FR-14, FR-19).
   attempts: 2,
   call: CALL,

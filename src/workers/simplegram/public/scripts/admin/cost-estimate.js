@@ -3,7 +3,8 @@
 // и перед ответом идёт компактинг, после ответа — извлечение фактов (этап 9, FR-104); с этапа 10 —
 // historySearches дополнительных вызовов ответа агентного цикла (FR-123). Всё в токенах
 // модели: длины промптов считает сервер.
-// Цены Llama 4 Scout в Workers AI — ADR-0004: нейронов за миллион токенов.
+// Цены Llama 4 Scout в Workers AI — ADR-0004: нейронов за миллион токенов. По ним считаются сжатие и
+// факты: память ведёт Llama 4 Scout. Ответ считается по цене показанной модели (FR-156).
 
 export const NEURONS_PER_MILLION = Object.freeze({ input: 24_545, output: 77_273 });
 export const DAILY_FREE_NEURONS = 10_000;
@@ -13,14 +14,24 @@ const SUMMARY_MAX_TOKENS_RESERVE = 100;
 // max_tokens вызова извлечения фактов (FR-104, MODEL_CONFIG.call.extract).
 export const EXTRACT_MAX_TOKENS = 400;
 
-const neurons = (inputTokens, outputTokens) =>
-  (inputTokens * NEURONS_PER_MILLION.input + outputTokens * NEURONS_PER_MILLION.output) / 1_000_000;
+const LLAMA_REPLY = Object.freeze({
+  inputNeuronsPerMillion: NEURONS_PER_MILLION.input,
+  outputNeuronsPerMillion: NEURONS_PER_MILLION.output,
+  reasoningTokens: 0,
+});
 
-// values — параметры из формы; promptTokens — длины промптов в токенах { system, compact, extract? }.
-export function estimateCost(values, promptTokens) {
+const neurons = (inputTokens, outputTokens, price = NEURONS_PER_MILLION) =>
+  (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
+
+// values — параметры из формы; promptTokens — длины промптов в токенах { system, compact, extract? };
+// model — запись списка моделей { inputNeuronsPerMillion, outputNeuronsPerMillion, reasoningTokens }.
+export function estimateCost(values, promptTokens, model = LLAMA_REPLY) {
+  const price = { input: model.inputNeuronsPerMillion, output: model.outputNeuronsPerMillion };
+  // Рассуждения оплачиваются как ответ (FR-152).
+  const replyTokens = values.replyMaxTokens + model.reasoningTokens;
   // Каждый шаг цикла — вызов ответа с промптом до бюджета (FR-123).
   const reply =
-    neurons(values.promptBudgetTokens, values.replyMaxTokens) * (1 + (values.historySearches ?? 0));
+    neurons(values.promptBudgetTokens, replyTokens, price) * (1 + (values.historySearches ?? 0));
   // Компактинг получает свою инструкцию, сводку и окно — промпт ответа без системного промпта.
   const compactInput =
     Math.max(values.promptBudgetTokens - promptTokens.system, 0) + promptTokens.compact;

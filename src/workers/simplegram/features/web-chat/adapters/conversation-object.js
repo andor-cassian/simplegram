@@ -11,6 +11,8 @@
 // ADR-0013: память сжимается в фоне. После ответа, которому нужно сжатие, объект ставит будильник на
 // сейчас, и alarm() вызывает сводку. Тот же будильник удаляет разговор по сроку хранения.
 //
+// Модель ответа записывается в разговор при первом сообщении и не меняется (FR-147, ADR-0015).
+//
 // Модель для ответа и фактов объект не вызывает сам: функцию «спросить модель» передаёт воркер
 // по RPC вместе с сообщением (ADR-0005, п. 7). У будильника запроса нет, поэтому для сжатия —
 // env.AI объекта. Политику памяти и промпты воркер тоже передаёт с сообщением —
@@ -23,7 +25,6 @@ import { DurableObject } from 'cloudflare:workers';
 import compactPrompt from '../../../../../prompts/web-chat/compact.md';
 import extractPrompt from '../../../../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../../../../prompts/web-chat/summarize.md';
-import systemPrompt from '../../../../../prompts/web-chat/system.md';
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { compressMemory } from '../application/compress-memory.js';
@@ -38,11 +39,13 @@ import { InvalidMessageTextError } from '../domain/message-text.js';
 import { ConversationTables } from './conversation-tables.js';
 import { withModelCallLog } from './model-call-log.js';
 import { MODEL_CONFIG } from './model-config.js';
-import { SEARCH_TOOL_NAME, TOOL_PROMPTS } from './tool-prompts.js';
+import { modelOfConversation, withReplyModel } from './models/conversation-model.js';
+import { DEFAULT_MODEL } from './models/model-list.js';
+import { SEARCH_TOOL_NAME, toolPromptsOf } from './tool-prompts.js';
 import { createWorkersAiModel } from './workers-ai-model.js';
 
 const PROMPTS = Object.freeze({
-  system: systemPrompt,
+  system: DEFAULT_MODEL.systemPrompt,
   summarize: summarizePrompt,
   compact: compactPrompt,
   extract: extractPrompt,
@@ -155,7 +158,7 @@ export class Conversation extends DurableObject {
 
   // Пара, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008), вместе с
   // отметкой о нужном сжатии. Возвращает номер пары — по ней потом извлекаются факты (FR-96).
-  async #save({ meta, window }, { step }, { idempotencyKey, policy, requestId }) {
+  async #save({ meta, window }, { step }, { idempotencyKey, model, policy, requestId }) {
     const now = Date.now();
     const sequence = meta.nextSequence ?? 0;
     const { text, reply, tokens } = window.at(-1);
@@ -166,7 +169,13 @@ export class Conversation extends DurableObject {
       ? { pending: true, step, beforeSequence: sequence, requestId }
       : meta.compression;
     this.#tables.saveMessage({
-      meta: { ...meta, lastMessageAt: now, nextSequence: sequence + 1, compression },
+      meta: {
+        ...meta,
+        model: model.id,
+        lastMessageAt: now,
+        nextSequence: sequence + 1,
+        compression,
+      },
       window,
       pair: { seq: sequence, text, reply, tokens, key: idempotencyKey, createdAt },
     });
@@ -189,7 +198,8 @@ export class Conversation extends DurableObject {
       this.#tables.search(matchExpression(terms), nextSequence - windowSize);
   }
 
-  async #answer(state, { text, idempotencyKey, policy, prompts, requestId }, askModel) {
+  async #answer(state, message, askModel) {
+    const { text, model, policy, prompts, requestId } = message;
     const tokenizer = openTokenizer({ requestId });
     // summaryTokens нет у разговоров до этапа 5 — тогда сводка досчитывается (FR-47).
     const conversation = {
@@ -201,21 +211,18 @@ export class Conversation extends DurableObject {
     };
     const compressionsBefore = this.#compressions;
     const replied = await replyInConversation(conversation, text, {
-      askModel,
+      askModel: (request) => askModel({ ...request, model: model.id }),
       tokenizer,
       prompts,
       policy,
       attempts: MODEL_CONFIG.attempts,
       searchHistory: this.#searchFor(state),
-      ...TOOL_PROMPTS,
+      ...toolPromptsOf(model),
     });
     const result = this.#compressions === compressionsBefore ? replied : withoutStep(replied);
     logToolCalls(result.toolCalls, requestId);
-    const sequence = await this.#save(this.#merged(state, result, compressionsBefore), result, {
-      idempotencyKey,
-      policy,
-      requestId,
-    });
+    const next = this.#merged(state, result, compressionsBefore);
+    const sequence = await this.#save(next, result, message);
     return {
       status: 'ok',
       reply: result.reply,
@@ -245,18 +252,20 @@ export class Conversation extends DurableObject {
   async #reply(message, askModel) {
     const state = await this.#load(message.policy, message.requestId);
     if (!state && !message.isNew) return { status: 'not_found' };
+    const prepared = withReplyModel(state, message);
+    const model = prepared.model.id;
     const replayed = this.#replayed(state, message.idempotencyKey);
-    if (replayed) return replayed;
+    if (replayed) return { ...replayed, model };
     try {
-      return await this.#answer(state, message, askModel);
+      return { ...(await this.#answer(state, prepared, askModel)), model };
     } catch (error) {
-      return failureFrom(error);
+      return { ...failureFrom(error), model };
     }
   }
 
   // RPC: сообщение в разговор. isNew — разговор только что создан воркером (FR-16);
   // для неизвестного разговора без isNew ничего не создаётся (TM-011, TM-012).
-  // message: { text, idempotencyKey, isNew, policy?, prompts?, requestId? }.
+  // message: { text, idempotencyKey, isNew, policy?, prompts?, replyModels?, requestId? }.
   sendMessage(message, askModel) {
     const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
     return this.#serialize(() => this.#reply(withSettings, askModel));
@@ -300,7 +309,12 @@ export class Conversation extends DurableObject {
   async getHistory({ retentionDays } = MEMORY_POLICY) {
     const state = await this.#load({ retentionDays });
     if (!state) return { status: 'not_found' };
-    return { status: 'ok', ...this.#tables.history(MEMORY_POLICY.historyMaxPairs) };
+    const { model } = modelOfConversation(state);
+    return {
+      status: 'ok',
+      model: model.id,
+      ...this.#tables.history(MEMORY_POLICY.historyMaxPairs),
+    };
   }
 
   // RPC: New chat (FR-23). В очереди, чтобы не воскресить разговор записью идущего сообщения.

@@ -15,7 +15,7 @@ flowchart TB
   visitor(["<b>Посетитель</b><br/>[Человек]<br/>пишет сообщения в чат"]):::person
   engineer(["<b>Инженер</b><br/>[Человек]<br/>меняет настройки, мержит изменения"]):::person
   sg["<b>simplegram</b><br/>[Система]<br/>публичный веб-чат с ИИ на Cloudflare Workers"]:::system
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>модель Llama 4 Scout,<br/>10 000 нейронов в сутки бесплатно"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b,<br/>10 000 нейронов в сутки бесплатно"]:::ext
   gh["<b>GitHub</b><br/>[Внешняя система]<br/>репозиторий, pull request, GitHub Actions"]:::ext
 
   visitor -- "сообщения, ответы,<br/>удаление разговора<br/>[HTTPS]" --> sg
@@ -48,7 +48,7 @@ flowchart TB
     limiter[("<b>Счётчики частоты</b><br/>[Workers Rate Limiting]<br/>сообщения, сохранения<br/>и чтения настроек, по IP")]:::box
   end
 
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b"]:::ext
 
   visitor --> page
   engineer --> admin
@@ -83,8 +83,8 @@ flowchart TB
     entry["<b>Маршруты и middleware</b><br/>index.js, platform/http.js, platform/rate-limit.js<br/>X-Request-Id, журнал запроса, частота, ошибки"]:::comp
     convapi["<b>История и удаление</b><br/>web-chat/api/conversations.js"]:::comp
     send["<b>Обработчик сообщения</b><br/>web-chat/api/send-message.js<br/>проверка ввода, лимит в токенах, ответ"]:::comp
-    adminapi["<b>Обработчики настроек</b><br/>settings/api/admin-settings.js<br/>settings/domain/settings-rules.js"]:::comp
-    model["<b>Адаптер модели</b><br/>web-chat/adapters/workers-ai-model.js<br/>model-config.js, model-call-log.js<br/>функция «спросить модель»"]:::comp
+    adminapi["<b>Обработчики настроек</b><br/>settings/api/admin-settings.js<br/>settings/domain/settings-rules.js<br/>settings/domain/model-settings-rules.js"]:::comp
+    model["<b>Адаптер модели</b><br/>web-chat/adapters/workers-ai-model.js<br/>model-config.js, model-call-log.js<br/>models/: файл на каждую модель ответа<br/>функция «спросить модель»"]:::comp
     facts["<b>Запуск извлечения фактов</b><br/>web-chat/api/facts-extraction.js"]:::comp
     accuracy["<b>Точность токенов</b><br/>web-chat/api/token-accuracy-log.js"]:::comp
     convstore["<b>Доступ к разговору</b><br/>web-chat/adapters/conversation-store.js"]:::comp

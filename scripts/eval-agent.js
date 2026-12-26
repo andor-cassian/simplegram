@@ -9,7 +9,8 @@
 // всех частей в папке. По каждому вопросу берётся request.completed (agentSteps, toolCalls), ответ
 // сверяется с шаблоном expect. Разговоры удаляются.
 //
-// Запуск: node scripts/eval-agent.js [--part team,trip] [--out папка] [--port 8792]
+// Запуск: node scripts/eval-agent.js [--part team,trip] [--out папка] [--port 8792] [--model gpt-oss-20b]
+//         У каждой модели своя папка результатов: иначе итог смешал бы разные модели (ADR-0015).
 //         node scripts/eval-agent.js --part none — только итог по сохранённым результатам.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,7 +30,8 @@ const PARTS = ['team', 'trip', 'general', 'visible', 'language', 'long'];
 // Вопросы, которым поиск не нужен; у early и switched деталь ушла из окна.
 const NO_SEARCH = ['general', 'visible', 'language', 'long'];
 const port = Number(argument('--port', '8792'));
-const outDir = argument('--out', join(tmpdir(), 'simplegram-eval-agent-results'));
+const model = argument('--model', 'llama-4-scout');
+const outDir = join(argument('--out', join(tmpdir(), 'simplegram-eval-agent-results')), model);
 const selected = argument('--part', PARTS.join(',')).split(',');
 const COMPLETED_WAIT_MS = 10_000;
 
@@ -135,19 +137,25 @@ const p95 = (values) => {
   return sorted.length > 0 ? sorted[Math.ceil(sorted.length * 0.95) - 1] : null;
 };
 
+// Ответы — по цене выбранной модели, память — по цене Llama 4 Scout.
+const PRICES = { '@cf/openai/gpt-oss-20b': { input: 18_182, output: 27_273 } };
 const neuronsSpent = (logs) =>
   Math.round(
     logs
       .filter(({ event }) => event === 'model.call')
-      .reduce((sum, c) => sum + neuronsOf(c.inputTokens ?? 0, c.outputTokens ?? 0), 0),
+      .reduce(
+        (sum, c) => sum + neuronsOf(c.inputTokens ?? 0, c.outputTokens ?? 0, PRICES[c.model]),
+        0,
+      ),
   );
 
 // Расход и время по видам вызовов: видно, что именно стоило дорого.
 const callsOf = (logs) =>
   logs
     .filter(({ event }) => event === 'model.call')
-    .map(({ callKind, outcome, inputTokens, outputTokens, modelMs }) => ({
+    .map(({ callKind, model: address, outcome, inputTokens, outputTokens, modelMs }) => ({
       callKind,
+      model: address,
       outcome,
       inputTokens,
       outputTokens,
@@ -214,10 +222,10 @@ async function runPart(part) {
     readFileSync(join(root, 'src', 'evals', 'history-search', `${part}.json`), 'utf8'),
   );
   const server = startEvalServer(port, `eval-agent-${part}`);
-  const result = { part, date: new Date().toISOString(), complete: false, results: [] };
+  const result = { part, model, date: new Date().toISOString(), complete: false, results: [] };
   try {
     await server.ready();
-    result.values = await server.saveSettings(valuesOf(part));
+    result.values = await server.saveSettings(valuesOf(part), model);
     for (const conversation of conversations) {
       await runConversation(server, conversation, result.results);
     }

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import compactPrompt from '../../prompts/web-chat/compact.md';
 import extractPrompt from '../../prompts/web-chat/extract-facts.md';
 import summarizePrompt from '../../prompts/web-chat/summarize.md';
-import systemPrompt from '../../prompts/web-chat/system.md';
+import systemPrompt from '../../prompts/web-chat/llama-4-scout/system.md';
 import {
   chatWithFacts,
   expectProblem,

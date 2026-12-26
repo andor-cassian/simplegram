@@ -12,10 +12,12 @@ import {
   readForm,
   setPrompt,
   showFieldError,
+  showPromptTokens,
 } from './admin-form.js';
 import { renderBudget, renderChanges, renderCost, renderReadOnly } from './admin-view.js';
 import { budgetBreakdown, foldEveryMessages } from './budget-breakdown.js';
 import { estimateCost } from './cost-estimate.js';
+import { ModelSettings } from './model-settings.js';
 import { setupTokenAccuracy } from './token-accuracy.js';
 
 const byId = (id) => document.getElementById(id);
@@ -37,6 +39,16 @@ const elements = {
   changesEmpty: byId('changes-empty'),
   accuracy: byId('token-accuracy'),
 };
+const models = new ModelSettings(
+  elements.form,
+  {
+    group: byId('group-reply-model'),
+    select: byId('reply-model'),
+    active: byId('active-model'),
+    use: byId('use-model'),
+  },
+  texts,
+);
 const loadAccuracy = setupTokenAccuracy(elements.accuracy, texts);
 
 // Последнее состояние с сервера: версия для сохранения и значения по умолчанию для сброса.
@@ -61,9 +73,12 @@ function updateCost() {
   const isComplete = Object.values(values).every(Number.isFinite);
   // Длины промптов в токенах — последние посчитанные сервером (FR-51).
   if (!isComplete) return;
-  renderCost(elements.cost, estimateCost(values, state.promptTokens), texts);
+  const model = models.shownModel();
+  const system = model?.systemTokens ?? state.promptTokens.system;
+  const promptTokens = { ...state.promptTokens, system };
+  showPromptTokens(elements.form, 'system', promptTokens, texts);
+  renderCost(elements.cost, estimateCost(values, promptTokens, model), texts);
   // Распределение бюджета и частота сводки по значениям формы (FR-85, FR-86).
-  const system = state.promptTokens.system;
   renderBudget(
     elements,
     { budget: budgetBreakdown(values, system), foldEvery: foldEveryMessages(values, system) },
@@ -78,15 +93,19 @@ const differs = (form, saved) => Object.keys(form).some((name) => form[name] !==
 // Есть ли правки, которых нет на сервере (FM-022).
 function hasUnsavedChanges() {
   if (!state) return false;
-  const { values, prompts } = readForm(elements.form);
-  return differs(values, state.values) || differs(prompts, state.prompts);
+  const { values, prompts } = models.read();
+  return models.hasChanges() || differs(values, state.values) || differs(prompts, state.prompts);
 }
 
 function showState(next) {
   state = next;
   fillForm(elements.form, state, texts);
+  models.load(state);
   renderReadOnly(elements.readOnlyList, state.readOnly, texts);
-  renderChanges({ list: elements.changeList, empty: elements.changesEmpty }, state.changes, texts);
+  renderChanges({ list: elements.changeList, empty: elements.changesEmpty }, state.changes, {
+    texts,
+    nameOf: (id) => models.nameOf(id),
+  });
   updateCost();
   clearFieldErrors(elements.form);
 }
@@ -122,7 +141,9 @@ function setSaving(saving) {
 }
 
 function showSaveFailure(result) {
-  if (result.reason === 'invalid' && showFieldError(elements.form, result.field, result.detail)) {
+  const isInvalid = result.reason === 'invalid';
+  if (isInvalid && showFieldError(elements.form, models.reveal(result.field), result.detail)) {
+    updateCost();
     setStatus(texts.invalid);
     return;
   }
@@ -138,7 +159,7 @@ async function save() {
   if (isSaving || !state) return;
   clearFieldErrors(elements.form);
   setSaving(true);
-  const result = await saveAdminSettings({ version: state.version, ...readForm(elements.form) });
+  const result = await saveAdminSettings({ version: state.version, ...models.read() });
   setSaving(false);
   if (!result.ok) {
     showSaveFailure(result);
@@ -150,7 +171,8 @@ async function save() {
 
 function resetPrompt(name) {
   if (!state) return;
-  setPrompt(elements.form, name, state.defaults.prompts[name]);
+  if (name === 'system' && models.shownModel()) models.resetSystem();
+  else setPrompt(elements.form, name, state.defaults.prompts[name]);
   updateCost();
 }
 
@@ -160,6 +182,7 @@ function restoreDefaults() {
   Object.keys(state.defaults.prompts).forEach((name) =>
     setPrompt(elements.form, name, state.defaults.prompts[name]),
   );
+  if (models.shownModel()) models.restoreDefaults();
   updateCost();
 }
 
@@ -173,6 +196,12 @@ elements.form.addEventListener('submit', (event) => {
   save();
 });
 elements.form.addEventListener('input', updateCost);
+byId('reply-model').addEventListener('change', (event) => {
+  clearFieldErrors(elements.form);
+  models.select(event.target.value);
+  updateCost();
+});
+byId('use-model').addEventListener('click', () => models.use());
 byId('restore-defaults').addEventListener('click', restoreDefaults);
 byId('load-retry').addEventListener('click', load);
 elements.reload.addEventListener('click', load);

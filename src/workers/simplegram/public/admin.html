@@ -51,6 +51,23 @@
         </div>
 
         <form class="admin__form" id="settings-form" novalidate hidden>
+          <fieldset class="admin__group" id="group-reply-model" hidden>
+            <legend data-i18n="groupReplyModel"></legend>
+            <div class="field">
+              <label class="field__label" for="reply-model" data-i18n="replyModelLabel"></label>
+              <select
+                class="field__input"
+                id="reply-model"
+                aria-describedby="reply-model-hint"
+              ></select>
+              <span class="field__range" id="reply-model-hint" data-i18n="replyModelHint"></span>
+            </div>
+            <div class="field">
+              <p class="field__label" id="active-model" aria-live="polite"></p>
+              <button type="button" class="admin__button" id="use-model"></button>
+              <span class="field__range" data-i18n="activeModelHint"></span>
+            </div>
+          </fieldset>
           <fieldset class="admin__group" id="group-memory">
             <legend data-i18n="groupMemory"></legend>
           </fieldset>

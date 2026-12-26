@@ -45,17 +45,16 @@ function renderUserMessage(message, texts, onRetry) {
   return item;
 }
 
-// Ответ модели помечен меткой «AI» (FR-12, AI-14). Экранный диктор читает «AI reply», а не «AI».
-function renderSystemMessage(reply, texts) {
+// Ответ модели помечен меткой «AI» и названием модели (FR-12, FR-158, AI-14). Экранный диктор читает
+// «AI reply» и название, а не «AI».
+function renderSystemMessage({ reply, model }, texts) {
   const item = createElement('li', 'message');
   item.dataset.author = 'system';
   const label = createElement('span', 'message__label', texts.aiLabel);
   label.setAttribute('aria-hidden', 'true');
-  item.append(
-    createElement('span', 'visually-hidden', texts.aiReplyLabel),
-    label,
-    createMessageText(reply),
-  );
+  item.append(createElement('span', 'visually-hidden', texts.aiReplyLabel), label);
+  if (model) item.append(createElement('span', 'message__model', texts.aiModel(model)));
+  item.append(createMessageText(reply));
   return item;
 }
 
@@ -68,7 +67,7 @@ function renderTyping(texts) {
 
 function renderExchange(message, texts, onRetry) {
   const items = [renderUserMessage(message, texts, onRetry)];
-  if (message.reply) items.push(renderSystemMessage(message.reply, texts));
+  if (message.reply) items.push(renderSystemMessage(message, texts));
   if (message.status === 'sending') items.push(renderTyping(texts));
   return items;
 }

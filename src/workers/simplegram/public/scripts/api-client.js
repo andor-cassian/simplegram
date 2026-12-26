@@ -67,10 +67,11 @@ export async function postMessage({ text, conversationId, idempotencyKey }) {
 
   const body = await readJson(response);
   if (!body) return { isSent: false, reason: 'server' };
-  return { isSent: true, reply: body.reply, conversationId: body.conversationId };
+  const { reply, conversationId: id, model } = body;
+  return { isSent: true, reply, conversationId: id, model };
 }
 
-// История разговора (FR-22): { status: 'ok', messages, truncated } | { status: 'notFound' | 'failed' }.
+// История разговора (FR-22): { status: 'ok', messages, truncated, model } | { status: 'notFound' | 'failed' }.
 export async function loadHistory(conversationId) {
   const response = await call(`${conversationUrl(conversationId)}/messages`, { cache: 'no-store' });
   if (response?.status === 404) return { status: 'notFound' };
@@ -78,7 +79,8 @@ export async function loadHistory(conversationId) {
 
   const body = await readJson(response);
   if (!Array.isArray(body?.messages)) return { status: 'failed' };
-  return { status: 'ok', messages: body.messages, truncated: body.truncated === true };
+  const { messages, truncated, model } = body;
+  return { status: 'ok', messages, truncated: truncated === true, model };
 }
 
 // Действующие лимит длины и срок хранения (FR-40) или null, если узнать не удалось (AC-51).

@@ -47,6 +47,7 @@ describe('US-06. История разговора', () => {
         { text: 'I like tea', reply: 'Tea is a fine choice.' },
       ],
       truncated: false,
+      model: 'Llama 4 Scout',
     });
   });
 

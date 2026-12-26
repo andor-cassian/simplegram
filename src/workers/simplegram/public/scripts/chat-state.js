@@ -41,14 +41,10 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
       return id;
     },
     // Сохранённые пары встают перед сообщениями, отправленными во время загрузки.
-    restore(pairs, truncated) {
-      const restored = pairs.map(({ text, reply }) => ({
-        id: nextId++,
-        text,
-        reply,
-        status: 'sent',
-        failure: null,
-      }));
+    // model — название модели разговора, одно на все ответы (FR-158).
+    restore(pairs, truncated, model) {
+      const sent = { model, status: 'sent', failure: null };
+      const restored = pairs.map(({ text, reply }) => ({ id: nextId++, text, reply, ...sent }));
       messages = [...restored, ...messages];
       setView({ status: 'ready', truncated });
     },
@@ -60,8 +56,8 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
     refresh: notify,
     markDeleteFailed: () => setView({ deleteFailed: true }),
     markSending: (id) => update(id, { status: 'sending', failure: null, failureDetail: undefined }),
-    markSent: (id, reply) =>
-      update(id, { status: 'sent', reply, failure: null, failureDetail: undefined }),
+    markSent: (id, reply, model) =>
+      update(id, { status: 'sent', reply, model, failure: null, failureDetail: undefined }),
     markFailed: (id, reason, detail) =>
       update(id, { status: 'failed', failure: reason, failureDetail: detail }),
     has: (id) => find(id) !== undefined,

@@ -48,6 +48,11 @@ export const sendMessageResponseSchema = z
       .describe(
         'Разговор, в котором сохранена пара; клиент запоминает его для следующих сообщений.',
       ),
+    model: z
+      .string()
+      .min(1)
+      .max(40)
+      .describe('Название модели разговора для подписи у ответа (FR-158).'),
   })
   .strict();
 
@@ -71,6 +76,13 @@ export const conversationMessagesSchema = z
     truncated: z
       .boolean()
       .describe('true, если более старые пары удалены из истории и не показываются (NFR-12).'),
+    model: z
+      .string()
+      .min(1)
+      .max(40)
+      .describe(
+        'Название модели разговора для подписи у ответов (FR-158). У разговора одна модель.',
+      ),
   })
   .strict();
 
@@ -209,6 +221,51 @@ export const promptsSchema = z
     'Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.\n`extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующий текст. В ответах сервера он есть всегда.\n',
   );
 
+export const replyModelIdSchema = z
+  .enum(['llama-4-scout', 'gpt-oss-20b'])
+  .describe('Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.');
+
+export const modelSettingsSchema = z
+  .object({
+    values: z
+      .object({
+        promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+        replyMaxTokens: z.number().int().gte(100).lte(800),
+        replyTemperature: z.number().gte(0).lte(1),
+        historySearches: z.number().int().gte(0).lte(3),
+      })
+      .strict(),
+    prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+  })
+  .strict()
+  .describe(
+    'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+  );
+
+export const modelSettingsByIdSchema = z
+  .object({
+    'gpt-oss-20b': z
+      .object({
+        values: z
+          .object({
+            promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+            replyMaxTokens: z.number().int().gte(100).lte(800),
+            replyTemperature: z.number().gte(0).lte(1),
+            historySearches: z.number().int().gte(0).lte(3),
+          })
+          .strict(),
+        prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+      })
+      .strict()
+      .describe(
+        'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+      ),
+  })
+  .strict()
+  .describe(
+    'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+  );
+
 export const updateSettingsRequestSchema = z
   .object({
     version: z
@@ -322,6 +379,36 @@ export const updateSettingsRequestSchema = z
       .describe(
         'Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.\n`extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующий текст. В ответах сервера он есть всегда.\n',
       ),
+    activeModel: z
+      .enum(['llama-4-scout', 'gpt-oss-20b'])
+      .describe(
+        'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
+      )
+      .optional(),
+    models: z
+      .object({
+        'gpt-oss-20b': z
+          .object({
+            values: z
+              .object({
+                promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+                replyMaxTokens: z.number().int().gte(100).lte(800),
+                replyTemperature: z.number().gte(0).lte(1),
+                historySearches: z.number().int().gte(0).lte(3),
+              })
+              .strict(),
+            prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+          })
+          .strict()
+          .describe(
+            'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+          ),
+      })
+      .strict()
+      .describe(
+        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+      )
+      .optional(),
   })
   .strict();
 
@@ -447,6 +534,79 @@ export const adminSettingsSchema = z
       .describe(
         'Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.\n`extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующий текст. В ответах сервера он есть всегда.\n',
       ),
+    activeModel: z
+      .enum(['llama-4-scout', 'gpt-oss-20b'])
+      .describe(
+        'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
+      ),
+    models: z
+      .object({
+        'gpt-oss-20b': z
+          .object({
+            values: z
+              .object({
+                promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+                replyMaxTokens: z.number().int().gte(100).lte(800),
+                replyTemperature: z.number().gte(0).lte(1),
+                historySearches: z.number().int().gte(0).lte(3),
+              })
+              .strict(),
+            prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+          })
+          .strict()
+          .describe(
+            'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+          ),
+      })
+      .strict()
+      .describe(
+        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+      ),
+    replyModels: z
+      .array(
+        z
+          .object({
+            id: z
+              .enum(['llama-4-scout', 'gpt-oss-20b'])
+              .describe(
+                'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
+              ),
+            name: z.string().min(1).max(40),
+            inputNeuronsPerMillion: z.number().gt(0),
+            outputNeuronsPerMillion: z.number().gt(0),
+            reasoningTokens: z
+              .number()
+              .int()
+              .gte(0)
+              .describe('Запас max_tokens на рассуждения сверх длины ответа (FR-152).'),
+            systemTokens: z
+              .number()
+              .int()
+              .gte(0)
+              .describe(
+                'Длина действующего промпта System модели по токенизатору Llama 4 (FR-157).',
+              ),
+            defaults: z
+              .object({
+                values: z
+                  .object({
+                    promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+                    replyMaxTokens: z.number().int().gte(100).lte(800),
+                    replyTemperature: z.number().gte(0).lte(1),
+                    historySearches: z.number().int().gte(0).lte(3),
+                  })
+                  .strict(),
+                prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+              })
+              .strict()
+              .describe(
+                'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+              ),
+          })
+          .strict(),
+      )
+      .min(1)
+      .describe('Все модели ответа для списка в админке и оценки стоимости (FR-150, FR-156).'),
     promptTokens: z
       .object({
         exact: z.boolean(),
@@ -580,7 +740,7 @@ export const adminSettingsSchema = z
       .describe('Границы каждого параметра по имени из `SettingsValues`, для подсказок у полей.'),
     readOnly: z
       .object({
-        model: z.string(),
+        model: z.string().describe('Модель памяти: сжатие и извлечение фактов (FR-149).'),
         attempts: z.number().int(),
         replyTimeoutSeconds: z.number().int(),
         summaryTimeoutSeconds: z.number().int(),
