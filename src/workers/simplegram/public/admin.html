@@ -61,9 +61,17 @@
                 aria-describedby="reply-model-hint"
               ></select>
               <span class="field__range" id="reply-model-hint" data-i18n="replyModelHint"></span>
+              <p class="field__unsaved" id="other-models-unsaved" aria-live="polite"></p>
             </div>
             <div class="field">
-              <label class="field__label" for="active-model" data-i18n="activeModelLabel"></label>
+              <div class="field__head">
+                <label class="field__label" for="active-model" data-i18n="activeModelLabel"></label>
+                <span
+                  class="field__changed"
+                  data-field="activeModel"
+                  data-input="active-model"
+                ></span>
+              </div>
               <select
                 class="field__input"
                 id="active-model"
@@ -99,6 +107,7 @@
               id="restore-defaults"
               data-i18n="restoreDefaults"
             ></button>
+            <p class="admin__unsaved" id="unsaved-count" aria-live="polite"></p>
           </div>
           <div class="admin__status" id="save-status" role="status">
             <span id="save-status-text"></span>

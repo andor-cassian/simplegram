@@ -41,6 +41,14 @@ function createError(id) {
   return error;
 }
 
+// Место для слова «Changed» (FR-168); field — имя поля, как в changedNames.
+function createChangedMark(name, field, inputId) {
+  const mark = createElement('span', 'field__changed');
+  mark.id = `${name}-changed`;
+  Object.assign(mark.dataset, { field, input: inputId });
+  return mark;
+}
+
 function createValueField(name, texts) {
   const wrapper = createElement('div', 'field');
   const label = createElement('label', 'field__label', texts.fields[name]);
@@ -49,11 +57,13 @@ function createValueField(name, texts) {
   input.id = `field-${name}`;
   input.name = name;
   input.inputMode = name.endsWith('Temperature') ? 'decimal' : 'numeric';
-  input.setAttribute('aria-describedby', `${name}-range ${name}-error`);
+  input.setAttribute('aria-describedby', `${name}-changed ${name}-range ${name}-error`);
   label.htmlFor = input.id;
   const range = createElement('span', 'field__range');
   range.id = `${name}-range`;
-  wrapper.append(label, input, range, createError(`${name}-error`));
+  const head = createElement('div', 'field__head');
+  head.append(label, createChangedMark(name, `values.${name}`, input.id));
+  wrapper.append(head, input, range, createError(`${name}-error`));
   return wrapper;
 }
 
@@ -64,7 +74,8 @@ function createPromptField(name, texts, onReset) {
   textarea.name = name;
   textarea.rows = 8;
   textarea.maxLength = PROMPT_MAX_LENGTH;
-  textarea.setAttribute('aria-describedby', `${name}-hint ${name}-tokens ${name}-error`);
+  const describedBy = ['changed', 'hint', 'tokens', 'error'].map((part) => `${name}-${part}`);
+  textarea.setAttribute('aria-describedby', describedBy.join(' '));
   const label = createElement('label', 'visually-hidden', texts.prompts[name]);
   label.htmlFor = textarea.id;
   const hint = createElement('p', 'field__range', texts.promptHints[name]);
@@ -75,7 +86,12 @@ function createPromptField(name, texts, onReset) {
   const reset = createElement('button', 'admin__button', texts.resetToDefault);
   reset.type = 'button';
   reset.addEventListener('click', () => onReset(name));
-  group.append(createElement('legend', '', texts.prompts[name]), label, textarea, hint, tokens);
+  const legend = createElement('legend', '', texts.prompts[name]);
+  const mark = createChangedMark(name, `prompts.${name}`, textarea.id);
+  // Название группы не меняется от правки; диктор читает отметку в описании поля.
+  mark.setAttribute('aria-hidden', 'true');
+  legend.append(mark);
+  group.append(legend, label, textarea, hint, tokens);
   group.append(createError(`${name}-error`), reset);
   return group;
 }

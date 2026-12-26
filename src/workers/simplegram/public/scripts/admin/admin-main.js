@@ -16,6 +16,7 @@ import {
 } from './admin-form.js';
 import { renderBudget, renderChanges, renderCost, renderReadOnly } from './admin-view.js';
 import { budgetBreakdown, foldEveryMessages } from './budget-breakdown.js';
+import { renderChanged } from './changed-fields.js';
 import { estimateCost } from './cost-estimate.js';
 import { ModelSettings } from './model-settings.js';
 import { setupTokenAccuracy } from './token-accuracy.js';
@@ -46,6 +47,7 @@ const models = new ModelSettings(
     select: byId('reply-model'),
     active: byId('active-model'),
     unsaved: byId('active-model-unsaved'),
+    others: byId('other-models-unsaved'),
   },
   texts,
 );
@@ -86,15 +88,17 @@ function updateCost() {
   );
 }
 
-// Отличается ли хоть одно поле формы от сохранённого. По ключам формы: порядок ключей в ответе
-// сервера может быть другим.
-const differs = (form, saved) => Object.keys(form).some((name) => form[name] !== saved[name]);
-
 // Есть ли правки, которых нет на сервере (FM-022).
-function hasUnsavedChanges() {
-  if (!state) return false;
-  const { values, prompts } = models.read();
-  return models.hasChanges() || differs(values, state.values) || differs(prompts, state.prompts);
+const hasUnsavedChanges = () => Boolean(state) && models.changes(state).count > 0;
+
+// После любой правки: подсветка (FR-168) и оценки по значениям формы.
+function refresh() {
+  if (!state) return;
+  const changes = models.changes(state);
+  renderChanged(elements.form, changes, texts);
+  // «Saved.» рядом с новой правкой читалось бы как «всё сохранено».
+  if (changes.count > 0 && elements.statusText.textContent === texts.saved) setStatus('');
+  updateCost();
 }
 
 function showState(next) {
@@ -106,7 +110,7 @@ function showState(next) {
     texts,
     nameOf: (id) => models.nameOf(id),
   });
-  updateCost();
+  refresh();
   clearFieldErrors(elements.form);
 }
 
@@ -143,7 +147,7 @@ function setSaving(saving) {
 function showSaveFailure(result) {
   const isInvalid = result.reason === 'invalid';
   if (isInvalid && showFieldError(elements.form, models.reveal(result.field), result.detail)) {
-    updateCost();
+    refresh();
     setStatus(texts.invalid);
     return;
   }
@@ -173,7 +177,7 @@ function resetPrompt(name) {
   if (!state) return;
   if (name === 'system' && models.shownModel()) models.resetSystem();
   else setPrompt(elements.form, name, state.defaults.prompts[name]);
-  updateCost();
+  refresh();
 }
 
 function restoreDefaults() {
@@ -183,7 +187,7 @@ function restoreDefaults() {
     setPrompt(elements.form, name, state.defaults.prompts[name]),
   );
   if (models.shownModel()) models.restoreDefaults();
-  updateCost();
+  refresh();
 }
 
 applyTexts(document, texts);
@@ -195,13 +199,16 @@ elements.form.addEventListener('submit', (event) => {
   event.preventDefault();
   save();
 });
-elements.form.addEventListener('input', updateCost);
+elements.form.addEventListener('input', refresh);
 byId('reply-model').addEventListener('change', (event) => {
   clearFieldErrors(elements.form);
   models.select(event.target.value);
-  updateCost();
+  refresh();
 });
-byId('active-model').addEventListener('change', (event) => models.use(event.target.value));
+byId('active-model').addEventListener('change', (event) => {
+  models.use(event.target.value);
+  refresh();
+});
 byId('restore-defaults').addEventListener('click', restoreDefaults);
 byId('load-retry').addEventListener('click', load);
 elements.reload.addEventListener('click', load);

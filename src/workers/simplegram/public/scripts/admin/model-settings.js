@@ -3,6 +3,7 @@
 // здесь, пока их не сохранят. Просмотр модели её не включает: для этого отдельный список.
 
 import { fillValues, readForm, setPrompt } from './admin-form.js';
+import { changedNames } from './changed-fields.js';
 
 const OWN_VALUES = ['promptBudgetTokens', 'replyMaxTokens', 'replyTemperature', 'historySearches'];
 
@@ -11,9 +12,8 @@ const ownOf = ({ values, prompts }) => ({
   prompts: { system: prompts.system },
 });
 
-const isSame = (a, b) =>
-  a.prompts.system === b.prompts.system &&
-  OWN_VALUES.every((name) => a.values[name] === b.values[name]);
+const isOwn = (name) =>
+  name === 'prompts.system' || OWN_VALUES.includes(name.replace('values.', ''));
 
 // Сервер старше версии 3.7.0 моделей не присылает: блок скрыт, а форма работает как раньше.
 export class ModelSettings {
@@ -26,7 +26,7 @@ export class ModelSettings {
   #shown = null;
   #active = null;
 
-  // elements: { group, select, active, unsaved }.
+  // elements: { group, select, active, unsaved, others }.
   constructor(form, elements, texts) {
     this.#form = form;
     this.#elements = elements;
@@ -53,6 +53,11 @@ export class ModelSettings {
       this.#active === this.#saved.active
         ? ''
         : this.#texts.activeModelUnsaved(this.nameOf(this.#saved.active));
+  }
+
+  #renderOthers(names) {
+    const text = names.length > 0 ? this.#texts.otherModelsUnsaved(names) : '';
+    if (this.#elements.others.textContent !== text) this.#elements.others.textContent = text;
   }
 
   #show(id) {
@@ -123,13 +128,26 @@ export class ModelSettings {
     };
   }
 
-  hasChanges() {
-    if (!this.shownModel()) return false;
+  // Правки, которых нет на сервере (FR-168, FR-169): saved — общие values и prompts с сервера.
+  // → { shown: имена изменённых полей на экране, count: число правок во всех моделях }.
+  changes(saved) {
+    const form = changedNames(readForm(this.#form), saved);
+    if (!this.shownModel()) return { shown: form, count: form.length };
     this.#keepShown();
     const { active, own } = this.#saved;
-    return (
-      this.#active !== active || !Object.keys(own).every((id) => isSame(this.#drafts[id], own[id]))
-    );
+    const byModel = this.#models.map(({ id }) => ({
+      id,
+      names: changedNames(this.#drafts[id], own[id]),
+    }));
+    const others = byModel.filter(({ id, names }) => id !== this.#shown && names.length > 0);
+    this.#renderOthers(others.map(({ id }) => this.nameOf(id)));
+    // Свои поля модели сравниваются с её настройками, а не с общими.
+    const shared = form.filter((name) => !isOwn(name));
+    if (this.#active !== active) shared.push('activeModel');
+    return {
+      shown: [...shared, ...byModel.find(({ id }) => id === this.#shown).names],
+      count: shared.length + byModel.reduce((sum, { names }) => sum + names.length, 0),
+    };
   }
 
   // Поле из ошибки сервера: показывает модель, которой оно принадлежит, и возвращает имя поля формы.
@@ -137,8 +155,7 @@ export class ModelSettings {
     if (!this.shownModel()) return field;
     const [, id, own] = field.match(/^models\.([^.]+)\.(.+)$/) ?? [];
     const name = own ?? field;
-    const isOwn = name === 'prompts.system' || OWN_VALUES.includes(name.replace('values.', ''));
-    const target = id ?? (isOwn ? this.#defaultId : this.#shown);
+    const target = id ?? (isOwn(name) ? this.#defaultId : this.#shown);
     if (target !== this.#shown) this.select(target);
     return name;
   }
