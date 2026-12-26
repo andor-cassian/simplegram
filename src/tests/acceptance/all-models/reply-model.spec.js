@@ -50,7 +50,8 @@ const state = adminState({
 });
 
 const modelList = (page) => page.getByLabel('Model settings');
-const useButton = (page) => page.getByRole('button', { name: /for new chats$/ });
+const newChatsList = (page) => page.getByLabel('Model for new chats');
+const unsavedNote = (page) => page.getByText(/^Not saved yet/);
 
 async function openAdmin(page, options = {}) {
   const saved = await stubAdmin(page, { state, ...options });
@@ -60,16 +61,50 @@ async function openAdmin(page, options = {}) {
 }
 
 test.describe('US-37, US-40. Модели в админке', () => {
-  test('AC-166 модель включают кнопкой, запрос содержит её имя', async ({ page }) => {
+  test('AC-166 модель включают в списке, запрос содержит её имя', async ({ page }) => {
     const saved = await openAdmin(page);
 
-    await modelList(page).selectOption('gpt-oss-20b');
-    await useButton(page).click();
-    await expect(page.getByText('New chats use: gpt-oss-20b')).toBeVisible();
+    await newChatsList(page).selectOption('gpt-oss-20b');
     await saveButton(page).click();
 
     await expect(page.getByText('Saved.')).toBeVisible();
     expect(saved[0].activeModel).toBe('gpt-oss-20b');
+    await expect(modelList(page)).toHaveValue('llama-4-scout');
+  });
+
+  test('AC-186 до сохранения видно, какая модель ещё работает', async ({ page }) => {
+    await openAdmin(page);
+    await expect(newChatsList(page)).toHaveValue('llama-4-scout');
+    await expect(unsavedNote(page)).toHaveCount(0);
+
+    await newChatsList(page).selectOption('gpt-oss-20b');
+    await expect(unsavedNote(page)).toContainText('new chats still use Llama 4 Scout');
+
+    await newChatsList(page).selectOption('llama-4-scout');
+    await expect(unsavedNote(page)).toHaveCount(0);
+  });
+
+  test('AC-186 после ошибки сохранения пометка остаётся', async ({ page }) => {
+    await openAdmin(page, { onSave: () => stubAdminProblem(503, 'SETTINGS_UNAVAILABLE') });
+
+    await newChatsList(page).selectOption('gpt-oss-20b');
+    await saveButton(page).click();
+
+    await expect(page.getByText(/^Couldn't save/)).toBeVisible();
+    await expect(unsavedNote(page)).toBeVisible();
+  });
+
+  test('AC-186 после сохранения пометка исчезает', async ({ page }) => {
+    const next = { ...state, version: state.version + 1, activeModel: 'gpt-oss-20b' };
+    await openAdmin(page, { onSave: () => json(next) });
+
+    await newChatsList(page).selectOption('gpt-oss-20b');
+    await expect(unsavedNote(page)).toBeVisible();
+    await saveButton(page).click();
+
+    await expect(page.getByText('Saved.')).toBeVisible();
+    await expect(newChatsList(page)).toHaveValue('gpt-oss-20b');
+    await expect(unsavedNote(page)).toHaveCount(0);
   });
 
   test('AC-181 просмотр и правка модели её не включают', async ({ page }) => {
@@ -77,6 +112,7 @@ test.describe('US-37, US-40. Модели в админке', () => {
 
     await modelList(page).selectOption('gpt-oss-20b');
     await expect(field(page, 'System prompt')).toHaveValue('GPT rules');
+    await expect(newChatsList(page)).toHaveValue('llama-4-scout');
     await field(page, 'Reply temperature').fill('0.8');
     await saveButton(page).click();
 

@@ -118,6 +118,13 @@
   font-size: var(--font-size-s);
 }
 
+.field__unsaved {
+  margin: 0;
+  color: var(--color-accent);
+  font-size: var(--font-size-s);
+  font-weight: 600;
+}
+
 .field__error {
   margin: 0;
   color: var(--color-danger);

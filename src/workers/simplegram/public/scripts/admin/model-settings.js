@@ -1,6 +1,6 @@
 // Настройки моделей ответа в админке (docs/specs/reply-model.md, FR-145, FR-159, FR-163, FR-164).
 // Поля формы одни на все модели и показывают настройки выбранной. Правки остальных моделей лежат
-// здесь, пока их не сохранят. Просмотр модели её не включает: для этого отдельная кнопка.
+// здесь, пока их не сохранят. Просмотр модели её не включает: для этого отдельный список.
 
 import { fillValues, readForm, setPrompt } from './admin-form.js';
 
@@ -26,7 +26,7 @@ export class ModelSettings {
   #shown = null;
   #active = null;
 
-  // elements: { group, select, active, use }.
+  // elements: { group, select, active, unsaved }.
   constructor(form, elements, texts) {
     this.#form = form;
     this.#elements = elements;
@@ -47,10 +47,12 @@ export class ModelSettings {
   }
 
   #renderActive() {
-    const { active, use } = this.#elements;
-    active.textContent = this.#texts.activeModel(this.nameOf(this.#active));
-    use.textContent = this.#texts.useModel(this.nameOf(this.#shown));
-    use.disabled = this.#shown === this.#active;
+    const { active, unsaved } = this.#elements;
+    active.value = this.#active;
+    unsaved.textContent =
+      this.#active === this.#saved.active
+        ? ''
+        : this.#texts.activeModelUnsaved(this.nameOf(this.#saved.active));
   }
 
   #show(id) {
@@ -58,7 +60,6 @@ export class ModelSettings {
     this.#elements.select.value = id;
     fillValues(this.#form, this.#drafts[id].values);
     setPrompt(this.#form, 'system', this.#drafts[id].prompts.system);
-    this.#renderActive();
   }
 
   nameOf(id) {
@@ -72,15 +73,18 @@ export class ModelSettings {
   // Состояние с сервера. Показанная модель остаётся прежней и после Save.
   load(state) {
     this.#models = state.replyModels ?? [];
-    const { group, select } = this.#elements;
+    const { group, select, active } = this.#elements;
     group.hidden = this.#models.length === 0;
     if (group.hidden) return;
     const own = { [this.#defaultId]: ownOf(state), ...state.models };
     this.#saved = { active: state.activeModel, own };
     this.#drafts = { ...own };
     this.#active = state.activeModel;
-    select.replaceChildren(...this.#models.map(({ id, name }) => new Option(name, id)));
+    for (const list of [select, active]) {
+      list.replaceChildren(...this.#models.map(({ id, name }) => new Option(name, id)));
+    }
     this.#show(this.shownModel() ? this.#shown : this.#active);
+    this.#renderActive();
   }
 
   select(id) {
@@ -88,9 +92,9 @@ export class ModelSettings {
     this.#show(id);
   }
 
-  // Включить показанную модель для новых чатов; действует после Save.
-  use() {
-    this.#active = this.#shown;
+  // Выбрать модель для новых чатов; действует после Save. Показанные настройки не меняются.
+  use(id) {
+    this.#active = id;
     this.#renderActive();
   }
 
@@ -102,6 +106,7 @@ export class ModelSettings {
     this.#drafts = Object.fromEntries(this.#models.map(({ id, defaults }) => [id, defaults]));
     this.#active = this.#defaultId;
     this.#show(this.#shown);
+    this.#renderActive();
   }
 
   // Форма для сохранения: общие поля, настройки модели по умолчанию на прежнем месте и остальные.

@@ -63,9 +63,14 @@
               <span class="field__range" id="reply-model-hint" data-i18n="replyModelHint"></span>
             </div>
             <div class="field">
-              <p class="field__label" id="active-model" aria-live="polite"></p>
-              <button type="button" class="admin__button" id="use-model"></button>
-              <span class="field__range" data-i18n="activeModelHint"></span>
+              <label class="field__label" for="active-model" data-i18n="activeModelLabel"></label>
+              <select
+                class="field__input"
+                id="active-model"
+                aria-describedby="active-model-hint"
+              ></select>
+              <span class="field__range" id="active-model-hint" data-i18n="activeModelHint"></span>
+              <p class="field__unsaved" id="active-model-unsaved" aria-live="polite"></p>
             </div>
           </fieldset>
           <fieldset class="admin__group" id="group-memory">
