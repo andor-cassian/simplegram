@@ -27,6 +27,7 @@
 
 :root,
 :root[data-theme='light'] {
+  color-scheme: light;
   --color-bg: #e6efe9;
   --color-surface: #f4f8f5;
   --color-text: #17261f;
@@ -43,6 +44,7 @@
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --color-bg: #0e1814;
   --color-surface: #18261f;
   --color-text: #e2eee7;
