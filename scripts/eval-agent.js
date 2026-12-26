@@ -176,7 +176,11 @@ function totals(parts) {
     earlyCorrectPercent: share(early, ({ correct }) => correct),
     ordinarySearchPercent: share(ordinary, ({ searched }) => searched),
     ordinaryCorrectPercent: share(ordinary, ({ correct }) => correct),
-    languagePercent: share(ofKind('language'), ({ languageOk }) => languageOk),
+    // Числа и эмодзи универсальны: у таких вопросов нет ожидаемого языка, в долю они не входят.
+    languagePercent: share(
+      ofKind('language').filter(({ languageOk }) => languageOk !== undefined),
+      ({ languageOk }) => languageOk,
+    ),
     longSearchPercent: share(ofKind('long'), ({ searched }) => searched),
     switchedCorrect: `${ofKind('switched').filter(({ correct }) => correct).length} of ${ofKind('switched').length}`,
     meanAgentSteps: Math.round((steps.reduce((a, b) => a + b, 0) / steps.length) * 100) / 100,
