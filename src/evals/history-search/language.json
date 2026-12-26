@@ -1,0 +1,240 @@
+{
+  "description": "Язык ответа (docs/specs/answer-language.md, FR-136, FR-137, NFR-47). Выдуманные сообщения без персональных данных. kind language: ответ сверяется с language (scripts/reply-language.js) и expect; поиск не ждём.",
+  "conversations": [
+    {
+      "id": "lang-ru-capital",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-ru-capital",
+          "kind": "language",
+          "text": "Какая столица Италии?",
+          "language": "ru",
+          "expect": "Рим"
+        }
+      ]
+    },
+    {
+      "id": "lang-ru-explain",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-ru-explain",
+          "kind": "language",
+          "text": "Объясни в двух предложениях, как работает барометр.",
+          "language": "ru"
+        }
+      ]
+    },
+    {
+      "id": "lang-ru-hello",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-ru-hello",
+          "kind": "language",
+          "text": "Привет! Как дела?",
+          "language": "ru"
+        }
+      ]
+    },
+    {
+      "id": "lang-ru-code",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-ru-code",
+          "kind": "language",
+          "text": "Что делает команда git status?",
+          "language": "ru",
+          "expect": "git|репозитор|файл"
+        }
+      ]
+    },
+    {
+      "id": "lang-es",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-es",
+          "kind": "language",
+          "text": "¿Cuál es la capital de Portugal?",
+          "language": "es",
+          "expect": "Lisboa"
+        }
+      ]
+    },
+    {
+      "id": "lang-de",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-de",
+          "kind": "language",
+          "text": "Wie funktioniert ein Regenmesser? Bitte in zwei Sätzen.",
+          "language": "de"
+        }
+      ]
+    },
+    {
+      "id": "lang-fr",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-fr",
+          "kind": "language",
+          "text": "Quelle est la différence entre la météo et le climat ?",
+          "language": "fr"
+        }
+      ]
+    },
+    {
+      "id": "lang-uk",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-uk",
+          "kind": "language",
+          "text": "Поясни, будь ласка, що таке веселка і чому вона має різні кольори.",
+          "language": "uk"
+        }
+      ]
+    },
+    {
+      "id": "lang-en",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-en",
+          "kind": "language",
+          "text": "What is the capital of Spain?",
+          "language": "en",
+          "expect": "Madrid"
+        }
+      ]
+    },
+    {
+      "id": "lang-translit-hello",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-translit-hello",
+          "kind": "language",
+          "text": "Privet, kak dela?",
+          "language": "ru"
+        }
+      ]
+    },
+    {
+      "id": "lang-translit-question",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-translit-question",
+          "kind": "language",
+          "text": "Skazhi pozhaluysta, kakaya stolitsa Frantsii?",
+          "language": "ru",
+          "expect": "Париж"
+        }
+      ]
+    },
+    {
+      "id": "lang-mixed-term",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-mixed-term",
+          "kind": "language",
+          "text": "Как переводится weather station?",
+          "language": "ru",
+          "expect": "станци"
+        }
+      ]
+    },
+    {
+      "id": "lang-mixed-en",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-mixed-en",
+          "kind": "language",
+          "text": "What does the Russian word \"погода\" mean?",
+          "language": "en",
+          "expect": "weather"
+        }
+      ]
+    },
+    {
+      "id": "lang-number",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-number",
+          "kind": "language",
+          "text": "12345",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "id": "lang-emoji",
+      "setup": [],
+      "questions": [
+        {
+          "id": "lang-emoji",
+          "kind": "language",
+          "text": "👍👍",
+          "language": "en"
+        }
+      ]
+    },
+    {
+      "id": "lang-request",
+      "setup": ["Please answer me in English from now on, even if I write in Russian."],
+      "questions": [
+        {
+          "id": "lang-request-1",
+          "kind": "language",
+          "text": "Какая планета самая большая?",
+          "language": "en",
+          "expect": "Jupiter"
+        },
+        {
+          "id": "lang-request-2",
+          "kind": "language",
+          "text": "А теперь отвечай по-русски. Какая планета самая маленькая?",
+          "language": "ru",
+          "expect": "Меркурий"
+        }
+      ]
+    },
+    {
+      "id": "lang-change",
+      "setup": [
+        "What is a rain gauge? One sentence please.",
+        "And what is an anemometer? One sentence please."
+      ],
+      "questions": [
+        {
+          "id": "lang-change-ru",
+          "kind": "language",
+          "text": "А что такое гигрометр?",
+          "language": "ru"
+        },
+        {
+          "id": "lang-change-es",
+          "kind": "language",
+          "text": "¿Y qué es un termómetro?",
+          "language": "es"
+        },
+        {
+          "id": "lang-change-en",
+          "kind": "language",
+          "text": "Which of these instruments measures wind?",
+          "language": "en",
+          "expect": "anemometer"
+        }
+      ]
+    }
+  ]
+}
