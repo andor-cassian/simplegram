@@ -62,6 +62,7 @@ select {
 
 .app-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -72,6 +73,11 @@ select {
 .app-title {
   margin: 0;
   font-size: var(--font-size-l);
+  line-height: 1.2;
+}
+
+.app-title__part {
+  white-space: nowrap;
 }
 
 /* Знаки Aurebesh шире латинских: крупное название на телефоне наезжало бы на кнопки. */
@@ -81,6 +87,7 @@ select {
 
 .app-header__actions {
   display: flex;
+  margin-inline-start: auto;
   align-items: center;
   gap: var(--space-2);
 }

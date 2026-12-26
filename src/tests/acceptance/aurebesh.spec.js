@@ -8,6 +8,7 @@ import { messageInput } from './support/page.js';
 const toAurebesh = (page) => page.getByRole('button', { name: 'Switch to Aurebesh letters' });
 const toEnglish = (page) => page.getByRole('button', { name: 'Switch to English letters' });
 const AUREBESH = /^"?Aurebesh/;
+const SITE_NAME = 'Imperial-Comnet/HOLONET-01';
 
 async function expectAurebesh(page, isOn) {
   const body = page.locator('body');
@@ -78,6 +79,19 @@ test.describe('US-41. Буквы Aurebesh', () => {
     await expectAurebesh(page, true);
   });
 
+  for (const [name, path] of [
+    ['чат', '/'],
+    ['админка', ADMIN_PATH],
+  ]) {
+    test(`AC-193 ${name}: новое название в шапке и на вкладке`, async ({ page }) => {
+      await stubAdmin(page);
+      await page.goto(path);
+
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(SITE_NAME);
+      await expect(page).toHaveTitle(new RegExp(`^${SITE_NAME}`));
+    });
+  }
+
   test('AC-190 кнопки шапки не сжимаются и не наезжают на название', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto('/');
@@ -85,10 +99,14 @@ test.describe('US-41. Буквы Aurebesh', () => {
 
     const toggle = await toEnglish(page).boundingBox();
     expect(toggle.width).toBeGreaterThanOrEqual(44);
-    const title = await page
-      .locator('.app-title')
-      .evaluate((element) => element.getBoundingClientRect().left + element.scrollWidth);
+    const title = await page.locator('.app-title').boundingBox();
     const newChat = await page.getByRole('button', { name: 'New chat' }).boundingBox();
-    expect(title).toBeLessThanOrEqual(newChat.x);
+    const isBeside = title.x + title.width <= newChat.x;
+    const isAbove = title.y + title.height <= newChat.y;
+    expect(isBeside || isAbove).toBe(true);
+    const extraWidth = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(extraWidth).toBeLessThanOrEqual(0);
   });
 });

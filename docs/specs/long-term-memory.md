@@ -187,7 +187,7 @@ Feature: Долговременная память разговора
   Scenario: AC-81 Описание обработки упоминает факты
     Given посетитель открывает чат
     When он читает описание обработки данных внизу страницы
-    Then текст начинается с "simplegram is a personal, non-commercial study project. Your messages, a short summary and key facts from them are stored on Cloudflare"
+    Then текст начинается с "Imperial-Comnet/HOLONET-01 is a personal, non-commercial study project. Your messages, a short summary and key facts from them are stored on Cloudflare"
 ```
 
 ## Состояния интерфейса
