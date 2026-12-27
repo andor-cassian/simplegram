@@ -6,7 +6,7 @@
 
 - **Проблема:** нужен минимальный, но настоящий веб-чат, на котором можно проверить весь путь от браузера до Cloudflare и автоматический выпуск через GitHub Actions.
 - **Пользователи:** любой с аккаунтом Google. Админ — по списку почт.
-- **Границы:** у каждого пользователя свой чат, видный с любого его устройства; разговор хранится на сервере до 7 дней после последнего сообщения (срок задаётся в админке), New chat начинает новый; старые сообщения модель помнит по сводке. Админка `/admin` — только для админа.
+- **Границы:** у каждого пользователя свой чат, видный с любого его устройства; разговор хранится на сервере до 7 дней после последнего сообщения (срок задаётся в админке), New chat начинает новый; старые сообщения модель помнит по сводке. Админка `/admin` и чаты пользователей `/admin/chats` — только для админа.
 - **Ограничения:** бесплатные тарифы Cloudflare и GitHub (около 200 ответов модели в сутки), без собственного домена.
 
 ## Функциональность
@@ -24,7 +24,7 @@
 11. **Выбор модели ответа (готов):** в админке включается Llama 4 Scout или gpt-oss-20b, у каждой свои настройки; разговор остаётся на своей модели, её название видно у ответа (ADR-0015).
 12. **Вход через Google:** свои чаты, выход, меню админа ⚙, 30 сообщений в сутки на пользователя (ADR-0016).
 
-Спецификации: [docs/specs/user-chats.md](docs/specs/user-chats.md) (чаты пользователей в админке, черновик), [docs/specs/google-login.md](docs/specs/google-login.md) (вход), [docs/specs/aurebesh.md](docs/specs/aurebesh.md) (буквы Aurebesh), [docs/specs/reply-model.md](docs/specs/reply-model.md) (выбор модели), [docs/specs/web-chat.md](docs/specs/web-chat.md) (этапы 1–3), [docs/specs/admin.md](docs/specs/admin.md) (этап 4), [docs/specs/tokens.md](docs/specs/tokens.md) (этап 5), [docs/specs/long-term-memory.md](docs/specs/long-term-memory.md) (этап 6), [docs/specs/token-accuracy.md](docs/specs/token-accuracy.md) (этап 7), [docs/specs/early-compression.md](docs/specs/early-compression.md) (этап 8), [docs/specs/pinned-facts.md](docs/specs/pinned-facts.md) (этап 9), [docs/specs/agent-loop.md](docs/specs/agent-loop.md) (этап 10), [docs/specs/background-compression.md](docs/specs/background-compression.md) (сжатие в фоне), [docs/specs/answer-language.md](docs/specs/answer-language.md) (язык ответа).
+Спецификации: [docs/specs/user-chats.md](docs/specs/user-chats.md) (чаты пользователей в админке), [docs/specs/google-login.md](docs/specs/google-login.md) (вход), [docs/specs/aurebesh.md](docs/specs/aurebesh.md) (буквы Aurebesh), [docs/specs/reply-model.md](docs/specs/reply-model.md) (выбор модели), [docs/specs/web-chat.md](docs/specs/web-chat.md) (этапы 1–3), [docs/specs/admin.md](docs/specs/admin.md) (этап 4), [docs/specs/tokens.md](docs/specs/tokens.md) (этап 5), [docs/specs/long-term-memory.md](docs/specs/long-term-memory.md) (этап 6), [docs/specs/token-accuracy.md](docs/specs/token-accuracy.md) (этап 7), [docs/specs/early-compression.md](docs/specs/early-compression.md) (этап 8), [docs/specs/pinned-facts.md](docs/specs/pinned-facts.md) (этап 9), [docs/specs/agent-loop.md](docs/specs/agent-loop.md) (этап 10), [docs/specs/background-compression.md](docs/specs/background-compression.md) (сжатие в фоне), [docs/specs/answer-language.md](docs/specs/answer-language.md) (язык ответа).
 
 ## Быстрый запуск
 

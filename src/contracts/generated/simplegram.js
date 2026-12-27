@@ -25,6 +25,73 @@ export const currentUserSchema = z
   })
   .strict();
 
+export const userIdSchema = z
+  .string()
+  .regex(new RegExp('^[0-9a-f]{32}$'))
+  .describe('Идентификатор записи пользователя — 32 шестнадцатеричных символа в нижнем регистре.');
+
+export const searchUsersRequestSchema = z
+  .object({
+    query: z
+      .string()
+      .min(1)
+      .max(100)
+      .describe('Часть имени или почты. Пробелы по краям удаляет страница. Нет поля — весь список.')
+      .optional(),
+    cursor: z
+      .string()
+      .regex(new RegExp('^[0-9]{1,16}\\.[0-9a-f]{32}$'))
+      .describe('Значение `nextCursor` прошлой страницы.')
+      .optional(),
+  })
+  .strict();
+
+export const userListSchema = z
+  .object({
+    users: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
+            name: z
+              .union([
+                z.string().describe('Имя из аккаунта Google; null, если Google его не передал.'),
+                z.null().describe('Имя из аккаунта Google; null, если Google его не передал.'),
+              ])
+              .describe('Имя из аккаунта Google; null, если Google его не передал.'),
+            email: z.string(),
+            lastLoginAt: z.string().datetime({ offset: true }),
+            conversationCount: z.number().int().gte(0).describe('Чаты в пределах срока хранения.'),
+            isSelf: z.boolean().describe('true у самого админа — удалить себя нельзя (FR-204).'),
+          })
+          .strict(),
+      )
+      .max(50),
+    nextCursor: z
+      .union([
+        z.string().describe('null, если пользователей больше нет.'),
+        z.null().describe('null, если пользователей больше нет.'),
+      ])
+      .describe('null, если пользователей больше нет.'),
+  })
+  .strict();
+
+export const userConversationsSchema = z
+  .object({
+    conversations: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(new RegExp('^[0-9a-f]{64}$')),
+            startedAt: z.string().datetime({ offset: true }),
+            lastMessageAt: z.string().datetime({ offset: true }),
+          })
+          .strict(),
+      )
+      .max(500),
+  })
+  .strict();
+
 export const conversationIdSchema = z
   .string()
   .regex(new RegExp('^[0-9a-f]{64}$'))
@@ -859,6 +926,8 @@ export const problemSchema = z
       'MODEL_BAD_OUTPUT',
       'MODEL_UNAVAILABLE',
       'CONVERSATION_NOT_FOUND',
+      'USER_NOT_FOUND',
+      'CANNOT_DELETE_SELF',
       'UNAUTHENTICATED',
       'FORBIDDEN',
       'DAILY_LIMIT_REACHED',

@@ -1,6 +1,6 @@
 // Правила входа, прав и дневного лимита (docs/specs/google-login.md). Без HTTP, хранилища и криптографии.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Срок сессии — от входа, не продлевается (FR-181).
 export const SESSION_DAYS = 7;

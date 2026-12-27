@@ -165,6 +165,7 @@ export async function sendMessage(c) {
   const result = await withMessageQuota(c, conversation, {
     send: () => stub.sendMessage(message, askModel),
     findSaved: () => stub.findSavedReply(message),
+    discard: () => stub.remove(chat.policy),
   });
 
   c.set('logFields', {

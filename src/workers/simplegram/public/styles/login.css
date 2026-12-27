@@ -40,3 +40,17 @@
 .login__button:hover {
   border-color: var(--color-accent);
 }
+
+/* Страница о данных (FR-208). */
+.privacy {
+  padding: var(--space-4);
+}
+
+.privacy__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-l);
+}
+
+.privacy__text {
+  margin: 0;
+}

@@ -1,0 +1,78 @@
+/* Страница «User chats» (docs/specs/user-chats.md): design tokens и темы те же (UI-01). */
+
+.chats__view {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.chats__view .admin__title {
+  padding: 0;
+  font-size: var(--font-size-l);
+  overflow-wrap: anywhere;
+}
+
+.chats__status {
+  margin: 0;
+  font-weight: 600;
+}
+
+.chats__status:empty {
+  display: none;
+}
+
+.chats__search {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
+}
+
+.chats__search .field__label {
+  grid-column: 1 / -1;
+}
+
+.chats__search .field__input {
+  min-width: 0;
+}
+
+.chats__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chats__item {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--size-target);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chats__item:hover {
+  border-color: var(--color-accent);
+}
+
+.chats__item-title {
+  font-weight: 600;
+}
+
+.chats__item-details,
+.chats__details {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+  overflow-wrap: anywhere;
+}
+
+.chats__danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}

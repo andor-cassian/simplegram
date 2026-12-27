@@ -4,7 +4,8 @@
 // Значения передаются в sql.exec параметрами, SQL без склейки текста (SEC-04).
 
 import { DurableObject } from 'cloudflare:workers';
-import { OWNER_RECORD_MS, SESSION_MS, nextReset, utcDay } from '../domain/account-rules.js';
+import { DAY_MS, OWNER_RECORD_MS, SESSION_MS, nextReset, utcDay } from '../domain/account-rules.js';
+import { USERS_PER_PAGE, cursorOf, matchesQuery, parseCursor } from '../domain/user-search.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -35,10 +36,24 @@ const SCHEMA = [
    )`,
 ];
 
+const MAX_LISTED_CONVERSATIONS = 500;
+// Идентификатор записи для админки: sub Google в адреса запросов не попадает (FR-206).
+const NEW_USER_ID = 'lower(hex(randomblob(16)))';
+
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     for (const statement of SCHEMA) this.#run(statement);
+    this.#addUserIds();
+  }
+
+  // Записи до docs/specs/user-chats.md созданы без id.
+  #addUserIds() {
+    const columns = this.#run("SELECT name FROM pragma_table_info('users')");
+    if (!columns.some(({ name }) => name === 'id'))
+      this.#run('ALTER TABLE users ADD COLUMN id TEXT');
+    this.#run(`UPDATE users SET id = ${NEW_USER_ID} WHERE id IS NULL`);
+    this.#run('CREATE UNIQUE INDEX IF NOT EXISTS users_id ON users (id)');
   }
 
   #run(query, ...bindings) {
@@ -62,7 +77,8 @@ export class Accounts extends DurableObject {
       this.#purge(now);
       const [known] = this.#run('SELECT 1 FROM users WHERE sub = ?', sub);
       this.#run(
-        `INSERT INTO users (sub, email, name, first_login_at, last_login_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO users (sub, email, name, first_login_at, last_login_at, id)
+         VALUES (?, ?, ?, ?, ?, ${NEW_USER_ID})
          ON CONFLICT (sub) DO UPDATE SET
            email = excluded.email, name = excluded.name, last_login_at = excluded.last_login_at`,
         sub,
@@ -138,24 +154,100 @@ export class Accounts extends DurableObject {
   }
 
   // RPC: после ответа. Место в лимите остаётся занятым только у нового сохранённого ответа (FR-189).
+  // isForgotten: чат удалили, пока модель отвечала, — владельца у сохранённой пары уже нет.
   finishMessage({ sub, conversationId, day, isSaved, isCounted }) {
+    let isForgotten = false;
     if (isSaved) {
-      this.#run(
-        'UPDATE conversations SET last_message_at = ? WHERE id = ?',
+      const updated = this.#run(
+        'UPDATE conversations SET last_message_at = ? WHERE id = ? RETURNING id',
         Date.now(),
         conversationId,
       );
+      isForgotten = updated.length === 0;
     } else {
       this.#run(
         'DELETE FROM conversations WHERE id = ? AND last_message_at IS NULL',
         conversationId,
       );
     }
-    if (isCounted) return;
+    if (isCounted) return { isForgotten };
     this.#run(
       'UPDATE daily_messages SET count = count - 1 WHERE sub = ? AND day = ? AND count > 0',
       sub,
       day,
     );
+    return { isForgotten };
+  }
+
+  #findUser(userId) {
+    return this.#run('SELECT sub FROM users WHERE id = ?', userId)[0];
+  }
+
+  // RPC: страница списка для админа (FR-195, FR-196). Число чатов — в пределах срока хранения.
+  searchUsers({ query, cursor, retentionDays }) {
+    const after = parseCursor(cursor);
+    const found = this.#run(
+      `SELECT id, sub, name, email, last_login_at AS lastLoginAt FROM users
+       WHERE ? IS NULL OR (last_login_at, id) < (?, ?)
+       ORDER BY last_login_at DESC, id DESC`,
+      after?.id ?? null,
+      after?.lastLoginAt ?? null,
+      after?.id ?? null,
+    ).filter((user) => matchesQuery(user, query));
+    const users = found.slice(0, USERS_PER_PAGE).map((user) => {
+      const [{ count }] = this.#run(
+        'SELECT COUNT(*) AS count FROM conversations WHERE sub = ? AND last_message_at > ?',
+        user.sub,
+        Date.now() - retentionDays * DAY_MS,
+      );
+      return { ...user, conversationCount: count };
+    });
+    return { users, nextCursor: found.length > users.length ? cursorOf(users.at(-1)) : null };
+  }
+
+  // RPC: чаты пользователя, сначала последние (FR-197); null — пользователя нет.
+  listConversations({ userId, retentionDays }) {
+    const user = this.#findUser(userId);
+    if (!user) return null;
+    return this.#run(
+      `SELECT id, created_at AS startedAt, last_message_at AS lastMessageAt FROM conversations
+       WHERE sub = ? AND last_message_at > ? ORDER BY last_message_at DESC LIMIT ?`,
+      user.sub,
+      Date.now() - retentionDays * DAY_MS,
+      MAX_LISTED_CONVERSATIONS,
+    );
+  }
+
+  // RPC: есть ли у чата владелец-пользователь; чаты проверки после выпуска сюда не входят.
+  hasUserConversation(id) {
+    return (
+      this.#run('SELECT 1 FROM conversations JOIN users USING (sub) WHERE conversations.id = ?', id)
+        .length > 0
+    );
+  }
+
+  // RPC: начало удаления — сессии закрыты, новых сообщений не будет (FR-202).
+  beginUserRemoval(userId, selfSub) {
+    const user = this.#findUser(userId);
+    if (!user) return { status: 'not_found' };
+    if (user.sub === selfSub) return { status: 'self' };
+    this.#run('DELETE FROM sessions WHERE sub = ?', user.sub);
+    const rows = this.#run('SELECT id FROM conversations WHERE sub = ?', user.sub);
+    return { status: 'ok', conversationIds: rows.map(({ id }) => id) };
+  }
+
+  // RPC: конец удаления. Запись исчезает, только когда у пользователя не осталось чатов.
+  finishUserRemoval(userId, removedIds) {
+    return this.ctx.storage.transactionSync(() => {
+      for (const id of removedIds) this.forgetConversation(id);
+      const user = this.#findUser(userId);
+      if (!user) return { status: 'ok' };
+      const left = this.#run('SELECT 1 FROM conversations WHERE sub = ? LIMIT 1', user.sub);
+      if (left.length > 0) return { status: 'incomplete' };
+      for (const table of ['sessions', 'daily_messages', 'users']) {
+        this.#run(`DELETE FROM ${table} WHERE sub = ?`, user.sub);
+      }
+      return { status: 'ok' };
+    });
   }
 }

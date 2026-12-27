@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.0.0
+  version: 4.1.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -45,6 +45,9 @@ info:
     Версия 4.0.0 (docs/specs/google-login.md, ADR-0016), несовместимо: вход через Google. Новые операции
     `/auth/google/login`, `/auth/google/callback`, `/api/v1/auth/logout`, `/api/v1/me`; ответы 401 и 403,
     код 429 DAILY_LIMIT_REACHED с полем `resetAt`.
+
+    Версия 4.1.0 (docs/specs/user-chats.md), совместимо: админ ищет пользователей, читает и удаляет их
+    чаты, удаляет пользователя. Почта, имя и `sub` не передаются в адресах запросов (FR-206).
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -694,6 +697,237 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/admin/users/search:
+    post:
+      operationId: searchUsers
+      summary: Найти пользователей
+      description: |
+        Пользователи, у которых `query` входит в имя или почту без учёта регистра; без `query` — все
+        (FR-195, FR-196). Сначала те, кто входил позже. По 50 на странице, следующую открывает `cursor` из
+        `nextCursor`. POST, а не GET: адреса запросов Cloudflare может записать в журнал (FR-206).
+        Данные не меняются, `Idempotency-Key` не нужен. Тело — не больше 1024 байт.
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchUsersRequest'
+            examples:
+              byName:
+                value:
+                  query: ann
+      responses:
+        '200':
+          description: Страница списка.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+              examples:
+                one:
+                  value:
+                    users:
+                      - id: 0123456789abcdef0123456789abcdef
+                        name: Ann Example
+                        email: ann@example.com
+                        lastLoginAt: '2026-12-27T13:10:00.000Z'
+                        conversationCount: 2
+                        isSelf: false
+                    nextCursor: null
+        '400':
+          description: Тело не по контракту. Код `INVALID_JSON` или `VALIDATION_ERROR`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Тело больше 1024 байт. Код `PAYLOAD_TOO_LARGE`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: Тело не JSON. Код `UNSUPPORTED_MEDIA_TYPE`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/users/{userId}:
+    delete:
+      operationId: deleteUser
+      summary: Удалить пользователя и все его чаты
+      description: |
+        Закрывает сессии, удаляет чаты, затем почту, имя и счётчик сообщений без возможности восстановления
+        (FR-201, FR-202). Если часть чатов удалить не удалось — 500, пользователь остаётся в списке, повтор
+        доводит удаление до конца. Повтор после успеха — 404, поэтому `Idempotency-Key` не нужен (CON-07).
+        Удалённый может войти снова как новый (FR-203).
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: irreversible
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '204':
+          description: Пользователя и его чатов больше нет.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/InvalidUserId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: Это сам админ (FR-204). Код `CANNOT_DELETE_SELF`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/users/{userId}/conversations:
+    get:
+      operationId: getUserConversations
+      summary: Чаты пользователя
+      description: |
+        Чаты в пределах срока хранения, сначала с самым поздним сообщением (FR-197). Не больше 500, пагинации нет.
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Список чатов.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserConversations'
+              examples:
+                one:
+                  value:
+                    conversations:
+                      - id: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+                        startedAt: '2026-12-26T09:00:00.000Z'
+                        lastMessageAt: '2026-12-27T13:12:00.000Z'
+        '400':
+          $ref: '#/components/responses/InvalidUserId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/conversations/{conversationId}/messages:
+    get:
+      operationId: getUserConversationMessages
+      summary: Прочитать чат пользователя
+      description: |
+        Последние 100 пар, как у самого пользователя (FR-198). Чтение не меняет чат и срок хранения (FR-199).
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdPath'
+      responses:
+        '200':
+          description: История чата.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessages'
+              examples:
+                onePair:
+                  value:
+                    messages:
+                      - text: My name is Ann
+                        reply: Nice to meet you, Ann!
+                    truncated: false
+                    model: Llama 4 Scout
+        '400':
+          $ref: '#/components/responses/InvalidConversationId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/conversations/{conversationId}:
+    delete:
+      operationId: deleteUserConversation
+      summary: Удалить чат пользователя
+      description: |
+        Удаляет пары, сводку, факты и индекс поиска без возможности восстановления (FR-200). Повтор — 404,
+        поэтому `Idempotency-Key` не нужен (CON-07).
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: irreversible
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdPath'
+      responses:
+        '204':
+          description: Чата больше нет.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/InvalidConversationId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     session:
@@ -718,6 +952,13 @@ components:
         type: string
         const: no-store
   parameters:
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      description: Случайный идентификатор записи пользователя из `searchUsers`, не `sub` Google (FR-206).
+      schema:
+        $ref: '#/components/schemas/UserId'
     ConversationIdPath:
       name: conversationId
       in: path
@@ -769,6 +1010,24 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    InvalidUserId:
+      description: Неверный формат `userId`. Код `VALIDATION_ERROR`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UserNotFound:
+      description: Пользователя нет. Код `USER_NOT_FOUND`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     InvalidConversationId:
       description: Неверный формат `conversationId`. Код `VALIDATION_ERROR`.
       headers:
@@ -814,6 +1073,68 @@ components:
           type: [string, 'null']
           pattern: '^[0-9a-f]{64}$'
           description: Разговор с самым поздним сообщением; null, если разговоров нет.
+    UserId:
+      type: string
+      description: Идентификатор записи пользователя — 32 шестнадцатеричных символа в нижнем регистре.
+      pattern: '^[0-9a-f]{32}$'
+    SearchUsersRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Часть имени или почты. Пробелы по краям удаляет страница. Нет поля — весь список.
+        cursor:
+          type: string
+          description: Значение `nextCursor` прошлой страницы.
+          pattern: '^[0-9]{1,16}\.[0-9a-f]{32}$'
+    UserList:
+      type: object
+      additionalProperties: false
+      required: [users, nextCursor]
+      properties:
+        users:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, email, lastLoginAt, conversationCount, isSelf]
+            properties:
+              id: { type: string, pattern: '^[0-9a-f]{32}$' }
+              name:
+                type: [string, 'null']
+                description: Имя из аккаунта Google; null, если Google его не передал.
+              email: { type: string }
+              lastLoginAt: { type: string, format: date-time }
+              conversationCount:
+                type: integer
+                minimum: 0
+                description: Чаты в пределах срока хранения.
+              isSelf:
+                type: boolean
+                description: true у самого админа — удалить себя нельзя (FR-204).
+        nextCursor:
+          type: [string, 'null']
+          description: null, если пользователей больше нет.
+    UserConversations:
+      type: object
+      additionalProperties: false
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, startedAt, lastMessageAt]
+            properties:
+              id: { type: string, pattern: '^[0-9a-f]{64}$' }
+              startedAt: { type: string, format: date-time }
+              lastMessageAt: { type: string, format: date-time }
     # Схемы без $ref внутри: генератор Zod (scripts/generate-contracts.js) их не поддерживает,
     # поэтому формат идентификатора повторён в SendMessageRequest и SendMessageResponse.
     ConversationId:
@@ -1301,6 +1622,8 @@ components:
             - MODEL_BAD_OUTPUT
             - MODEL_UNAVAILABLE
             - CONVERSATION_NOT_FOUND
+            - USER_NOT_FOUND
+            - CANNOT_DELETE_SELF
             - UNAUTHENTICATED
             - FORBIDDEN
             - DAILY_LIMIT_REACHED

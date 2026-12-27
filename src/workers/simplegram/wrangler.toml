@@ -11,7 +11,7 @@ binding = "ASSETS"
 not_found_handling = "none"
 # Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём. Вход, чат и
 # админка — тоже: какую страницу отдать, зависит от сессии (FR-177, FR-187).
-run_worker_first = ["/", "/admin", "/api/*", "/auth/*"]
+run_worker_first = ["/", "/admin", "/admin/chats", "/api/*", "/auth/*"]
 
 [observability]
 enabled = true
