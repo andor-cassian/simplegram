@@ -32,7 +32,7 @@ function logExtraction(result, requestId, durationMs) {
   });
 }
 
-async function runExtraction(stub, message, askModel) {
+async function runExtraction(stub, message, { askModel, onFinished }) {
   const startedAt = Date.now();
   let result;
   try {
@@ -41,13 +41,14 @@ async function runExtraction(stub, message, askModel) {
     result = { status: 'failed', reason: 'error', errorName: error?.name };
   }
   logExtraction(result, message.requestId, Date.now() - startedAt);
+  await onFinished?.();
 }
 
 // message: { sequence, policy, prompts, requestId } — пара, по которой извлекать, и действующие
-// настройки. Возвращает true, если извлечение запущено.
-export function startFactsExtraction(c, stub, message, askModel) {
+// настройки. onFinished — учёт вызова после извлечения (FR-212). Возвращает true, если извлечение запущено.
+export function startFactsExtraction(c, stub, message, model) {
   const ctx = executionContext(c);
   if (!ctx) return false;
-  ctx.waitUntil(runExtraction(stub, message, askModel));
+  ctx.waitUntil(runExtraction(stub, message, model));
   return true;
 }

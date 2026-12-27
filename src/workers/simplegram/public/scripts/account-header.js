@@ -6,6 +6,7 @@ import { signOut } from './account-api.js';
 const ADMIN_PAGES = [
   { href: '/admin', label: texts.settings },
   { href: '/admin/chats', label: texts.userChats },
+  { href: '/admin/statistics', label: texts.statistics },
 ];
 const SVG = 'http://www.w3.org/2000/svg';
 const GEAR =

@@ -11,7 +11,7 @@ binding = "ASSETS"
 not_found_handling = "none"
 # Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём. Вход, чат и
 # админка — тоже: какую страницу отдать, зависит от сессии (FR-177, FR-187).
-run_worker_first = ["/", "/admin", "/admin/chats", "/api/*", "/auth/*"]
+run_worker_first = ["/", "/admin", "/admin/chats", "/admin/statistics", "/api/*", "/auth/*"]
 
 [observability]
 enabled = true
@@ -99,3 +99,12 @@ class_name = "Accounts"
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["Accounts"]
+
+# Статистика вызовов модели без текстов (docs/specs/statistics.md) — один Durable Object на весь чат.
+[[durable_objects.bindings]]
+name = "STATISTICS"
+class_name = "Statistics"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Statistics"]

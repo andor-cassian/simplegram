@@ -13,6 +13,7 @@ import { logEvent } from '../../../../../platform/logger.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { accountsStub } from '../../accounts/adapters/accounts-store.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
+import { statisticsStub } from '../../statistics/adapters/statistics-store.js';
 import { openConversation } from '../../web-chat/adapters/conversation-store.js';
 import { modelOrDefault } from '../../web-chat/adapters/models/all-models/model-list.js';
 import { deleteUserWithChats } from '../application/delete-user.js';
@@ -120,6 +121,7 @@ export async function deleteUser(c) {
     { userId, selfSub: c.get('user').sub },
     {
       accounts: accountsOf(c),
+      forgetStatistics: (sub) => statisticsStub(c.env.STATISTICS).forgetUser(sub),
       // Чат, который уже истёк, — не ошибка: remove отвечает not_found.
       removeConversation: (id) => openConversation(c.env.CONVERSATIONS, id).stub.remove(policy),
     },

@@ -6,6 +6,7 @@ import { setupSignOut, showUser } from '../account-header.js';
 import { applyTexts } from '../chat-view.js';
 import { setupLetteringToggle } from '../lettering.js';
 import { setupThemeToggle } from '../theme.js';
+import { createLoader, showOneOf } from './list-views.js';
 import { deleteChat, deleteUser, loadChat, loadUserChats, searchUsers } from './user-chats-api.js';
 import {
   confirmDeletion,
@@ -14,12 +15,12 @@ import {
   renderUser,
   renderUserChats,
   renderUsers,
-  setLoadState,
   setStatus,
-  showView,
 } from './user-chats-view.js';
 
 const byId = (id) => document.getElementById(id);
+const load = createLoader();
+const showView = (name, options) => showOneOf(['users', 'user', 'chat'], name, options);
 const NO_MESSAGES = { messages: [], truncated: false };
 
 let list = { query: '', users: [], nextCursor: null, isReady: false };
@@ -27,23 +28,6 @@ let openedUser = null;
 // null — список чатов ещё не загружен.
 let openedChats = null;
 let openedChat = null;
-// Номер последней загрузки: ответ, пришедший после перехода, отбрасывается.
-let lastLoad = 0;
-
-// Загрузка вида. Возвращает результат или null, если он уже не нужен или показана ошибка.
-async function load(view, request) {
-  lastLoad += 1;
-  const current = lastLoad;
-  setLoadState(view, 'loading');
-  const result = await request();
-  if (current !== lastLoad) {
-    setLoadState(view, 'ready');
-    return null;
-  }
-  if (result.status === 'denied') window.location.replace('/');
-  setLoadState(view, result.status === 'failed' ? 'failed' : 'ready');
-  return ['ok', 'notFound'].includes(result.status) ? result : null;
-}
 
 const showList = () => renderUsers(list, texts, openUser);
 
