@@ -6,7 +6,8 @@
 // system — системный промпт; затем блоки контекста — закреплённые факты и сводка —
 // каждый сообщением user в своём теге и ответом assistant «Noted.»; пары окна — сообщениями user
 // и assistant; новый вопрос последним. Пустой блок пропускается вместе со своим «Noted.».
-// Ответ ассистента передаётся тем же JSON {"reply": …}, что модель вернула, чтобы не сбивать формат.
+// Ответ ассистента передаётся JSON по схеме шага: {"reply": …} без инструмента и
+// {"action": "reply", "reply": …} с ним (FR-176) — иначе модель повторяет чужой формат.
 // Этап 10 (ADR-0012): блока «Из памяти» нет — результаты search_history добавляет агентный цикл.
 //
 // Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
@@ -41,7 +42,11 @@ export const escapeTags = (text) => text.replace(CLOSING_TAG, '<\\/$1');
 export const tagged = (tag, text) => `<${tag}>\n${escapeTags(text)}\n</${tag}>`;
 
 const summaryContent = (summary) => tagged(CONTEXT_TAG.summary, summary);
+const REPLY_START = '{"reply":';
+const STEP_REPLY_START = '{"action":"reply","reply":';
 const replyContent = (reply) => JSON.stringify({ reply });
+const toStepReply = (content) =>
+  content.startsWith(REPLY_START) ? STEP_REPLY_START + content.slice(REPLY_START.length) : content;
 
 const contextMessages = (content) =>
   content
@@ -67,6 +72,13 @@ export function buildReplyMessages({ systemPrompt, pinned, summary, window, ques
   ];
 }
 
+// Прежние ответы в форме AgentStep — для шага с инструментом (FR-176). Без поля action
+// в них модель чаще выбирала поиск и на обычных вопросах (AUD-2026-024).
+export const withStepReplies = (messages) =>
+  messages.map((message) =>
+    message.role === 'assistant' ? { ...message, content: toStepReply(message.content) } : message,
+  );
+
 // Токены готового промпта по его сообщениям с теми же накладными (FR-43). С оценкой
 // «байты / 1,5» вместо токенизатора — грубая оценка промпта ответа для сравнения (FR-73).
 export const messagesTokens = (countTokens, messages) =>
@@ -79,9 +91,16 @@ export const messagesTokens = (countTokens, messages) =>
 export const messageTokens = (countTokens, content) =>
   countTokens(content) + TOKEN_OVERHEAD.message;
 
-// Токены пары окна в том виде, в каком она попадает в промпт (FR-46).
+// Токены пары окна в том виде, в каком она попадает в промпт (FR-46), без поля action:
+// его добавляет withStepReplyTokens.
 export const pairTokens = (countTokens, { text, reply }) =>
   messageTokens(countTokens, text) + messageTokens(countTokens, replyContent(reply));
+
+// Окно с длинами пар на шаге с инструментом: у каждого ответа есть ещё поле action (FR-176).
+export function withStepReplyTokens(countTokens, window) {
+  const extra = countTokens(STEP_REPLY_START) - countTokens(REPLY_START);
+  return window.map((pair) => ({ ...pair, tokens: pair.tokens + extra }));
+}
 
 // Токены блока контекста вместе с ответом «Noted.»; пустой блок в промпт не попадает.
 export const contextTokens = (countTokens, content) =>

@@ -1,6 +1,7 @@
 // Агентный цикл в сценарии ответа (FR-110…FR-117, ADR-0012). Модель и поиск подменяются.
 
 import { describe, expect, it, vi } from 'vitest';
+import { TOKEN_OVERHEAD, messagesTokens } from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { ANSWER_DEADLINE_MS, SEARCH_DEADLINE_MS } from './agent-loop.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
@@ -33,10 +34,10 @@ function scriptedModel(outputs) {
   });
 }
 
-const run = (askModel, extra = {}) =>
+const run = (askModel, { memory, ...extra } = {}) =>
   replyInConversation(
     // Есть пары вне окна, поэтому инструмент доступен (FR-133).
-    { summary: '', window: [], hasOlderPairs: true, facts: extra.facts ?? [] },
+    memory ?? { summary: '', window: [], hasOlderPairs: true, facts: extra.facts ?? [] },
     'What was my project?',
     {
       askModel,
@@ -108,6 +109,53 @@ describe('agent loop: search and answer (AC-122, AC-123)', () => {
 
     expect(result.reply).toBe('Bluebird.');
     expect(result.agent.toolCalls).toBe(1);
+  });
+});
+
+describe('agent loop: earlier replies follow the schema of the step (AC-194, FR-176)', () => {
+  const memory = {
+    summary: 'Ann has a project.',
+    window: [{ text: 'Hi', reply: 'He said {"reply":"x"}', tokens: 30 }],
+    hasOlderPairs: true,
+    facts: [],
+  };
+  const PLAIN = '{"reply":"He said {\\"reply\\":\\"x\\"}"}';
+  const WITH_ACTION = '{"action":"reply","reply":"He said {\\"reply\\":\\"x\\"}"}';
+  const assistants = (request) =>
+    request.messages.filter(({ role }) => role === 'assistant').map(({ content }) => content);
+
+  it('AC-194 adds action to earlier replies on the step with the tool, not on the last one', async () => {
+    const askModel = scriptedModel([search('project'), { reply: 'Bluebird.' }]);
+
+    await run(askModel, { memory, policy: { ...POLICY, historySearches: 1 } });
+
+    expect(call(askModel, 0).withTool).toBe(true);
+    expect(assistants(call(askModel, 0))).toEqual(['Noted.', WITH_ACTION]);
+    expect(call(askModel, 1).withTool).toBe(false);
+    expect(assistants(call(askModel, 1))).toEqual([
+      'Noted.',
+      PLAIN,
+      '{"action":"search_history","query":"project"}',
+    ]);
+  });
+
+  it('AC-194 counts the action field in the prompt tokens (FR-43)', async () => {
+    const askModel = scriptedModel([{ action: 'reply', reply: 'Hi.' }]);
+    const content = 'Hi'.length + PLAIN.length + 2 * TOKEN_OVERHEAD.message;
+    const window = [{ ...memory.window[0], tokens: content }];
+
+    const result = await run(askModel, { memory: { ...memory, window } });
+
+    const { messages } = call(askModel, 0);
+    expect(result.promptTokens).toBe(messagesTokens(TOKENIZER.count, messages));
+  });
+
+  it('AC-194 keeps earlier replies as they are when the search is off', async () => {
+    const askModel = scriptedModel([{ reply: 'Hi.' }]);
+
+    await run(askModel, { memory, policy: { ...POLICY, historySearches: 0 } });
+
+    expect(assistants(call(askModel, 0))).toEqual(['Noted.', PLAIN]);
   });
 });
 

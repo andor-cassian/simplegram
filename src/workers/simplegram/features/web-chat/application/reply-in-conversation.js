@@ -20,6 +20,7 @@ import {
   pairTokens,
   replyPromptTokens,
   summaryTokens,
+  withStepReplyTokens,
 } from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { assertValidMessageText, normalizeMessageText } from '../domain/message-text.js';
@@ -103,7 +104,13 @@ function planPrompt({ stored, pinned, question, hasHidden }, deps) {
   const planDeps = hasHidden ? deps : withoutTool(deps);
   const fixed = fixedParts({ pinned, question }, planDeps);
   const recallTokens = toolEnabled(planDeps) ? planDeps.policy.recallTokens : 0;
-  const window = newestFittingPairs({ ...fixed, ...stored, recallTokens }, deps.policy);
+  const inPrompt = toolEnabled(planDeps)
+    ? withStepReplyTokens(deps.tokenizer.count, stored.window)
+    : stored.window;
+  const window = newestFittingPairs(
+    { ...fixed, ...stored, window: inPrompt, recallTokens },
+    deps.policy,
+  );
   if (!hasHidden && window.length < stored.window.length) {
     return planPrompt({ stored, pinned, question, hasHidden: true }, deps);
   }
