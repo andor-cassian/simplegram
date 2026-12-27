@@ -8,6 +8,7 @@ import {
   CONTEXT_WRAPPER_TOKENS,
   TOKEN_OVERHEAD,
   messageTokens,
+  withStepReplies,
 } from '../domain/conversation-context.js';
 import {
   SEARCH_RESULT,
@@ -149,12 +150,13 @@ const toolAllowedNow = (loop, elapsedMs) =>
   elapsedMs <= SEARCH_DEADLINE_MS &&
   loop.budgetLeft >= MIN_SEARCH_TOKENS;
 
-// Сообщения шага: системный промпт с описанием инструмента или с указанием последнего шага.
+// Сообщения шага: системный промпт с описанием инструмента или с указанием последнего шага;
+// прежние ответы — в форме схемы этого шага (FR-176).
 function stepMessages(loop, toolAllowed, deps) {
   const addition = toolAllowed ? deps.toolPrompt : loop.calls.length > 0 ? deps.finalPrompt : '';
   return [
     { role: 'system', content: joinPrompts(loop.system, addition) },
-    ...loop.rest,
+    ...(toolAllowed ? withStepReplies(loop.rest) : loop.rest),
     ...loop.steps,
   ];
 }
