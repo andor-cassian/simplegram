@@ -1,6 +1,6 @@
 # Архитектура simplegram
 
-Состояние на 2026-12-27: чат с памятью и выбором модели ответа, закреплёнными фактами, агентным циклом с инструментом `search_history` и сжатием памяти в фоне; админка параметров и промптов. Решения: `docs/adr/`, спецификации: `docs/specs/`. Модель, промпты, лимиты и сборка контекста: `docs/AI.md`.
+Состояние на 2026-12-27: чат с памятью и выбором модели ответа, закреплёнными фактами, агентным циклом с инструментом `search_history` и сжатием памяти в фоне; вход через Google; админка параметров и промптов, чатов пользователей и статистики вызовов модели. Решения: `docs/adr/`, спецификации: `docs/specs/`. Модель, промпты, лимиты и сборка контекста: `docs/AI.md`.
 
 Три уровня C4 идут от общего к частному: кто пользуется системой, из каких частей она состоит, что внутри двух главных частей. Диаграммы нарисованы обычным `flowchart` Mermaid с обозначениями C4: встроенные `C4Context` и `C4Container` кладут подписи поверх блоков и не управляют раскладкой.
 
@@ -174,10 +174,12 @@ flowchart TB
     domain["<b>Правила памяти</b><br/>domain/: conversation-context.js, memory-policy.js,<br/>pinned-facts.js, memory-facts.js, memory-recall.js, message-text.js<br/>сборка сообщений, бюджеты, отбор фактов и найденного"]:::comp
     prompts["<b>Описание инструмента</b><br/>adapters/tool-prompts.js"]:::comp
     tables[("<b>Таблицы разговора</b><br/>adapters/conversation-tables.js, SQLite<br/>state, pairs, facts, memory_index (FTS5)")]:::comp
+    calls["<b>Учёт вызовов модели</b><br/>adapters/model-call-log.js, model-call-texts.js<br/>statistics/adapters/call-recorder.js<br/>тексты — в таблицу model_calls,<br/>числа — в статистику"]:::comp
   end
 
   ai["<b>Workers AI</b>"]:::ext
   settings[("<b>Настройки</b><br/>Durable Object")]:::box
+  statistics[("<b>Статистика</b><br/>Durable Object")]:::box
 
   worker -- "sendMessage, extractFacts,<br/>getHistory, remove" --> object
   alarm -.-> object
@@ -193,6 +195,9 @@ flowchart TB
   extract -. "факты" .-> ai
   compress -. "сводка" .-> ai
   object -. "настройки для сжатия" .-> settings
+  object -. "после ответа и сжатия" .-> calls
+  calls -.-> tables
+  calls -. "числа сжатия [RPC]" .-> statistics
 
   classDef box fill:#2a6fb5,color:#fff,stroke:#1b4f86
   classDef comp fill:#cfe3f7,color:#0b2b4a,stroke:#2a6fb5
