@@ -20,3 +20,9 @@ test('админка закрыта от поисковиков (FR-29)', async 
 
   expect(response.headers()['x-robots-tag']).toBe('noindex, nofollow');
 });
+
+test('чат и админка не остаются в кэше браузера после выхода (FR-182)', async ({ request }) => {
+  for (const path of ['/', '/admin']) {
+    expect((await request.get(path)).headers()['cache-control']).toBe('no-store');
+  }
+});

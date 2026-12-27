@@ -7,7 +7,7 @@
 import { env } from 'cloudflare:workers';
 import { createExecutionContext, reset, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../workers/simplegram/index.js';
+import { signedInApp as app } from '../support/session.js';
 import { tokenAccuracySchema } from '../../contracts/generated/simplegram.js';
 import { API, nextIp, scriptedAi } from './support/api.js';
 

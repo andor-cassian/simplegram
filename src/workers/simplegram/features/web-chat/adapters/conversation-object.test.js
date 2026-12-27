@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../../index.js';
+import { signedInApp as app } from '../../../../../tests/support/session.js';
 
 let ipCounter = 0;
 const fakeAi = (reply = 'ok') => ({

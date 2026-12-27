@@ -20,16 +20,6 @@
   font-weight: 600;
 }
 
-.admin__warning {
-  margin: 0;
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-danger);
-  border-radius: var(--radius-s);
-  background-color: var(--color-surface);
-  color: var(--color-danger);
-  font-size: var(--font-size-s);
-}
-
 .admin__loading,
 .admin__empty,
 .admin__cost {

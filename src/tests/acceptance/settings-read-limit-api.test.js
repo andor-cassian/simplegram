@@ -4,7 +4,7 @@
 import { env } from 'cloudflare:workers';
 import { reset } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../workers/simplegram/index.js';
+import { signedInApp as app, waitForWholeWindow } from '../support/session.js';
 import { API, expectProblem, nextIp, post, scriptedAi } from './support/api.js';
 import { ADMIN_SETTINGS, saveSettings } from './support/admin.js';
 
@@ -17,6 +17,7 @@ const read = (url, ip, bindings = env) =>
 
 // Чтения по кругу по всем трём адресам: счётчик у них общий.
 async function exhaustReads(ip) {
+  await waitForWholeWindow();
   const statuses = [];
   for (let count = 0; count < READS_PER_MINUTE; count += 1) {
     statuses.push((await read(READ_URLS[count % READ_URLS.length], ip)).status);
@@ -29,7 +30,7 @@ afterEach(async () => {
   await reset();
 });
 
-describe('FR-126. Чтение настроек ограничено по частоте', () => {
+describe('FR-126. Чтение настроек ограничено по частоте', { timeout: 30_000 }, () => {
   it('AC-141 после 60 чтений за минуту все три адреса отвечают 429, другой IP читает', async () => {
     const ip = nextIp();
     expect(new Set(await exhaustReads(ip))).toEqual(new Set([200]));

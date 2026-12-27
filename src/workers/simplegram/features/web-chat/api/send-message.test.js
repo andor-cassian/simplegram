@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../../index.js';
+import { signedInApp as app } from '../../../../../tests/support/session.js';
 import { MAX_BODY_BYTES } from './send-message.js';
 import {
   problemSchema,

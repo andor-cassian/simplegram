@@ -16,7 +16,7 @@ export function isSendable(text, max = DEFAULT_LIMITS.maxMessageLength) {
 // createKey выдаёт Idempotency-Key сообщения: один на сообщение, тот же при Retry (CON-07).
 export function createChatState(onChange, createKey = () => crypto.randomUUID()) {
   let messages = [];
-  const view = { status: 'ready', truncated: false, deleteFailed: false };
+  const view = { status: 'ready', truncated: false };
   // Номера не начинаются заново после New chat: ответ на сообщение прежнего разговора,
   // пришедший позже, не попадёт в новую ленту.
   let nextId = 1;
@@ -37,7 +37,7 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
       const id = nextId++;
       const message = { id, text: text.trim(), status: 'sending', reply: null, failure: null };
       messages.push({ ...message, idempotencyKey: createKey() });
-      setView({ deleteFailed: false });
+      notify();
       return id;
     },
     // Сохранённые пары встают перед сообщениями, отправленными во время загрузки.
@@ -50,11 +50,9 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
     },
     reset() {
       messages = [];
-      setView({ status: 'ready', truncated: false, deleteFailed: false });
+      setView({ status: 'ready', truncated: false });
     },
     setStatus: (status) => setView({ status }),
-    refresh: notify,
-    markDeleteFailed: () => setView({ deleteFailed: true }),
     markSending: (id) => update(id, { status: 'sending', failure: null, failureDetail: undefined }),
     markSent: (id, reply, model) =>
       update(id, { status: 'sent', reply, model, failure: null, failureDetail: undefined }),
@@ -63,5 +61,8 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
     has: (id) => find(id) !== undefined,
     getText: (id) => find(id).text,
     getKey: (id) => find(id).idempotencyKey,
+    // Тексты, которые не ушли по этой причине: их нужно сохранить до повторного входа (AC-202).
+    textsFailedBy: (reason) =>
+      messages.filter(({ failure }) => failure === reason).map(({ text }) => text),
   };
 }

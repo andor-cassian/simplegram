@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "wrangler dev --config src/workers/simplegram/wrangler.toml",
+    "dev": "node scripts/local-server.js --with-model",
+    "dev:offline": "node scripts/local-server.js",
     "deploy": "wrangler deploy --config src/workers/simplegram/wrangler.toml",
     "generate:contracts": "node scripts/generate-contracts.js",
     "lint": "eslint . && stylelint \"src/**/*.css\" && prettier --check .",

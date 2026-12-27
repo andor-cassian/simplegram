@@ -10,6 +10,7 @@ import compactPrompt from '../../prompts/web-chat/all-models/compact.md';
 import extractPrompt from '../../prompts/web-chat/all-models/extract-facts.md';
 import summarizePrompt from '../../prompts/web-chat/all-models/summarize.md';
 import systemPrompt from '../../prompts/web-chat/llama-4-scout/system.md';
+import { waitForWholeWindow } from '../support/session.js';
 import { adminSettingsSchema, publicSettingsSchema } from '../../contracts/generated/simplegram.js';
 import {
   DAY_MS,
@@ -186,6 +187,7 @@ describe('US-09. Параметры меняются без выпуска', () 
 
   it('AC-50 одиннадцатое сохранение за минуту с одного IP получает 429', async () => {
     const ip = nextIp();
+    await waitForWholeWindow(3000);
     for (let saved = 1; saved <= 10; saved += 1) {
       const response = await saveSettings(
         { values: { windowMaxTokens: 4000 - (saved % 2) } },

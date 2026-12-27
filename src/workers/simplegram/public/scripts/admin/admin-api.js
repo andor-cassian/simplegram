@@ -4,6 +4,7 @@
 const SETTINGS_URL = '/api/v1/admin/settings';
 const TOKEN_ACCURACY_URL = '/api/v1/admin/token-accuracy';
 const TIMEOUT_MS = 15_000;
+const DENIED = new Set([401, 403]);
 
 async function call(options, url = SETTINGS_URL) {
   try {
@@ -27,16 +28,23 @@ async function readJson(response) {
   }
 }
 
-// { ok: true, state } | { ok: false }.
+// { ok: true, state } | { ok: false, isDenied } — isDenied: сессии или прав админа больше нет.
 export async function loadAdminSettings() {
   const response = await call({});
+  if (DENIED.has(response?.status)) return { ok: false, isDenied: true };
   const state = response?.ok ? await readJson(response) : null;
   return state ? { ok: true, state } : { ok: false };
 }
 
-const REASON_BY_STATUS = { 400: 'invalid', 409: 'conflict', 429: 'rateLimited' };
+const REASON_BY_STATUS = {
+  400: 'invalid',
+  401: 'signedOut',
+  403: 'signedOut',
+  409: 'conflict',
+  429: 'rateLimited',
+};
 
-// { ok: true, state } | { ok: false, reason: 'invalid' | 'conflict' | 'rateLimited' | 'failed', field?, detail? }.
+// { ok: true, state } | { ok: false, reason: 'invalid' | 'signedOut' | 'conflict' | 'rateLimited' | 'failed', field?, detail? }.
 export async function saveAdminSettings(body) {
   const response = await call({
     method: 'PUT',

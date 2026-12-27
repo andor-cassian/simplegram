@@ -4,7 +4,7 @@
 // между тестами само не очищается: тестовый файл вызывает reset() из cloudflare:test после каждого теста.
 
 import { env } from 'cloudflare:workers';
-import { app } from '../../../workers/simplegram/index.js';
+import { signedInApp as app } from '../../support/session.js';
 import { API, nextIp } from './api.js';
 
 export const ADMIN_SETTINGS = `${API}/admin/settings`;

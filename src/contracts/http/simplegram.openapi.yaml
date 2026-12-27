@@ -1,20 +1,21 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 3.7.0
+  version: 4.0.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
-    Входа нет: чат публичный, частота сообщений ограничена по IP-адресу (ADR-0002).
-    Доступ к разговору даёт знание его идентификатора `conversationId`: 64 случайных
-    шестнадцатеричных символа, выдаёт сервер, подобрать нельзя (FR-16).
+    Вход через Google (docs/specs/google-login.md, ADR-0016): все операции `/api/v1/*`, кроме
+    `GET /api/v1/settings`, требуют сессию. У разговора есть владелец, его проверяет сервер (FR-183);
+    идентификатор `conversationId` — 64 случайных шестнадцатеричных символа (FR-16).
+    Изменяющий запрос с заголовком `Origin` другого сайта — 403 FORBIDDEN (AC-213).
     Разговор хранится не дольше 7 дней после последнего сообщения (NFR-04).
     Текст сообщений, ответов и идентификатор разговора не журналируются (FR-27).
 
     Этап 4 (docs/specs/admin.md, ADR-0006): параметры памяти, лимиты, параметры модели и промпты
     задаются в админке (`/api/v1/admin/settings`) и действуют со следующего сообщения (FR-36).
     Числа в описаниях ниже — значения по умолчанию; действующие значения отдаёт `/api/v1/settings`.
-    Операции админки пока без аутентификации — решение инженера до ДЗ 3, раздел 3 (Cloudflare Access).
+    Операции админки доступны только админу (FR-187).
 
     Этап 5 (docs/specs/tokens.md, ADR-0007): параметры памяти и длина сообщения задаются в токенах
     модели Llama 4 Scout; сервер считает их токенизатором той же модели (FR-42). Версия 3.0.0:
@@ -40,10 +41,127 @@ info:
     Версия 3.7.0 (docs/specs/reply-model.md, ADR-0015), совместимо: выбор модели ответа. Поле `model` в ответе
     на сообщение и в истории; `activeModel`, `models` и `replyModels` в настройках админки, в запросе сохранения
     `activeModel` и `models` необязательны. `values` и `prompts` — общие параметры и настройки Llama 4 Scout.
+
+    Версия 4.0.0 (docs/specs/google-login.md, ADR-0016), несовместимо: вход через Google. Новые операции
+    `/auth/google/login`, `/auth/google/callback`, `/api/v1/auth/logout`, `/api/v1/me`; ответы 401 и 403,
+    код 429 DAILY_LIMIT_REACHED с полем `resetAt`.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
 paths:
+  /auth/google/login:
+    get:
+      operationId: startGoogleLogin
+      summary: Начать вход через Google
+      description: |
+        Ставит cookie `__Host-login` на 10 минут (state, nonce, проверочный код PKCE) и перенаправляет на
+        страницу входа Google со scope `openid email profile` (FR-178). Если вход не настроен,
+        перенаправляет на `/?login=unavailable`. Модель не вызывается.
+      x-side-effects: none
+      security: []
+      responses:
+        '302':
+          description: На страницу Google или на `/?login=unavailable`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Location:
+              schema:
+                type: string
+  /auth/google/callback:
+    get:
+      operationId: finishGoogleLogin
+      summary: Адрес возврата от Google
+      description: |
+        Проверяет `state`, обменивает код на ID token (тайм-аут 10 с), проверяет подпись, `iss`, `aud`, `exp`,
+        `nonce` и `email_verified` (FR-178), создаёт сессию на 7 дней (FR-181) и перенаправляет на `/`.
+        Ответ всегда 302: при неудаче — `/?login=<причина>` без сессии. Причины: `cancelled` — пользователь
+        отказался; `failed` — ответ не прошёл проверку; `unavailable` — Google или хранилище не отвечает либо
+        больше 20 возвратов за 60 с с одного IP-адреса.
+      x-side-effects: write
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '302':
+          description: На `/` с cookie `__Host-session` или на `/?login=<причина>`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Location:
+              schema:
+                type: string
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Выйти
+      description: |
+        Удаляет сессию на сервере и cookie (FR-182). Повтор даёт 401, результат тот же, поэтому
+        `Idempotency-Key` не нужен (CON-07). Тело не требуется. Служебному ключу недоступно.
+      x-side-effects: write
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Сессии больше нет.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me:
+    get:
+      operationId: getCurrentUser
+      summary: Кто вошёл и какой чат открыть
+      description: |
+        Имя, почта, роль и разговор с самым поздним сообщением (FR-184). Роль считается при каждом
+        запросе (FR-186). Служебному ключу недоступно. Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Текущий пользователь.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+              examples:
+                user:
+                  value:
+                    name: Ann Example
+                    email: ann@example.com
+                    role: user
+                    conversationId: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/messages:
     post:
       operationId: sendMessage
@@ -73,13 +191,17 @@ paths:
 
         Лимиты (CON-08):
         - размер тела запроса не более 8192 байт;
-        - не более 10 запросов за 60 с с одного IP-адреса, проверка до разбора тела (FR-13);
+        - не более 10 запросов за 60 с от одного пользователя, проверка до разбора тела (FR-13, FR-189);
+        - не более 30 сообщений в сутки (с 00:00 UTC) от одного пользователя; на админа и служебный ключ
+          не действует, повтор с тем же `Idempotency-Key` и ответ с ошибкой не считаются (FR-189);
         - весь промпт ответа не длиннее бюджета `promptBudgetTokens`, по умолчанию 8000 токенов (FR-44);
         - сервер ждёт фолд или компактинг не дольше 15 с и ответ не дольше 20 с,
           рекомендуемый тайм-аут клиента 45 с (NFR-11);
         - ответ модели не длиннее 400 токенов, поле `reply` не длиннее 4000 символов.
       x-side-effects: write
-      security: []
+      security:
+        - session: []
+        - checkToken: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -141,9 +263,13 @@ paths:
                     status: 400
                     detail: 'Message is too long for the assistant: about 1200 tokens, the limit is 400. Please shorten it.'
                     code: VALIDATION_ERROR
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           description: |
-            Разговора с этим `conversationId` нет: удалён, истёк или не существовал. Код `CONVERSATION_NOT_FOUND`.
+            Разговора с этим `conversationId` нет: удалён, истёк, чужой или не существовал. Код `CONVERSATION_NOT_FOUND`.
             Модель не вызывается. Клиент забывает идентификатор и может отправить сообщение без него (FR-24).
           headers:
             X-Request-Id:
@@ -172,7 +298,9 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '429':
           description: |
-            Больше 10 запросов за 60 с с этого IP-адреса. Код `RATE_LIMITED`. Модель не вызывается.
+            Модель не вызывается.
+            - `RATE_LIMITED`: больше 10 запросов за 60 с от этого пользователя;
+            - `DAILY_LIMIT_REACHED`: 30 сообщений за сутки уже отправлены, `resetAt` — время сброса.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -223,7 +351,8 @@ paths:
         `truncated` равно `true` (NFR-12). Ограничения частоты нет, модель не вызывается (ADR-0002).
         Ответ не кэшируется: `Cache-Control: no-store`.
       x-side-effects: none
-      security: []
+      security:
+        - session: []
       parameters:
         - $ref: '#/components/parameters/ConversationIdPath'
       responses:
@@ -250,6 +379,10 @@ paths:
                     model: Llama 4 Scout
         '400':
           $ref: '#/components/responses/InvalidConversationId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
         '500':
@@ -263,7 +396,9 @@ paths:
         Повторный вызов возвращает 404 — результат тот же, поэтому `Idempotency-Key` не нужен (CON-07).
         Ограничения частоты нет, модель не вызывается (ADR-0002).
       x-side-effects: irreversible
-      security: []
+      security:
+        - session: []
+        - checkToken: []
       parameters:
         - $ref: '#/components/parameters/ConversationIdPath'
       responses:
@@ -274,6 +409,10 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
         '400':
           $ref: '#/components/responses/InvalidConversationId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
         '500':
@@ -330,9 +469,10 @@ paths:
         (FR-29…FR-34, FR-38). Модель не вызывается. Частота ограничена: 60 чтений за 60 с с одного
         IP-адреса, счётчик общий для трёх операций чтения настроек (FR-126).
 
-        Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
+        Доступно только админу (FR-187).
       x-side-effects: none
-      security: []
+      security:
+        - session: []
       responses:
         '200':
           description: Настройки.
@@ -345,6 +485,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminSettings'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/SettingsReadRateLimited'
         '500':
@@ -380,9 +524,10 @@ paths:
         Лимиты (CON-08): тело не больше 16 384 байт; не больше 10 сохранений за 60 с с одного IP-адреса
         (FR-39), проверка до разбора тела.
 
-        Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
+        Доступно только админу (FR-187).
       x-side-effects: write
-      security: []
+      security:
+        - session: []
       requestBody:
         required: true
         content:
@@ -423,6 +568,10 @@ paths:
                     detail: Prompt budget must be at least 5265 tokens.
                     code: VALIDATION_ERROR
                     field: values.promptBudgetTokens
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: |
             Настройки уже сохранены в другом месте после версии `version`. Код `SETTINGS_CONFLICT`.
@@ -491,9 +640,10 @@ paths:
 
         Модель не вызывается, пагинации нет (не больше 100 образцов). Частота ограничена: 60 чтений за
         60 с с одного IP-адреса, счётчик общий для трёх операций чтения настроек (FR-126).
-        Аутентификации нет (решение инженера 2026-12-10, риск принят до ДЗ 3, раздел 3).
+        Доступно только админу (FR-187).
       x-side-effects: none
-      security: []
+      security:
+        - session: []
       responses:
         '200':
           description: Сводка. Без образцов — `samples` 0, отношения и время — null.
@@ -527,6 +677,10 @@ paths:
                     driftWarningPercent: 3
                     withinThreshold: 0
                     updatedAt: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/SettingsReadRateLimited'
         '500':
@@ -541,6 +695,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: Сессия на 7 дней после входа через Google (FR-181). Сервер хранит только SHA-256 значения.
+    checkToken:
+      type: http
+      scheme: bearer
+      description: |
+        Служебный ключ `CHECK_TOKEN` для проверки чата после выпуска (FR-190): отправка сообщения и удаление
+        созданного им разговора. Остальные операции — 403, чужие разговоры — 404.
   headers:
     X-Request-Id:
       description: Идентификатор запроса для поиска в журналах и трассировках.
@@ -567,6 +733,26 @@ components:
       schema:
         $ref: '#/components/schemas/IdempotencyKey'
   responses:
+    Unauthenticated:
+      description: Нет сессии, она истекла или служебный ключ неверный. Код `UNAUTHENTICATED`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: |
+        Прав нет: операция админки без роли админа, операция недоступна служебному ключу либо изменяющий
+        запрос пришёл с другого сайта (`Origin`). Код `FORBIDDEN`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     SettingsReadRateLimited:
       description: |
         Больше 60 чтений настроек за 60 с с этого IP-адреса. Код `RATE_LIMITED` (FR-126).
@@ -611,6 +797,23 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [name, email, role, conversationId]
+      properties:
+        name:
+          type: [string, 'null']
+          description: Имя из аккаунта Google; null, если Google его не передал.
+        email:
+          type: string
+        role:
+          type: string
+          enum: [user, admin]
+        conversationId:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: Разговор с самым поздним сообщением; null, если разговоров нет.
     # Схемы без $ref внутри: генератор Zod (scripts/generate-contracts.js) их не поддерживает,
     # поэтому формат идентификатора повторён в SendMessageRequest и SendMessageResponse.
     ConversationId:
@@ -1082,6 +1285,10 @@ components:
         field:
           type: string
           description: Для VALIDATION_ERROR операции updateAdminSettings — первое неверное поле.
+        resetAt:
+          type: string
+          format: date-time
+          description: Для DAILY_LIMIT_REACHED — когда лимит сбросится.
         code:
           type: string
           enum:
@@ -1094,5 +1301,8 @@ components:
             - MODEL_BAD_OUTPUT
             - MODEL_UNAVAILABLE
             - CONVERSATION_NOT_FOUND
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - DAILY_LIMIT_REACHED
             - SETTINGS_CONFLICT
             - SETTINGS_UNAVAILABLE

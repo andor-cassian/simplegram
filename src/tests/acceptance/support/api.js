@@ -12,7 +12,7 @@ import {
   waitOnExecutionContext,
 } from 'cloudflare:test';
 import { expect, vi } from 'vitest';
-import { app } from '../../../workers/simplegram/index.js';
+import { signedInApp as app } from '../../support/session.js';
 import { problemSchema } from '../../../contracts/generated/simplegram.js';
 
 export const API = 'http://localhost/api/v1';

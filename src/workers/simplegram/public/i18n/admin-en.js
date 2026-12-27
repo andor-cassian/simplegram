@@ -12,8 +12,8 @@ export const adminEn = {
   retry: en.retry,
   title: 'admin',
   backToChat: 'Back to chat',
-  openWarning:
-    'This page is not protected yet: anyone with the link can change these settings. Every change is logged.',
+  signedOut:
+    'Your session or admin access has ended. Copy your changes, then sign in again in another tab and press Save.',
   loading: 'Loading settings…',
   loadFailed: "Couldn't load settings.",
   groupReplyModel: 'Reply model',

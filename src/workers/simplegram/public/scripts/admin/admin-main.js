@@ -1,6 +1,8 @@
 // Страница админки (docs/specs/admin.md): загрузка, сохранение, сброс, журнал, оценка стоимости.
 
 import { adminEn as texts } from '../../i18n/admin-en.js';
+import { loadUser } from '../account-api.js';
+import { setupSignOut, showUser } from '../account-header.js';
 import { applyTexts } from '../chat-view.js';
 import { setupLetteringToggle } from '../lettering.js';
 import { setupThemeToggle } from '../theme.js';
@@ -60,6 +62,7 @@ let isSaving = false;
 
 const SAVE_TEXT_BY_REASON = {
   conflict: 'conflict',
+  signedOut: 'signedOut',
   rateLimited: 'rateLimited',
   invalid: 'invalid',
   failed: 'saveFailed',
@@ -131,6 +134,10 @@ async function load() {
   elements.loading.hidden = false;
   elements.loadError.hidden = true;
   const result = await loadAdminSettings();
+  if (result.isDenied) {
+    window.location.replace('/');
+    return;
+  }
   if (result.ok) showState(result.state);
   showLoaded(result.ok);
   setStatus('');
@@ -194,6 +201,7 @@ function restoreDefaults() {
 applyTexts(document, texts);
 setupThemeToggle(byId('theme-toggle'), texts);
 setupLetteringToggle(byId('lettering-toggle'), texts);
+setupSignOut();
 buildForm(elements.form, texts, { onReset: resetPrompt });
 setSaving(false);
 
@@ -219,4 +227,11 @@ window.addEventListener('beforeunload', (event) => {
   if (hasUnsavedChanges()) event.preventDefault();
 });
 
+// Шапка: сбой её загрузки не мешает настройкам.
+async function loadAccount() {
+  const result = await loadUser();
+  if (result.status === 'ok') showUser(result.user);
+}
+
+loadAccount();
 load();

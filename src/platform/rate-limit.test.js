@@ -55,6 +55,20 @@ describe('rateLimit', () => {
     expect(output).not.toContain('192.0.2.7');
   });
 
+  it('uses its own key and its own answer when the route sets them', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const limiter = { limit: vi.fn().mockResolvedValue({ success: false }) };
+    const app = new Hono();
+    app.use('*', requestContext());
+    const options = { keyOf: () => 'user-1', onRejected: (c, reason) => c.redirect(`/?${reason}`) };
+    app.get('/page', rateLimit({ binding: 'LIMITER', ...options }), (c) => c.text('passed'));
+
+    const response = await app.request('http://localhost/page', {}, { LIMITER: limiter });
+
+    expect(limiter.limit).toHaveBeenCalledWith({ key: 'user-1' });
+    expect(response.headers.get('Location')).toBe('/?rate_limited');
+  });
+
   it('fails closed with 503 when the limiter itself fails', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});

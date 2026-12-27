@@ -4,7 +4,7 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
-# Админка не индексируется (FR-29, ADR-0006).
+# Админка не индексируется (FR-29, ADR-0006). Правила действуют и на страницы, которые отдаёт воркер.
 /admin
   X-Robots-Tag: noindex, nofollow
 /admin.html

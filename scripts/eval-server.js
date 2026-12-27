@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localLoginArgs, signInLocally, startFakeGoogle } from './fake-google.js';
 import { PRICE as LLAMA_PRICE } from '../src/workers/simplegram/features/web-chat/adapters/models/llama-4-scout/price.js';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,6 +52,9 @@ function lineCollector(logs) {
   };
 }
 
+// Подставной Google стоит рядом с сервером: настройки и сообщения доступны только после входа.
+const googlePortOf = (port) => port + 1000;
+
 function spawnServer(port, persist, logs) {
   const args = [
     join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
@@ -61,6 +65,7 @@ function spawnServer(port, persist, logs) {
     String(port),
     '--persist-to',
     persist,
+    ...localLoginArgs(googlePortOf(port)),
   ];
   // Свой реестр: иначе в журнал попадают события других wrangler dev, запущенных рядом.
   const env = { ...process.env, WRANGLER_REGISTRY_PATH: join(persist, 'registry') };
@@ -84,11 +89,11 @@ async function waitReady(base) {
 
 // Параметры поверх текущих для всех моделей; model — какую модель включить (ADR-0015). Настройки
 // моделей получают те же значения: сравнение идёт при одинаковых лимитах. Возвращает сохранённое.
-async function saveSettings(base, values, model) {
-  const state = await (await fetch(`${base}/api/v1/admin/settings`)).json();
+async function saveSettings({ base, headers }, values, model) {
+  const state = await (await fetch(`${base}/api/v1/admin/settings`, { headers })).json();
   const response = await fetch(`${base}/api/v1/admin/settings`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       version: state.version,
       values: { ...state.values, ...values },
@@ -116,12 +121,12 @@ function unavailableError(logs, attempt) {
   return new Error(`Model unavailable: ${error?.outcome} ${error?.errorMessage ?? ''}`.trim());
 }
 
-async function send(base, logs, text, conversationId) {
+async function send({ base, headers, logs }, text, conversationId) {
   let unavailable = 0;
   for (;;) {
     const response = await fetch(`${base}/api/v1/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(conversationId ? { text, conversationId } : { text }),
     });
     if (response.status === 429) {
@@ -145,16 +150,24 @@ export function startEvalServer(port, name) {
   const base = `http://127.0.0.1:${port}`;
   const logs = [];
   const persist = mkdtempSync(join(tmpdir(), `simplegram-${name}-`));
+  const google = startFakeGoogle(googlePortOf(port));
   const server = spawnServer(port, persist, logs);
+  const headers = {};
+  const session = { base, headers, logs };
   return {
     logs,
     persist,
-    ready: () => waitReady(base),
-    saveSettings: (values, model) => saveSettings(base, values, model),
-    send: (text, conversationId) => send(base, logs, text, conversationId),
-    remove: (id) => fetch(`${base}/api/v1/conversations/${id}`, { method: 'DELETE' }),
+    // Админ: дневной лимит сообщений на него не действует (FR-189).
+    async ready() {
+      await waitReady(base);
+      headers.Cookie = await signInLocally(base, 'admin');
+    },
+    saveSettings: (values, model) => saveSettings(session, values, model),
+    send: (text, conversationId) => send(session, text, conversationId),
+    remove: (id) => fetch(`${base}/api/v1/conversations/${id}`, { method: 'DELETE', headers }),
     async stop() {
       server.kill();
+      google.close();
       await sleep(1000);
       rmSync(persist, { recursive: true, force: true });
     },

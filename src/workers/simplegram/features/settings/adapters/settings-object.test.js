@@ -4,7 +4,7 @@
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../../../index.js';
+import { signedInApp as app } from '../../../../../tests/support/session.js';
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 import { settingsStub } from './settings-store.js';
 

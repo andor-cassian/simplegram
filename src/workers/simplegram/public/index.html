@@ -6,7 +6,7 @@
     <title>Imperial-Comnet/HOLONET-01 — simple web chat</title>
     <meta
       name="description"
-      content="Imperial-Comnet/HOLONET-01 is a simple public web chat running on Cloudflare Workers."
+      content="Imperial-Comnet/HOLONET-01 is a simple web chat running on Cloudflare Workers."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -26,39 +26,45 @@
             >HOLONET-01</span
           >
         </h1>
-        <div class="app-header__actions">
-          <button
-            type="button"
-            class="new-chat"
-            id="new-chat"
-            data-i18n="newChat"
-            disabled
-          ></button>
-          <button
-            type="button"
-            class="theme-toggle lettering-toggle"
-            id="lettering-toggle"
-          ></button>
-          <button type="button" class="theme-toggle" id="theme-toggle">
-            <svg
-              class="theme-toggle__icon theme-toggle__icon--moon"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-            </svg>
-            <svg
-              class="theme-toggle__icon theme-toggle__icon--sun"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="4.5" />
-              <path
-                d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
-              />
-            </svg>
-          </button>
+        <div class="app-header__bar">
+          <p class="app-header__user" id="user-name"></p>
+          <div class="app-header__actions">
+            <button
+              type="button"
+              class="new-chat"
+              id="new-chat"
+              data-i18n="newChat"
+              disabled
+            ></button>
+            <button
+              type="button"
+              class="theme-toggle lettering-toggle"
+              id="lettering-toggle"
+            ></button>
+            <button type="button" class="theme-toggle" id="theme-toggle">
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--moon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+              </svg>
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--sun"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4.5" />
+                <path
+                  d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
+                />
+              </svg>
+            </button>
+            <!-- Кнопку ⚙ добавляет account-header.js и только админу (FR-188). -->
+            <button type="button" class="new-chat" id="sign-out"></button>
+          </div>
         </div>
+        <p class="app-header__status" id="account-status" role="status"></p>
       </header>
 
       <main class="chat">
@@ -90,5 +96,14 @@
         </form>
       </main>
     </div>
+
+    <dialog class="dialog" id="new-chat-dialog" aria-labelledby="new-chat-title">
+      <h2 class="dialog__title" id="new-chat-title" data-i18n="newChatTitle"></h2>
+      <p class="dialog__text" id="new-chat-text"></p>
+      <form class="dialog__actions" method="dialog">
+        <button class="new-chat" value="cancel" data-i18n="newChatCancel" autofocus></button>
+        <button class="composer__send" value="start" data-i18n="newChatConfirm"></button>
+      </form>
+    </dialog>
   </body>
 </html>
