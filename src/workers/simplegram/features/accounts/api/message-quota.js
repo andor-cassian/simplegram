@@ -5,9 +5,11 @@ import { accountsStub } from '../adapters/accounts-store.js';
 import { dailyLimitOf } from '../domain/account-rules.js';
 
 // Ответ уже получен: сбой учёта его не отменяет. Время последнего сообщения поправит следующее.
-async function finish(c, accounts, message) {
+// Если админ удалил чат, пока модель отвечала, сохранённая пара удаляется (FR-200).
+async function finish(c, accounts, { message, discard }) {
   try {
-    await accounts.finishMessage(message);
+    const { isForgotten } = await accounts.finishMessage(message);
+    if (isForgotten) await discard();
   } catch (error) {
     logEvent('error', 'accounts.finish_failed', {
       requestId: c.get('requestId'),
@@ -17,8 +19,9 @@ async function finish(c, accounts, message) {
 }
 
 // send — отправка, findSaved — сохранённый ответ на то же сообщение: повтор доступен и после лимита.
+// discard — удаление разговора, у которого не стало владельца.
 // Возвращает результат отправки, { status: 'not_found' } или { status: 'daily_limit', resetAt }.
-export async function withMessageQuota(c, { conversationId, isNew }, { send, findSaved }) {
+export async function withMessageQuota(c, { conversationId, isNew }, { send, findSaved, discard }) {
   const { sub, role } = c.get('user');
   const accounts = accountsStub(c.env.ACCOUNTS);
   const begun = await accounts.beginMessage({
@@ -36,6 +39,7 @@ export async function withMessageQuota(c, { conversationId, isNew }, { send, fin
   } finally {
     const isSaved = result?.status === 'ok';
     const isCounted = isSaved && !result.replayed;
-    await finish(c, accounts, { sub, conversationId, day: begun.day, isSaved, isCounted });
+    const message = { sub, conversationId, day: begun.day, isSaved, isCounted };
+    await finish(c, accounts, { message, discard });
   }
 }

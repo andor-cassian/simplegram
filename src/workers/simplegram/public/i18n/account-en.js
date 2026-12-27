@@ -14,4 +14,6 @@ export const accountEn = {
   signOutFailed: "Couldn't sign out. Try again.",
   adminMenu: 'Admin menu',
   settings: 'Settings',
+  userChats: 'User chats',
+  privacyTitle: 'Your data',
 };

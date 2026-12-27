@@ -47,7 +47,7 @@ npm run test:acceptance  # медленнее: сам запускает wrangle
 
 1. https://console.cloud.google.com → сверху выбрать проект → New project, имя `stellargram` → Create, затем выбрать его.
 2. Меню → Google Auth Platform → Get started: App name `Imperial-Comnet/HOLONET-01`, своя почта поддержки, Audience — **External**, своя почта для связи → Create.
-3. Audience → Test users → **Add users**: почта админа и тех, кому нужен вход. Пока приложение в режиме Testing, рассчитывать на вход могут только они, до 100 человек. Кнопка **Publish app** открывает вход всем, но недоступна, пока не заполнена страница Branding.
+3. Audience → Test users → **Add users**: почта админа и тех, кому нужен вход. Пока приложение в режиме Testing, рассчитывать на вход могут только они, до 100 человек. Чтобы вошёл любой: Branding → App domain — home page `https://stellargram.beta-centauri.workers.dev`, privacy policy `https://stellargram.beta-centauri.workers.dev/privacy` → Save, затем Audience → **Publish app**. Какие ещё поля потребует Google, не проверено.
 4. Clients → Create client → Application type **Web application**. В Authorized redirect URIs добавить ровно `https://stellargram.beta-centauri.workers.dev/auth/google/callback`. Authorized JavaScript origins оставить пустым → Create.
 5. Скопировать Client ID и Client secret сразу: секрет потом не показывается.
 6. GitHub → репозиторий → Settings → Secrets and variables → Actions → New repository secret, четыре раза:

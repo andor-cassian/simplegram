@@ -3,7 +3,10 @@
 import { accountEn as texts } from '../i18n/account-en.js';
 import { signOut } from './account-api.js';
 
-const ADMIN_PAGES = [{ href: '/admin', label: texts.settings }];
+const ADMIN_PAGES = [
+  { href: '/admin', label: texts.settings },
+  { href: '/admin/chats', label: texts.userChats },
+];
 const SVG = 'http://www.w3.org/2000/svg';
 const GEAR =
   'M19.1 10.0L22.3 10.2L22.3 13.8L19.1 14.0L18.4 15.6L20.5 18.0L18.0 20.5L15.6 18.4L14.0 19.1L13.8 22.3L10.2 22.3L10.0 19.1L8.4 18.4L6.0 20.5L3.5 18.0L5.6 15.6L4.9 14.0L1.7 13.8L1.7 10.2L4.9 10.0L5.6 8.4L3.5 6.0L6.0 3.5L8.4 5.6L10.0 4.9L10.2 1.7L13.8 1.7L14.0 4.9L15.6 5.6L18.0 3.5L20.5 6.0L18.4 8.4Z';

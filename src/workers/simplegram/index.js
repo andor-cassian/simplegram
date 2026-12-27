@@ -1,5 +1,5 @@
 // Точка входа воркера stellargram: только маршруты и middleware (ARCH-13).
-// Файлы из public/ отдаёт Static Assets; сюда приходят /, /admin, /auth/* и /api/* (wrangler.toml).
+// Файлы из public/ отдаёт Static Assets; сюда приходят /, /admin, /admin/chats, /auth/* и /api/* (wrangler.toml).
 
 import { Hono } from 'hono';
 import { handleUnexpectedError, requestContext } from '../../platform/http.js';
@@ -7,7 +7,7 @@ import { rateLimit } from '../../platform/rate-limit.js';
 import { allowRoles, authenticate, sameOriginOnly } from './features/accounts/api/access.js';
 import { getCurrentUser, logout } from './features/accounts/api/account.js';
 import { finishGoogleLogin, loginFailed, startGoogleLogin } from './features/accounts/api/login.js';
-import { showAdmin, showHome } from './features/accounts/api/pages.js';
+import { showAdminPage, showHome } from './features/accounts/api/pages.js';
 import { ROLE } from './features/accounts/domain/account-rules.js';
 import {
   deleteConversation,
@@ -20,6 +20,13 @@ import {
   getPublicSettings,
   updateAdminSettings,
 } from './features/settings/api/admin-settings.js';
+import {
+  deleteUser,
+  deleteUserConversation,
+  getUserConversationMessages,
+  getUserConversations,
+  searchUsers,
+} from './features/user-chats/api/user-chats.js';
 
 // Классы Durable Object экспортируются из точки входа: так их находят привязки в wrangler.toml
 // (ADR-0005, ADR-0006, ADR-0016).
@@ -33,7 +40,8 @@ app.use(requestContext());
 
 // Страницы и вход (docs/specs/google-login.md, ADR-0016).
 app.get('/', showHome);
-app.get('/admin', showAdmin);
+app.get('/admin', showAdminPage('/admin'));
+app.get('/admin/chats', showAdminPage('/admin/chats'));
 app.get('/auth/google/login', startGoogleLogin);
 app.get(
   '/auth/google/callback',
@@ -85,6 +93,12 @@ app.put(
   }),
   updateAdminSettings,
 );
+// Чаты пользователей (docs/specs/user-chats.md): только админу, модель не вызывается.
+app.post('/api/v1/admin/users/search', searchUsers);
+app.get('/api/v1/admin/users/:userId/conversations', getUserConversations);
+app.delete('/api/v1/admin/users/:userId', deleteUser);
+app.get('/api/v1/admin/conversations/:conversationId/messages', getUserConversationMessages);
+app.delete('/api/v1/admin/conversations/:conversationId', deleteUserConversation);
 app.onError(handleUnexpectedError);
 
 export default app;

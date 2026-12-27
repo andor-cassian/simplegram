@@ -11,6 +11,8 @@
 | --- | --- | --- |
 | `GET /` | `features/accounts/api/pages.js` | без сессии `login.html`, с сессией страница чата |
 | `GET /admin` | `features/accounts/api/pages.js` | админу — админка, `noindex`; остальным — переход на `/` |
+| `GET /admin/chats` | `features/accounts/api/pages.js` | админу — чаты пользователей; остальным — переход на `/` |
+| `GET /privacy` | Static Assets | текст о данных, без входа |
 | `GET /auth/google/login`, `/auth/google/callback` | `features/accounts/api/login.js` | вход через Google (ADR-0016) |
 | `/styles/*`, `/scripts/*`, `/i18n/*` | Static Assets из `public/` | файлы страниц |
 | `GET /api/v1/me`, `POST /api/v1/auth/logout` | `features/accounts/api/account.js` | кто вошёл и какой чат открыть; выход |
@@ -21,6 +23,8 @@
 | `GET /api/v1/admin/settings` | `platform/rate-limit.js` (`SETTINGS_READ_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | настройки, границы, значения по умолчанию, журнал; только админу |
 | `GET /api/v1/admin/token-accuracy` | `platform/rate-limit.js` (`SETTINGS_READ_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | точность подсчёта токенов: коэффициенты по последним 100 образцам (ADR-0009) |
 | `PUT /api/v1/admin/settings` | `platform/rate-limit.js` (`SETTINGS_RATE_LIMITER`), затем `features/settings/api/admin-settings.js` | сохранение с проверкой версии, 409 при конфликте |
+| `POST /api/v1/admin/users/search`, `GET /api/v1/admin/users/{id}/conversations`, `DELETE /api/v1/admin/users/{id}` | `features/user-chats/api/user-chats.js` | поиск пользователей, их чаты, удаление пользователя; только админу |
+| `GET /api/v1/admin/conversations/{id}/messages`, `DELETE /api/v1/admin/conversations/{id}` | `features/user-chats/api/user-chats.js` | чтение и удаление чата пользователя; только админу |
 
 Контракт: [src/contracts/http/simplegram.openapi.yaml](../../contracts/http/simplegram.openapi.yaml). Заголовки безопасности страниц (CSP и др.) и `X-Robots-Tag` для `/admin` заданы в `public/_headers`.
 
@@ -71,5 +75,8 @@
 | `public/scripts/admin/admin-view.js` | параметры только для чтения, журнал изменений, оценка стоимости |
 | `public/scripts/admin/cost-estimate.js` | верхняя оценка нейронов на сообщение |
 | `public/scripts/admin/admin-main.js` | связывает части админки, подтверждение при уходе с несохранёнными правками |
+| `public/admin/chats.html`, `public/styles/user-chats.css`, `public/i18n/user-chats-en.js` | страница чатов пользователей и её тексты |
+| `public/scripts/admin/user-chats-api.js`, `user-chats-view.js`, `user-chats-main.js` | запросы, отрисовка и связь частей этой страницы |
+| `public/privacy.html`, `public/scripts/privacy.js` | страница о данных |
 
 Модульные тесты страницы (`*.test.js`) лежат рядом со скриптами и не выкладываются на сайт: `public/.assetsignore`.

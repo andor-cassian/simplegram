@@ -83,7 +83,7 @@ describe('US-42. Вход через Google', () => {
     });
   });
 
-  it('AC-196 хранятся только sub, почта, имя и время входа, сессия — хешем', async () => {
+  it('AC-196 хранятся только sub, почта, имя, время входа и случайный id, сессия — хешем', async () => {
     const login = await startLogin();
     await stubGoogle(login);
     const token = sessionCookie(await returnFromGoogle(login))
@@ -91,9 +91,11 @@ describe('US-42. Вход через Google', () => {
       .split('=')[1];
 
     const [user] = await accountRows('users');
+    // id добавлен с разрешения инженера 2026-12-27 (docs/specs/user-chats.md, FR-206).
     expect(Object.keys(user).sort()).toEqual([
       'email',
       'first_login_at',
+      'id',
       'last_login_at',
       'name',
       'sub',

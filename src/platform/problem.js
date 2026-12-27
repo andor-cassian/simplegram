@@ -10,6 +10,8 @@ const TITLES = {
   MODEL_BAD_OUTPUT: 'Invalid model output',
   MODEL_UNAVAILABLE: 'Model unavailable',
   CONVERSATION_NOT_FOUND: 'Conversation not found',
+  USER_NOT_FOUND: 'User not found',
+  CANNOT_DELETE_SELF: 'You cannot delete yourself',
   UNAUTHENTICATED: 'Sign in required',
   FORBIDDEN: 'Not allowed',
   DAILY_LIMIT_REACHED: 'Daily message limit reached',

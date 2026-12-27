@@ -25,8 +25,8 @@ export async function showHome(c) {
   }
 }
 
-// Гость попадает на вход, обычный пользователь — в чат: оба по адресу «/».
-export async function showAdmin(c) {
+// Страница админки. Гость попадает на вход, обычный пользователь — в чат: оба по адресу «/».
+export const showAdminPage = (path) => async (c) => {
   const user = await userFromSession(c);
-  return user?.role === ROLE.admin ? showPage(c, '/admin') : c.redirect('/');
-}
+  return user?.role === ROLE.admin ? showPage(c, path) : c.redirect('/');
+};
