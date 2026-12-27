@@ -20,7 +20,7 @@
     "check": "node scripts/generate-contracts.js --check && node scripts/build-tokenizer-table.js --check && node scripts/build-engineering-index.js --check && npm run lint && npm run arch && npm test"
   },
   "dependencies": {
-    "hono": "4.13.23",
+    "hono": "4.13.28",
     "zod": "4.6.7"
   },
   "devDependencies": {
