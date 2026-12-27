@@ -29,6 +29,8 @@ npm run test:acceptance  # медленнее: сам запускает wrangle
 
 Выпуск выполняется из GitHub Actions после слияния pull request в `main` (ADR-0003). Нужны секреты репозитория `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`.
 
+После выпуска задача `chat-check` задаёт чату один вопрос (~50 нейронов). Жёлтое предупреждение в ней значит, что модель недоступна и чат не проверен, чаще всего из-за суточного лимита. Когда лимит обновится (00:00 UTC): Actions → Deploy → `chat-check` → Re-run job. Нового выпуска при этом не будет.
+
 Токен для выпуска (TM-004):
 
 1. Cloudflare → API tokens → Create token → Start from scratch → Account policy. Выбрать свой аккаунт, а не All accounts, и одно право **Workers Scripts: Edit**. Шаблон «Edit Cloudflare Workers» не использовать: он даёт лишние права. Global API Key не использовать: он открывает весь аккаунт.

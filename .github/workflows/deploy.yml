@@ -1,4 +1,5 @@
-# Выпуск после слияния в main (ADR-0003): сначала все проверки CI, затем wrangler deploy и проверка живого адреса.
+# Выпуск после слияния в main (ADR-0003): сначала все проверки CI, затем wrangler deploy и проверка сайта.
+# Проверка чата с настоящей моделью — отдельная задача chat-check: выпуск от неё не зависит.
 # Секреты Cloudflare доступны только job deploy (TM-004). Откат: npx wrangler rollback или revert pull request.
 name: Deploy
 
@@ -29,6 +30,8 @@ jobs:
     environment:
       name: production
       url: ${{ steps.publish.outputs.url }}
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,33 +55,53 @@ jobs:
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      # Единственная проверка настоящей модели (eval нет, ADR-0004): обычно один ответ, ~50 нейронов.
-      # Новая версия расходится по дата-центрам Cloudflare несколько секунд, поэтому проверка
-      # сначала ждёт, а при коротком ответе повторяет запрос (не больше 3 раз, ~150 нейронов).
-      # Сбой после всех попыток значит, что модель не отвечает по схеме:
-      # откат — npx wrangler rollback или revert pull request.
-      - name: Smoke test of the live address
+      # Без модели и нейронов: открывается страница, отвечает воркер с хранилищем настроек.
+      - name: Site check without the model
         env:
           URL: ${{ steps.publish.outputs.url }}
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$URL/" > /dev/null
-          sleep 15
+          for path in / /api/v1/settings; do
+            curl --fail --silent --show-error --max-time 20 --retry 5 --retry-delay 3 --retry-all-errors "$URL$path" > /dev/null
+          done
+
+  # Единственная автоматическая проверка настоящей модели (ADR-0004): обычно один ответ, ~50 нейронов,
+  # не больше 3 попыток. Модель недоступна (суточный лимит нейронов, сбой Workers AI) — предупреждение.
+  # Другая ошибка или обрезанный ответ — сбой: откат через npx wrangler rollback или revert pull request.
+  # Повторить без нового выпуска: Actions → Deploy → chat-check → Re-run job.
+  chat-check:
+    name: chat-check
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Ask the live chat one question
+        env:
+          URL: ${{ needs.deploy.outputs.url }}
+        run: |
+          # Новая версия расходится по дата-центрам Cloudflare несколько секунд.
           for attempt in 1 2 3; do
-            curl --fail --silent --show-error --retry 2 --retry-delay 5 --max-time 40 \
+            sleep 15
+            : > reply.json
+            status=$(curl --silent --show-error --max-time 40 -o reply.json -w '%{http_code}' \
               -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' \
-              -d '{"text":"In one sentence, what is Cloudflare?"}' > reply.json
-            # Ответ на вопрос короче 10 символов значит, что ответ модели обрезан схемой или промптом.
-            if node -e '
-              const { reply } = JSON.parse(require("fs").readFileSync("reply.json", "utf8"));
-              if (typeof reply !== "string" || reply.trim().length < 10) {
-                console.log(`Attempt '"$attempt"': model reply is too short: "${reply}"`);
-                process.exit(1);
-              }
-              console.log(`Model reply (${reply.length} characters): ${reply.slice(0, 200)}`);
-            '; then
+              -d '{"text":"In one sentence, what is Cloudflare?"}') || true
+            # Код ошибки и длина ответа; не JSON — нет ни того, ни другого.
+            read -r code length <<< "$(node -e '
+              let body = {};
+              try { body = JSON.parse(require("fs").readFileSync("reply.json", "utf8")); } catch {}
+              const reply = typeof body.reply === "string" ? body.reply.trim() : "";
+              console.log(body.code ?? "-", reply.length);
+            ')"
+            echo "Attempt $attempt: HTTP $status, code $code, reply length $length"
+            # Ответ короче 10 символов значит, что он обрезан схемой или промптом.
+            if [ "$status" = 200 ] && [ "$length" -ge 10 ]; then
               exit 0
             fi
-            sleep 15
           done
-          echo "::error::Model reply stayed too short after 3 attempts"
+          if [ "$status" = 503 ] && [ "$code" = MODEL_UNAVAILABLE ]; then
+            echo "::warning::The model is unavailable, the chat was not checked. The daily neuron limit may be used up (reset at 00:00 UTC). Re-run this job later."
+            exit 0
+          fi
+          echo "::error::The live chat did not give a valid reply after 3 attempts"
           exit 1
