@@ -43,7 +43,13 @@ export default [
     },
   },
   {
-    files: ['src/workers/*/index.js', '*.config.js', 'eslint.config.js'],
+    // Playwright вызывает вход перед тестами через экспорт по умолчанию.
+    files: [
+      'src/workers/*/index.js',
+      '*.config.js',
+      'eslint.config.js',
+      'src/tests/support/browser-session.js',
+    ],
     rules: { 'no-restricted-syntax': 'off' },
   },
   {

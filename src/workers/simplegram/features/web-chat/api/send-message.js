@@ -10,6 +10,7 @@ import {
 import { readJsonBody } from '../../../../../platform/json-body.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
+import { withMessageQuota } from '../../accounts/api/message-quota.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
 import { modelOrDefault } from '../adapters/models/all-models/model-list.js';
@@ -81,6 +82,7 @@ const OUTCOME_BY_STATUS = {
   not_found: 'not_found',
   invalid: 'invalid',
   bad_output: 'bad_output',
+  daily_limit: 'daily_limit',
 };
 
 // Длина вопроса (FR-49): в токенах; без токенизатора — в символах по лимиту страницы (FR-53).
@@ -95,12 +97,22 @@ function messageLengthProblem(text, policy, tokenizer) {
   return tokens > policy.maxMessageTokens ? tokensDetail(tokens, policy.maxMessageTokens) : null;
 }
 
+// Дневной лимит (FR-189): resetAt — для текста на странице, Retry-After — то же в секундах.
+function dailyLimitProblem({ resetAt }) {
+  const seconds = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.now()) / 1000));
+  return createProblemResponse(429, 'DAILY_LIMIT_REACHED', undefined, {
+    headers: { 'Retry-After': String(seconds) },
+    extensions: { resetAt },
+  });
+}
+
 function responseFor(c, result, conversationId) {
   if (result.status === 'ok') {
     const model = modelOrDefault(result.model).name;
     return c.json({ reply: result.reply, conversationId, model });
   }
   if (result.status === 'not_found') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
+  if (result.status === 'daily_limit') return dailyLimitProblem(result);
   if (result.status === 'invalid')
     return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(MAX_MESSAGE_LENGTH));
   if (result.status === 'bad_output') return createProblemResponse(502, 'MODEL_BAD_OUTPUT');
@@ -130,9 +142,9 @@ export async function sendMessage(c) {
   if (!conversation) return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
 
   const settings = await readChatSettings(c.env, c.get('requestId'));
-  const { policy, prompts, modelConfig, replyModels } = settings.chat;
+  const { modelConfig, ...chat } = settings.chat;
   const tokenizer = openTokenizer({ requestId: c.get('requestId') });
-  const tooLong = messageLengthProblem(text, policy, tokenizer);
+  const tooLong = messageLengthProblem(text, chat.policy, tokenizer);
   if (tooLong) {
     c.set('logFields', { ...c.get('logFields'), textLength: text.length, outcome: 'invalid' });
     return createProblemResponse(400, 'VALIDATION_ERROR', tooLong);
@@ -142,18 +154,18 @@ export async function sendMessage(c) {
     createWorkersAiModel(c.env?.AI, modelConfig),
     c.get('requestId'),
   );
-  const result = await conversation.stub.sendMessage(
-    {
-      text,
-      idempotencyKey,
-      isNew: conversation.isNew,
-      policy,
-      prompts,
-      replyModels,
-      requestId: c.get('requestId'),
-    },
-    askModel,
-  );
+  const message = {
+    text,
+    idempotencyKey,
+    isNew: conversation.isNew,
+    ...chat,
+    requestId: c.get('requestId'),
+  };
+  const { stub } = conversation;
+  const result = await withMessageQuota(c, conversation, {
+    send: () => stub.sendMessage(message, askModel),
+    findSaved: () => stub.findSavedReply(message),
+  });
 
   c.set('logFields', {
     ...c.get('logFields'),
@@ -168,7 +180,7 @@ export async function sendMessage(c) {
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
   if (result.status === 'ok' && !result.replayed) {
-    await afterReply(c, { result, stub: conversation.stub, settings: settings.chat, askModel });
+    await afterReply(c, { result, stub, settings: settings.chat, askModel });
   }
   return responseFor(c, result, conversation.conversationId);
 }

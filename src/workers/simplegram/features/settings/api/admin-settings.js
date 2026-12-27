@@ -1,7 +1,6 @@
 // Обработчики настроек (docs/specs/admin.md, ADR-0006). Контракт: src/contracts/http/simplegram.openapi.yaml,
 // операции getAdminSettings, updateAdminSettings, getPublicSettings, getTokenAccuracy (этап 7).
-// Аутентификации нет до ДЗ 3, раздел 3 (решение инженера, TM-016); частота сохранений
-// ограничена в index.js (FR-39).
+// Доступ только админу и частота сохранений проверяются в index.js (FR-187, FR-39).
 
 import { updateSettingsRequestSchema } from '../../../../../contracts/generated/simplegram.js';
 import { readJsonBody } from '../../../../../platform/json-body.js';

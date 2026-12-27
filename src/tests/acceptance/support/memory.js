@@ -6,6 +6,7 @@
 
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
+import { ownConversation } from '../../support/session.js';
 import { saveSettings } from './admin.js';
 import { inputsOf, isSummaryCall } from './api.js';
 import { emojiTokens } from './tokens.js';
@@ -96,5 +97,6 @@ export async function seedStage5Conversation(pairs, { windowSize = 2, summary = 
       ),
     }),
   );
+  await ownConversation(id.toString());
   return id.toString();
 }

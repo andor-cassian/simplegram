@@ -26,6 +26,7 @@ import compactPrompt from '../../../../../prompts/web-chat/all-models/compact.md
 import extractPrompt from '../../../../../prompts/web-chat/all-models/extract-facts.md';
 import summarizePrompt from '../../../../../prompts/web-chat/all-models/summarize.md';
 import { logEvent } from '../../../../../platform/logger.js';
+import { logCompression } from './compression-log.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { compressMemory } from '../application/compress-memory.js';
 import { extractFacts } from '../application/extract-facts.js';
@@ -56,21 +57,6 @@ function logToolCalls(calls, requestId) {
   for (const { errorName, ...call } of calls) {
     logEvent('info', 'tool.called', { requestId, tool: SEARCH_TOOL_NAME, ...call });
     if (errorName) logEvent('warn', 'tool.failed', { requestId, step: call.step, errorName });
-  }
-}
-
-// Итог сжатия в журнале: только числа (FR-135).
-function logCompression(result, { memoryStep, windowTokens: tokens, ...fields }) {
-  if (result.status === 'ok') {
-    logEvent('info', 'memory.compressed', {
-      ...fields,
-      memoryStep,
-      pairs: result.folded,
-      summaryTokens: result.summaryTokens,
-      windowTokens: tokens,
-    });
-  } else if (result.status === 'failed') {
-    logEvent('warn', 'memory.compress_failed', { ...fields, memoryStep, reason: result.reason });
   }
 }
 
@@ -269,6 +255,13 @@ export class Conversation extends DurableObject {
   sendMessage(message, askModel) {
     const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
     return this.#serialize(() => this.#reply(withSettings, askModel));
+  }
+
+  // RPC: сохранённый ответ на сообщение с тем же Idempotency-Key или null, без вызова модели (FR-189).
+  async findSavedReply({ idempotencyKey, policy, requestId }) {
+    const state = await this.#load(policy, requestId);
+    const saved = this.#replayed(state, idempotencyKey);
+    return saved && { ...saved, model: modelOfConversation(state).model.id };
   }
 
   // RPC: извлечь факты из пары sequence (FR-96…FR-100). Вне очереди сообщений: следующее сообщение

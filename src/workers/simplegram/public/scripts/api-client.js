@@ -8,8 +8,13 @@ const conversationUrl = (conversationId) =>
 // Сервер ждёт каждый вызов ответа до 30 с, все вместе — до 40 с, браузер — до 45 с (NFR-11).
 const TIMEOUT_MS = 45_000;
 
-// 404 при отправке: разговора на сервере уже нет (FR-24).
-const REASON_BY_STATUS = { 404: 'expired', 429: 'rateLimited', 503: 'unavailable' };
+// 404 при отправке: разговора на сервере уже нет (FR-24); 401: сессия закончилась (AC-202).
+const REASON_BY_STATUS = {
+  401: 'signedOut',
+  404: 'expired',
+  429: 'rateLimited',
+  503: 'unavailable',
+};
 
 function failureFromStatus(status) {
   const reason = REASON_BY_STATUS[status] ?? (status >= 500 ? 'server' : 'rejected');
@@ -22,6 +27,13 @@ async function rejectedWithDetail(response) {
   const problem = await readJson(response);
   const detail = typeof problem?.detail === 'string' ? problem.detail : undefined;
   return { isSent: false, reason: 'rejected', detail };
+}
+
+// 429: слишком часто или исчерпан дневной лимит, тогда resetAt — время сброса (FR-189).
+async function failureFrom429(response) {
+  const problem = await readJson(response);
+  if (problem?.code !== 'DAILY_LIMIT_REACHED') return failureFromStatus(response.status);
+  return { isSent: false, reason: 'dailyLimit', resetAt: problem.resetAt };
 }
 
 function failureFromNetworkError(error) {
@@ -63,6 +75,7 @@ export async function postMessage({ text, conversationId, idempotencyKey }) {
     return failureFromNetworkError(error);
   }
   if (response.status === 400) return rejectedWithDetail(response);
+  if (response.status === 429) return failureFrom429(response);
   if (!response.ok) return failureFromStatus(response.status);
 
   const body = await readJson(response);
@@ -90,10 +103,4 @@ export async function loadPublicSettings() {
   const body = await readJson(response);
   const isValid = Number.isInteger(body?.maxMessageLength) && Number.isInteger(body?.retentionDays);
   return isValid ? body : null;
-}
-
-// New chat (FR-23). Разговора уже нет (404) — цель достигнута.
-export async function deleteConversation(conversationId) {
-  const response = await call(conversationUrl(conversationId), { method: 'DELETE' });
-  return { isDeleted: response !== null && (response.ok || response.status === 404) };
 }

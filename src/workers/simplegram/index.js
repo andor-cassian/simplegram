@@ -1,9 +1,14 @@
-// Точка входа воркера simplegram: только маршруты и middleware (ARCH-13).
-// Страница чата отдаётся из public/ механизмом Static Assets, сюда приходят только запросы /api/*.
+// Точка входа воркера stellargram: только маршруты и middleware (ARCH-13).
+// Файлы из public/ отдаёт Static Assets; сюда приходят /, /admin, /auth/* и /api/* (wrangler.toml).
 
 import { Hono } from 'hono';
 import { handleUnexpectedError, requestContext } from '../../platform/http.js';
 import { rateLimit } from '../../platform/rate-limit.js';
+import { allowRoles, authenticate, sameOriginOnly } from './features/accounts/api/access.js';
+import { getCurrentUser, logout } from './features/accounts/api/account.js';
+import { finishGoogleLogin, loginFailed, startGoogleLogin } from './features/accounts/api/login.js';
+import { showAdmin, showHome } from './features/accounts/api/pages.js';
+import { ROLE } from './features/accounts/domain/account-rules.js';
 import {
   deleteConversation,
   getConversationMessages,
@@ -16,32 +21,59 @@ import {
   updateAdminSettings,
 } from './features/settings/api/admin-settings.js';
 
-// Класс Durable Object разговора экспортируется из точки входа: так его находит привязка
-// CONVERSATIONS в wrangler.toml (ADR-0005).
+// Классы Durable Object экспортируются из точки входа: так их находят привязки в wrangler.toml
+// (ADR-0005, ADR-0006, ADR-0016).
 export { Conversation } from './features/web-chat/adapters/conversation-object.js';
 export { Settings } from './features/settings/adapters/settings-object.js';
+export { Accounts } from './features/accounts/adapters/accounts-object.js';
 
 export const app = new Hono();
 
-app.use('/api/*', requestContext());
-// Проверка частоты до разбора тела и вызова модели (ADR-0002): 10 запросов за 60 с с одного IP.
+app.use(requestContext());
+
+// Страницы и вход (docs/specs/google-login.md, ADR-0016).
+app.get('/', showHome);
+app.get('/admin', showAdmin);
+app.get('/auth/google/login', startGoogleLogin);
+app.get(
+  '/auth/google/callback',
+  rateLimit({
+    binding: 'LOGIN_RATE_LIMITER',
+    onRejected: (c, reason) => loginFailed(c, 'unavailable', reason),
+  }),
+  finishGoogleLogin,
+);
+
+// Любая операция API без сессии — 401, кроме списка открытых в access.js.
+app.use('/api/*', sameOriginOnly, authenticate);
+const people = allowRoles(ROLE.user, ROLE.admin);
+app.get('/api/v1/me', people, getCurrentUser);
+app.post('/api/v1/auth/logout', people, logout);
+
+// Проверка частоты до разбора тела и вызова модели: 10 запросов за 60 с от пользователя (FR-189).
 app.post(
   '/api/v1/messages',
-  rateLimit({ binding: 'MESSAGE_RATE_LIMITER', retryAfterSeconds: 60 }),
+  rateLimit({
+    binding: 'MESSAGE_RATE_LIMITER',
+    retryAfterSeconds: 60,
+    keyOf: (c) => c.get('user').sub,
+  }),
   sendMessage,
 );
 // История и удаление разговора модель не вызывают, частота не ограничивается (ADR-0002, TM-011).
-app.get('/api/v1/conversations/:conversationId/messages', getConversationMessages);
+app.get('/api/v1/conversations/:conversationId/messages', people, getConversationMessages);
 app.delete('/api/v1/conversations/:conversationId', deleteConversation);
-// Настройки (ADR-0006). Аутентификации нет до ДЗ 3, раздел 3 (решение инженера, TM-016);
-// сохранения ограничены отдельным счётчиком частоты (FR-39). Чтения — своим, общим на три адреса:
-// поток чтений не доходит до единственного объекта Settings (FR-126, TM-040).
+
+// Настройки (ADR-0006): админка — только админу (FR-187). Сохранения ограничены отдельным счётчиком
+// частоты (FR-39). Чтения — своим, общим на три адреса: поток чтений не доходит до единственного
+// объекта Settings (FR-126, TM-040).
 const settingsReadLimit = rateLimit({
   binding: 'SETTINGS_READ_RATE_LIMITER',
   retryAfterSeconds: 60,
   unavailableCode: 'SETTINGS_UNAVAILABLE',
 });
 app.get('/api/v1/settings', settingsReadLimit, getPublicSettings);
+app.use('/api/v1/admin/*', allowRoles(ROLE.admin));
 app.get('/api/v1/admin/settings', settingsReadLimit, getAdminSettings);
 app.get('/api/v1/admin/token-accuracy', settingsReadLimit, getTokenAccuracy);
 app.put(

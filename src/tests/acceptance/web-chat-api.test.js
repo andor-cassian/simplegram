@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sendMessageResponseSchema } from '../../contracts/generated/simplegram.js';
+import { waitForWholeWindow } from '../support/session.js';
 import {
   MODEL_TIMEOUT_MS,
   nextIp,
@@ -38,9 +39,10 @@ describe('US-04. Ответ модели через API', () => {
     expect(await response.json()).toMatchObject({ reply: 'Hello there' });
   });
 
-  it('AC-16 одиннадцатое сообщение за минуту с одного IP получает 429 без вызова модели', async () => {
+  it('AC-16 одиннадцатое сообщение за минуту от одного пользователя получает 429 без вызова модели', async () => {
     const ai = fakeAi(modelAnswer('ok'));
     const ip = nextIp();
+    await waitForWholeWindow(3000);
     for (let sent = 0; sent < 10; sent += 1) {
       expect((await post(ai, `message ${sent}`, ip)).status).toBe(200);
     }
@@ -52,7 +54,7 @@ describe('US-04. Ответ модели через API', () => {
     expect(ai.run).toHaveBeenCalledTimes(10);
   });
 
-  it('AC-16 лимит одного IP не задевает другой IP', async () => {
+  it('AC-16 лимит одного счётчика не задевает другой', async () => {
     const ai = fakeAi(modelAnswer('ok'));
     const busyIp = nextIp();
     for (let sent = 0; sent < 11; sent += 1) await post(ai, 'spam', busyIp);

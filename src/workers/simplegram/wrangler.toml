@@ -1,5 +1,6 @@
 # Изменение bindings, маршрутов и compatibility_date утверждает инженер (SEC-15).
-name = "simplegram"
+# Имя совпадает с воркером в Cloudflare: с другим именем выпуск создал бы второй, пустой воркер (FR-192).
+name = "stellargram"
 main = "index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
@@ -8,8 +9,9 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "none"
-# Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём.
-run_worker_first = ["/api/*"]
+# Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём. Вход, чат и
+# админка — тоже: какую страницу отдать, зависит от сессии (FR-177, FR-187).
+run_worker_first = ["/", "/admin", "/api/*", "/auth/*"]
 
 [observability]
 enabled = true
@@ -18,7 +20,7 @@ enabled = true
 [ai]
 binding = "AI"
 
-# Этап 2 (ADR-0002): не более 10 сообщений за 60 с с одного IP-адреса.
+# Этап 2 (ADR-0002): не более 10 сообщений за 60 с от одного пользователя (FR-189).
 # namespace_id — номер счётчика внутри аккаунта Cloudflare, не секрет.
 [[ratelimits]]
 name = "MESSAGE_RATE_LIMITER"
@@ -46,6 +48,15 @@ namespace_id = "1003"
 
   [ratelimits.simple]
   limit = 60
+  period = 60
+
+# Не более 20 возвратов со страницы Google за 60 с с одного IP-адреса: каждый вызывает Google (TM-043).
+[[ratelimits]]
+name = "LOGIN_RATE_LIMITER"
+namespace_id = "1004"
+
+  [ratelimits.simple]
+  limit = 20
   period = 60
 
 # Промпты из src/prompts/ подключаются как текстовые модули (AI-03).
@@ -78,3 +89,13 @@ class_name = "Settings"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Settings"]
+
+# Вход (ADR-0016): пользователи, сессии, владельцы разговоров — один Durable Object на весь чат.
+# Секреты GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ADMIN_EMAILS и CHECK_TOKEN передаёт deploy.yml (SEC-01).
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Accounts"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Accounts"]

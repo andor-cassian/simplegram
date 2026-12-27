@@ -1,6 +1,6 @@
 # Выпуск после слияния в main (ADR-0003): сначала все проверки CI, затем wrangler deploy и проверка сайта.
 # Проверка чата с настоящей моделью — отдельная задача chat-check: выпуск от неё не зависит.
-# Секреты Cloudflare доступны только job deploy (TM-004). Откат: npx wrangler rollback или revert pull request.
+# Секреты Cloudflare и входа доступны только job deploy (TM-004), chat-check получает только CHECK_TOKEN. Откат: npx wrangler rollback или revert pull request.
 name: Deploy
 
 on:
@@ -39,16 +39,34 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Deploy worker simplegram
+      - name: Deploy worker stellargram
         id: publish
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          CHECK_TOKEN: ${{ secrets.CHECK_TOKEN }}
         run: |
+          # Без любого из этих секретов войти на сайт нельзя: выпуск останавливается до изменений (FM-095).
+          # Файл с секретами живёт только во временной папке задачи и удаляется при любом исходе.
+          secrets="$RUNNER_TEMP/worker-secrets.json"
+          trap 'rm -f "$secrets"' EXIT
+          SECRETS_FILE="$secrets" node -e '
+            const names = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAILS", "CHECK_TOKEN"];
+            const missing = names.filter((name) => !process.env[name]?.trim());
+            if (missing.length > 0) {
+              console.log(`::error::Add these repository secrets first: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            const values = Object.fromEntries(names.map((name) => [name, process.env[name].trim()]));
+            require("fs").writeFileSync(process.env.SECRETS_FILE, JSON.stringify(values), { mode: 0o600 });
+          '
           # Без pipefail ошибка wrangler терялась бы за tee, и в журнале было бы видно только следствие.
           set -o pipefail
-          npx wrangler deploy --config src/workers/simplegram/wrangler.toml | tee deploy.log
+          npx wrangler deploy --config src/workers/simplegram/wrangler.toml --secrets-file "$secrets" | tee deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -n 1)
           if [ -z "$url" ]; then
             echo "::error::Wrangler did not report a workers.dev address"
@@ -64,7 +82,7 @@ jobs:
             curl --fail --silent --show-error --max-time 20 --retry 5 --retry-delay 3 --retry-all-errors "$URL$path" > /dev/null
           done
 
-  # Единственная автоматическая проверка настоящей модели (ADR-0004): обычно один ответ, ~50 нейронов,
+  # Единственная автоматическая проверка настоящей модели (ADR-0004): обычно один ответ, ~33 нейрона,
   # не больше 3 попыток. Модель недоступна (суточный лимит нейронов, сбой Workers AI) — предупреждение.
   # Другая ошибка или обрезанный ответ — сбой: откат через npx wrangler rollback или revert pull request.
   # Повторить без нового выпуска: Actions → Deploy → chat-check → Re-run job.
@@ -78,6 +96,7 @@ jobs:
       - name: Ask the live chat one question
         env:
           URL: ${{ needs.deploy.outputs.url }}
+          CHECK_TOKEN: ${{ secrets.CHECK_TOKEN }}
         run: |
           # Новая версия расходится по дата-центрам Cloudflare несколько секунд.
           for attempt in 1 2 3; do
@@ -85,6 +104,7 @@ jobs:
             : > reply.json
             status=$(curl --silent --show-error --max-time 40 -o reply.json -w '%{http_code}' \
               -X POST "$URL/api/v1/messages" -H 'Content-Type: application/json' \
+              -H "Authorization: Bearer $CHECK_TOKEN" \
               -d '{"text":"In one sentence, what is Cloudflare?"}') || true
             # Код ошибки и длина ответа; не JSON — нет ни того, ни другого.
             read -r code length <<< "$(node -e '

@@ -59,6 +59,8 @@
   --color-changed: #9c4a00;
   --color-changed-tape: #f08a00;
   --shadow-bubble: 0 1px 2px rgb(23 38 31 / 12%);
+  --shadow-popup: 0 6px 24px rgb(23 38 31 / 22%);
+  --color-backdrop: rgb(23 38 31 / 45%);
 }
 
 :root[data-theme='dark'] {
@@ -78,4 +80,6 @@
   --color-changed: #ffa62b;
   --color-changed-tape: #ffa62b;
   --shadow-bubble: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-popup: 0 6px 24px rgb(0 0 0 / 60%);
+  --color-backdrop: rgb(0 0 0 / 60%);
 }

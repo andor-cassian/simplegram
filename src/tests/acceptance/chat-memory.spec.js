@@ -1,5 +1,6 @@
 // Приёмочные тесты интерфейса памяти чата, этап 3. Спецификация: docs/specs/web-chat.md.
-// Изменять только по явному запросу инженера (DEV-03). Тесты добавлены с разрешения инженера 2026-12-10.
+// Изменять только по явному запросу инженера (DEV-03). Вход через Google (docs/specs/google-login.md):
+// разговор называет сервер, New chat его не удаляет — изменено с разрешения инженера 2026-12-27. Тесты добавлены с разрешения инженера 2026-12-10.
 //
 // Ответы сервера подменяются на уровне сети (TEST-05); хранилище разговора проверяется
 // через API в chat-memory-api.test.js и chat-history-api.test.js.
@@ -8,7 +9,6 @@ import { test, expect } from '@playwright/test';
 import {
   API_PATH,
   HISTORY_PATTERN,
-  CONVERSATION_PATTERN,
   CONVERSATION_ID,
   MODEL_REPLY,
   PRIVACY_NOTE,
@@ -20,7 +20,6 @@ import {
   json,
   stubHistory,
   openWithStoredConversation,
-  storedConversation,
   recordMessages,
 } from './support/page.js';
 
@@ -67,30 +66,6 @@ test.describe('US-06. Разговор после обновления стра�
     expect(bodies[0]).toMatchObject({ text: 'What is my name?', conversationId: CONVERSATION_ID });
   });
 
-  test('AC-26 Новый чат удаляет разговор', async ({ page }) => {
-    await stubHistory(page, [{ text: 'My name is Ann', reply: 'Nice to meet you, Ann!' }]);
-    const deleted = [];
-    await page.route(CONVERSATION_PATTERN, async (route) => {
-      if (route.request().method() !== 'DELETE') return route.fallback();
-      deleted.push(route.request().url());
-      return route.fulfill({ status: 204 });
-    });
-    await openWithStoredConversation(page);
-    await expect(userMessages(page)).toHaveCount(1);
-
-    await page.getByRole('button', { name: 'New chat' }).click();
-
-    await expect(feed(page)).toContainText('No messages yet. Say hello!');
-    await expect(userMessages(page)).toHaveCount(0);
-    expect(deleted).toEqual([expect.stringContaining(`/api/v1/conversations/${CONVERSATION_ID}`)]);
-    expect(await storedConversation(page)).toBeNull();
-
-    const bodies = await recordMessages(page);
-    await send(page, 'What is my name?');
-    await expect(systemMessages(page)).toHaveCount(1);
-    expect(bodies[0]).toEqual(expect.not.objectContaining({ conversationId: expect.anything() }));
-  });
-
   test('AC-26 Кнопка New chat недоступна, пока разговора нет', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'New chat' })).toBeDisabled();
   });
@@ -106,7 +81,10 @@ test.describe('US-06. Разговор после обновления стра�
       feed(page).getByText('Your previous conversation has expired. Start a new one below.'),
     ).toBeVisible();
     await expect(userMessages(page)).toHaveCount(0);
-    expect(await storedConversation(page)).toBeNull();
+    const bodies = await recordMessages(page);
+    await send(page, 'Hello');
+    await expect(systemMessages(page)).toHaveCount(1);
+    expect(bodies[0]).toEqual(expect.not.objectContaining({ conversationId: expect.anything() }));
   });
 
   test('AC-28 Разговор исчез во время отправки', async ({ page }) => {
@@ -136,7 +114,6 @@ test.describe('US-06. Разговор после обновления стра�
     expect(bodies.at(-1)).toEqual(
       expect.not.objectContaining({ conversationId: expect.anything() }),
     );
-    expect(await storedConversation(page)).toBe('b2'.repeat(32));
   });
 
   test('AC-30 Ошибка загрузки истории', async ({ page }) => {
@@ -144,7 +121,6 @@ test.describe('US-06. Разговор после обновления стра�
     await openWithStoredConversation(page);
 
     await expect(feed(page).getByText("Couldn't load your conversation.")).toBeVisible();
-    expect(await storedConversation(page)).toBe(CONVERSATION_ID);
 
     await page.unrouteAll();
     await stubHistory(page, [{ text: 'My name is Ann', reply: 'Nice to meet you, Ann!' }]);
@@ -228,7 +204,7 @@ test.describe('US-06. Разговор после обновления стра�
 
     await expect(note).toBeVisible();
     await expect(note).toContainText('7 days');
-    await expect(note).toContainText('New chat deletes them');
+    await expect(note).toContainText('Your name and email from Google are stored');
     await page.locator('html').evaluate((html) => html.setAttribute('data-theme', 'dark'));
     await expect(note).toBeVisible();
   });

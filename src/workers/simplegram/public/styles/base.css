@@ -85,10 +85,43 @@ select {
   font-size: var(--font-size-m);
 }
 
+/* Под названием: слева имя пользователя, справа кнопки (FR-182). */
+.app-header__bar {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.app-header__user {
+  flex: 1 1 6rem;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header__status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-s);
+}
+
+.app-header__status:empty {
+  display: none;
+}
+
 .app-header__actions {
   display: flex;
+  flex-wrap: wrap;
   margin-inline-start: auto;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
@@ -143,6 +176,44 @@ select {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Меню админа (FR-188). */
+.admin-menu {
+  position: relative;
+}
+
+.admin-menu__list {
+  position: absolute;
+  z-index: 1;
+  inset: calc(100% + var(--space-1)) 0 auto auto;
+  min-width: 11rem;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-popup);
+  list-style: none;
+}
+
+.admin-menu__link {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-target);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-s);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.admin-menu__link:hover {
+  background-color: var(--color-bg);
+}
+
+.admin-menu__link[aria-current='page'] {
+  color: var(--color-accent);
+  font-weight: 600;
 }
 
 /* В дневной теме видна луна (перейти в ночную), в ночной — солнце (FR-07). */

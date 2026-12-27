@@ -42,7 +42,6 @@ describe('chat state', () => {
   it('New chat forgets messages, so a late reply finds nothing (FR-23)', () => {
     const { state, last } = setup();
     const id = state.addMessage('Hello');
-    state.markDeleteFailed();
 
     state.reset();
 
@@ -51,7 +50,6 @@ describe('chat state', () => {
       messages: [],
       status: 'ready',
       truncated: false,
-      deleteFailed: false,
     });
     expect(state.addMessage('New')).not.toBe(id);
   });

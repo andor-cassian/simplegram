@@ -1,10 +1,12 @@
-// Связывает состояние, отрисовку, хранилище разговора и клиент API.
+// Связывает состояние, отрисовку, учётную запись и клиент API.
 
 import { en as texts } from '../i18n/en.js';
-import { deleteConversation, loadHistory, loadPublicSettings, postMessage } from './api-client.js';
+import { loadUser } from './account-api.js';
+import { setupSignOut, showUser } from './account-header.js';
+import { loadHistory, loadPublicSettings, postMessage } from './api-client.js';
 import { DEFAULT_LIMITS, createChatState, isSendable } from './chat-state.js';
 import { applyTexts, renderComposer, renderFeed, renderNewChat } from './chat-view.js';
-import { createConversationStorage } from './conversation-storage.js';
+import { saveDraft, takeDraft } from './draft.js';
 import { createSendQueue } from './send-queue.js';
 import { setupLetteringToggle } from './lettering.js';
 import { setupThemeToggle } from './theme.js';
@@ -22,20 +24,23 @@ const elements = {
   newChat: document.getElementById('new-chat'),
   aiNotice: document.getElementById('ai-notice'),
   privacyNote: document.getElementById('privacy-note'),
+  newChatDialog: document.getElementById('new-chat-dialog'),
+  newChatText: document.getElementById('new-chat-text'),
 };
 
 // Действующие лимит длины и срок хранения; до ответа сервера — значения по умолчанию (FR-40).
 let limits = DEFAULT_LIMITS;
+// Открытый разговор: идентификатор даёт сервер, в браузере он не хранится (FR-184).
+let conversationId = null;
+let isUserLoaded = false;
 
-const conversation = createConversationStorage(() => window.localStorage);
 const queue = createSendQueue();
-let isDeleting = false;
 
 function render(view) {
-  renderFeed({ ...elements, view, texts, onRetry: deliver, onRetryHistory: restoreConversation });
+  renderFeed({ ...elements, view, texts, onRetry: deliver, onRetryHistory: openChat });
   renderNewChat(elements.newChat, {
-    hasConversation: conversation.get() !== null || view.messages.length > 0,
-    isBusy: isDeleting || view.status === 'loading',
+    hasConversation: conversationId !== null || view.messages.length > 0,
+    isBusy: view.status === 'loading',
   });
 }
 
@@ -46,6 +51,7 @@ const updateComposer = () => renderComposer({ ...elements, texts, max: limits.ma
 function renderLimits() {
   elements.aiNotice.textContent = texts.aiNotice(limits.retentionDays);
   elements.privacyNote.textContent = texts.privacyNote(limits.retentionDays);
+  elements.newChatText.textContent = texts.newChatText(limits.retentionDays);
   updateComposer();
 }
 
@@ -57,35 +63,53 @@ async function applyPublicSettings() {
   renderLimits();
 }
 
-// Отправка в очереди (FR-25). Если до отправки или во время неё нажали New chat, сообщения
-// в ленте уже нет: оно не уходит, а пришедший ответ не попадает в новый разговор.
-async function send(id) {
-  if (!state.has(id)) return;
-  const result = await postMessage({
-    text: state.getText(id),
-    conversationId: conversation.get(),
-    idempotencyKey: state.getKey(id),
-  });
-  if (!state.has(id)) {
-    forgetOrphan(result);
-    return;
-  }
-  if (result.isSent) {
-    conversation.set(result.conversationId);
-    state.markSent(id, result.reply, result.model);
-    return;
-  }
-  // Разговор истёк: Retry отправит сообщение в новый разговор (FR-24, AC-28).
-  if (result.reason === 'expired') conversation.clear();
-  state.markFailed(id, result.reason, result.detail);
+// Кто вошёл и какой разговор открыть. Без сессии «/» — страница входа.
+async function ensureUser() {
+  if (isUserLoaded) return true;
+  const result = await loadUser();
+  if (result.status === 'signedOut') window.location.replace('/');
+  if (result.status !== 'ok') return false;
+  isUserLoaded = true;
+  conversationId = result.user.conversationId;
+  showUser(result.user);
+  return true;
 }
 
-// Первое сообщение было в пути, когда нажали New chat: сервер успел создать разговор,
-// которого на странице уже нет. Он удаляется сразу, а не через 7 дней (FR-23).
-function forgetOrphan(result) {
-  if (result.isSent && result.conversationId !== conversation.get()) {
-    deleteConversation(result.conversationId);
+function failureText({ detail, resetAt }) {
+  if (!resetAt) return detail;
+  const time = new Date(resetAt).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' });
+  return texts.errorDailyLimit(time);
+}
+
+function showFailure(id, result) {
+  // Разговор истёк: Retry отправит сообщение в новый разговор (FR-24, AC-28).
+  if (result.reason === 'expired') conversationId = null;
+  state.markFailed(id, result.reason, failureText(result));
+  // Вход уведёт со страницы: текст вернётся в поле ввода после него (AC-202).
+  if (result.reason === 'signedOut') saveDraft(state.textsFailedBy('signedOut').join('\n'));
+}
+
+// Отправка в очереди (FR-25). Если до отправки или во время неё начали новый чат, сообщения
+// в ленте уже нет: оно не уходит, а пришедший ответ остаётся в прежнем разговоре.
+async function send(id) {
+  if (!state.has(id)) return;
+  // Пока не известен последний разговор, сообщение начало бы лишний новый.
+  if (!(await ensureUser())) {
+    state.markFailed(id, 'server');
+    return;
   }
+  const result = await postMessage({
+    text: state.getText(id),
+    conversationId,
+    idempotencyKey: state.getKey(id),
+  });
+  if (!state.has(id)) return;
+  if (!result.isSent) {
+    showFailure(id, result);
+    return;
+  }
+  conversationId = result.conversationId;
+  state.markSent(id, result.reply, result.model);
 }
 
 function deliver(id) {
@@ -102,51 +126,56 @@ function submitMessage() {
   deliver(state.addMessage(text));
 }
 
-// Загрузка сохранённого разговора при открытии страницы и по Retry (FR-22, FR-24, AC-30).
 async function restoreConversation() {
-  const conversationId = conversation.get();
-  if (!conversationId) return;
-  state.setStatus('loading');
+  if (conversationId === null) {
+    state.setStatus('ready');
+    return;
+  }
   const result = await loadHistory(conversationId);
   if (result.status === 'ok') {
     state.restore(result.messages, result.truncated, result.model);
   } else if (result.status === 'notFound') {
-    conversation.clear();
+    conversationId = null;
     state.setStatus('expired');
   } else {
     state.setStatus('loadFailed');
   }
 }
 
-// New chat (FR-23): разговор удаляется на сервере, затем лента очищается. Если удалить
-// не удалось, лента остаётся, а в ней видна ошибка: посетитель знает, что данные не удалены.
-async function startNewChat() {
-  const conversationId = conversation.get();
-  isDeleting = true;
-  state.refresh();
-  const { isDeleted } = conversationId
-    ? await deleteConversation(conversationId)
-    : { isDeleted: true };
-  isDeleting = false;
-  if (!isDeleted) {
-    state.markDeleteFailed();
-    return;
-  }
-  conversation.clear();
+// Открытие страницы и Retry после неудачной загрузки (FR-22, FR-184, AC-30). Пользователь
+// загружается в очереди отправки: сообщение, отправленное раньше времени, его дождётся.
+async function openChat() {
+  state.setStatus('loading');
+  if (await queue.enqueue(ensureUser)) await restoreConversation();
+  else state.setStatus('loadFailed');
+}
+
+// Новый чат (FR-185): прежний остаётся на сервере до конца срока хранения.
+function startNewChat() {
+  conversationId = null;
   state.reset();
   elements.input.focus();
 }
 
+// Esc и Cancel закрывают окно без изменений: returnValue остаётся пустым или 'cancel'.
+elements.newChat.addEventListener('click', () => {
+  elements.newChatDialog.returnValue = '';
+  elements.newChatDialog.showModal();
+});
+elements.newChatDialog.addEventListener('close', () => {
+  if (elements.newChatDialog.returnValue === 'start') startNewChat();
+});
+
 applyTexts(document, texts);
 setupThemeToggle(elements.themeToggle, texts);
 setupLetteringToggle(document.getElementById('lettering-toggle'), texts);
+setupSignOut();
+// Набранное до загрузки скрипта не стирается.
+elements.input.value = takeDraft() || elements.input.value;
 renderLimits();
 applyPublicSettings();
-conversation.load();
-state.reset();
-restoreConversation();
+openChat();
 
-elements.newChat.addEventListener('click', startNewChat);
 elements.input.addEventListener('input', updateComposer);
 elements.input.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;

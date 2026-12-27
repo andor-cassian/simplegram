@@ -3,6 +3,28 @@
 
 import { z } from 'zod';
 
+export const currentUserSchema = z
+  .object({
+    name: z
+      .union([
+        z.string().describe('Имя из аккаунта Google; null, если Google его не передал.'),
+        z.null().describe('Имя из аккаунта Google; null, если Google его не передал.'),
+      ])
+      .describe('Имя из аккаунта Google; null, если Google его не передал.'),
+    email: z.string(),
+    role: z.enum(['user', 'admin']),
+    conversationId: z
+      .union([
+        z
+          .string()
+          .regex(new RegExp('^[0-9a-f]{64}$'))
+          .describe('Разговор с самым поздним сообщением; null, если разговоров нет.'),
+        z.null().describe('Разговор с самым поздним сообщением; null, если разговоров нет.'),
+      ])
+      .describe('Разговор с самым поздним сообщением; null, если разговоров нет.'),
+  })
+  .strict();
+
 export const conversationIdSchema = z
   .string()
   .regex(new RegExp('^[0-9a-f]{64}$'))
@@ -822,6 +844,11 @@ export const problemSchema = z
       .string()
       .describe('Для VALIDATION_ERROR операции updateAdminSettings — первое неверное поле.')
       .optional(),
+    resetAt: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Для DAILY_LIMIT_REACHED — когда лимит сбросится.')
+      .optional(),
     code: z.enum([
       'INVALID_JSON',
       'VALIDATION_ERROR',
@@ -832,6 +859,9 @@ export const problemSchema = z
       'MODEL_BAD_OUTPUT',
       'MODEL_UNAVAILABLE',
       'CONVERSATION_NOT_FOUND',
+      'UNAUTHENTICATED',
+      'FORBIDDEN',
+      'DAILY_LIMIT_REACHED',
       'SETTINGS_CONFLICT',
       'SETTINGS_UNAVAILABLE',
     ]),

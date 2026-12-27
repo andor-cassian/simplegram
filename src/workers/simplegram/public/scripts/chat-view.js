@@ -7,6 +7,7 @@ const FAILURE_TEXT_KEYS = {
   rateLimited: 'errorRateLimited',
   unavailable: 'errorUnavailable',
   expired: 'errorExpired',
+  signedOut: 'errorSignedOut',
 };
 
 // Подсказка пустой ленты: обычная или после истёкшего разговора (AC-26, AC-27).
@@ -28,6 +29,19 @@ function createMessageText(text) {
   return element;
 }
 
+// После неудачи: повтор, а если сессия закончилась — вход (AC-202).
+function renderFailureAction(message, texts, onRetry) {
+  if (message.failure === 'signedOut') {
+    const link = createElement('a', 'message__retry', texts.signInAgain);
+    link.href = '/auth/google/login';
+    return link;
+  }
+  const retry = createElement('button', 'message__retry', texts.retry);
+  retry.type = 'button';
+  retry.addEventListener('click', () => onRetry(message.id));
+  return retry;
+}
+
 function renderUserMessage(message, texts, onRetry) {
   const item = createElement('li', 'message');
   item.append(createMessageText(message.text));
@@ -37,10 +51,7 @@ function renderUserMessage(message, texts, onRetry) {
     item.append(createElement('span', 'message__status', texts.statusFailed));
     const errorText = message.failureDetail ?? texts[FAILURE_TEXT_KEYS[message.failure]];
     item.append(createElement('span', 'message__error', errorText));
-    const retry = createElement('button', 'message__retry', texts.retry);
-    retry.type = 'button';
-    retry.addEventListener('click', () => onRetry(message.id));
-    item.append(retry);
+    item.append(renderFailureAction(message, texts, onRetry));
   }
   return item;
 }
@@ -73,7 +84,7 @@ function renderExchange(message, texts, onRetry) {
 }
 
 // Строки состояния над сообщениями: загрузка и ошибка загрузки истории (AC-25, AC-30),
-// обрезанная история (AC-35), неудачное удаление разговора.
+// обрезанная история (AC-35).
 function renderNotes(view, texts, onRetryHistory) {
   const notes = [];
   if (view.status === 'loading')
@@ -87,9 +98,6 @@ function renderNotes(view, texts, onRetryHistory) {
     notes.push(note);
   }
   if (view.truncated) notes.push(createElement('li', 'feed__note', texts.historyTruncated));
-  if (view.deleteFailed) {
-    notes.push(createElement('li', 'feed__note feed__note--error', texts.deleteFailed));
-  }
   return notes;
 }
 
@@ -100,7 +108,7 @@ export function renderFeed({ feed, list, empty, view, texts, onRetry, onRetryHis
   feed.scrollTop = feed.scrollHeight;
 }
 
-// New chat недоступна, пока разговора нет и лента пуста, а также во время загрузки и удаления (FR-23).
+// New chat недоступна, пока разговора нет и лента пуста, а также во время загрузки (FR-185).
 export function renderNewChat(button, { hasConversation, isBusy }) {
   button.disabled = !hasConversation || isBusy;
 }
