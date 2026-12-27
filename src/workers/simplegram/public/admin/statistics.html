@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Страницу получает только админ (FR-187), поисковикам она закрыта (FR-29). -->
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Imperial-Comnet/HOLONET-01 statistics</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/scripts/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/styles/chat.css" />
+    <link rel="stylesheet" href="/styles/admin.css" />
+    <link rel="stylesheet" href="/styles/user-chats.css" />
+    <link rel="stylesheet" href="/styles/statistics.css" />
+    <script type="module" src="/scripts/admin/statistics-main.js"></script>
+  </head>
+  <body>
+    <div class="admin">
+      <header class="app-header">
+        <h1 class="app-title">
+          <span class="app-title__part">Imperial-Comnet/</span><wbr /><span class="app-title__part"
+            >HOLONET-01</span
+          >
+          <span data-i18n="title"></span>
+        </h1>
+        <div class="app-header__bar">
+          <p class="app-header__user" id="user-name"></p>
+          <div class="app-header__actions">
+            <a class="admin__link" href="/" data-i18n="backToChat"></a>
+            <button
+              type="button"
+              class="theme-toggle lettering-toggle"
+              id="lettering-toggle"
+            ></button>
+            <button type="button" class="theme-toggle" id="theme-toggle">
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--moon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+              </svg>
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--sun"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4.5" />
+                <path
+                  d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
+                />
+              </svg>
+            </button>
+            <button type="button" class="new-chat" id="sign-out"></button>
+          </div>
+        </div>
+        <p class="app-header__status" id="account-status" role="status"></p>
+      </header>
+
+      <main class="admin__main">
+        <section class="chats__view" id="days-view" aria-labelledby="days-title" hidden>
+          <h2 class="admin__title" id="days-title" tabindex="-1" data-i18n="daysTitle"></h2>
+          <p class="chats__details" data-i18n="neuronsNote"></p>
+          <p class="chats__details" id="days-reset"></p>
+          <p class="admin__loading" id="days-loading" data-i18n="loading" hidden></p>
+          <div class="admin__load-error" id="days-error" role="alert" hidden>
+            <p data-i18n="loadFailed"></p>
+            <button type="button" class="admin__button" id="days-retry" data-i18n="retry"></button>
+          </div>
+          <p class="admin__empty" id="days-empty" data-i18n="noDays" hidden></p>
+          <ul class="chats__list" id="days-list"></ul>
+        </section>
+        <section class="chats__view" id="day-view" aria-labelledby="day-title" hidden>
+          <button type="button" class="admin__button" id="day-back" data-i18n="backToDays"></button>
+          <h2 class="admin__title" id="day-title" tabindex="-1"></h2>
+          <p class="chats__details" id="day-details"></p>
+          <p class="admin__loading" id="day-loading" data-i18n="loading" hidden></p>
+          <div class="admin__load-error" id="day-error" role="alert" hidden>
+            <p data-i18n="loadFailed"></p>
+            <button type="button" class="admin__button" id="day-retry" data-i18n="retry"></button>
+          </div>
+          <div class="stats__body" id="day-body" hidden>
+            <h3 class="stats__subtitle" id="kinds-title" data-i18n="byKind"></h3>
+            <table class="stats__table" aria-labelledby="kinds-title">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="callType"></th>
+                  <th scope="col" data-i18n="calls"></th>
+                  <th scope="col" data-i18n="neuronsColumn"></th>
+                </tr>
+              </thead>
+              <tbody id="kinds"></tbody>
+            </table>
+            <h3 class="stats__subtitle" id="people-title" data-i18n="byUser"></h3>
+            <table class="stats__table" aria-labelledby="people-title">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="user"></th>
+                  <th scope="col" data-i18n="calls"></th>
+                  <th scope="col" data-i18n="neuronsColumn"></th>
+                </tr>
+              </thead>
+              <tbody id="people"></tbody>
+            </table>
+            <h3 class="stats__subtitle" data-i18n="calls"></h3>
+            <ul class="chats__list" id="calls-list"></ul>
+            <p class="chats__status" id="calls-status" role="status"></p>
+            <button
+              type="button"
+              class="admin__button"
+              id="calls-more"
+              data-i18n="showMore"
+              hidden
+            ></button>
+          </div>
+        </section>
+        <section class="chats__view" id="call-view" aria-labelledby="call-title" hidden>
+          <button type="button" class="admin__button" id="call-back" data-i18n="backToDay"></button>
+          <h2 class="admin__title" id="call-title" tabindex="-1"></h2>
+          <p class="chats__details" id="call-details"></p>
+          <p class="admin__loading" id="call-loading" data-i18n="loading" hidden></p>
+          <div class="admin__load-error" id="call-error" role="alert" hidden>
+            <p data-i18n="loadFailed"></p>
+            <button type="button" class="admin__button" id="call-retry" data-i18n="retry"></button>
+          </div>
+          <p class="admin__empty" id="call-gone" data-i18n="callGone" hidden></p>
+          <div class="stats__body" id="call-body" hidden>
+            <h3 class="stats__subtitle" data-i18n="sent"></h3>
+            <div class="stats__parts" id="call-sent"></div>
+            <h3 class="stats__subtitle" data-i18n="received"></h3>
+            <div class="stats__received" id="call-received"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

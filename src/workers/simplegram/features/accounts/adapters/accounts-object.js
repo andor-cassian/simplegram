@@ -205,6 +205,13 @@ export class Accounts extends DurableObject {
     return { users, nextCursor: found.length > users.length ? cursorOf(users.at(-1)) : null };
   }
 
+  // RPC: имена для статистики (docs/specs/statistics.md). Удалённых в ответе нет.
+  findUsers(subs) {
+    return subs.flatMap((sub) =>
+      this.#run('SELECT sub, id, name, email FROM users WHERE sub = ?', sub),
+    );
+  }
+
   // RPC: чаты пользователя, сначала последние (FR-197); null — пользователя нет.
   listConversations({ userId, retentionDays }) {
     const user = this.#findUser(userId);
@@ -233,7 +240,7 @@ export class Accounts extends DurableObject {
     if (user.sub === selfSub) return { status: 'self' };
     this.#run('DELETE FROM sessions WHERE sub = ?', user.sub);
     const rows = this.#run('SELECT id FROM conversations WHERE sub = ?', user.sub);
-    return { status: 'ok', conversationIds: rows.map(({ id }) => id) };
+    return { status: 'ok', sub: user.sub, conversationIds: rows.map(({ id }) => id) };
   }
 
   // RPC: конец удаления. Запись исчезает, только когда у пользователя не осталось чатов.

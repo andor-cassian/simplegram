@@ -1,0 +1,89 @@
+/* Страница «Statistics» (docs/specs/statistics.md): design tokens и темы те же (UI-01).
+   Списки и виды — из user-chats.css. */
+
+.stats__subtitle {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-m);
+}
+
+.stats__body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stats__body[hidden] {
+  display: none;
+}
+
+.stats__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.stats__table th,
+.stats__table td {
+  padding: var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats__table thead th {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}
+
+.stats__table th:first-child {
+  text-align: start;
+}
+
+.stats__name {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.stats__parts {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.stats__part {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+}
+
+.stats__part-title {
+  min-height: var(--size-target);
+  padding: var(--space-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stats__role {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}
+
+/* Текст промпта как есть: переносы сохраняются, длинные строки не раздвигают страницу. */
+.stats__text {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-s);
+  line-height: var(--line-height-base);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stats__received {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+}
+
+.stats__received .chats__details {
+  padding: var(--space-3);
+}

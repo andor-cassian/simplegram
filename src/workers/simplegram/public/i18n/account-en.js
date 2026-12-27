@@ -15,5 +15,6 @@ export const accountEn = {
   adminMenu: 'Admin menu',
   settings: 'Settings',
   userChats: 'User chats',
+  statistics: 'Statistics',
   privacyTitle: 'Your data',
 };

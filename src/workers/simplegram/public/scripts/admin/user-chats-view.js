@@ -1,46 +1,12 @@
 // Отрисовка страницы «User chats». Имена, почта и сообщения выводятся только через textContent (TM-002).
 
 import { renderFeed } from '../chat-view.js';
+import { createItem, formatTime, joined } from './list-views.js';
 
 const byId = (id) => document.getElementById(id);
-const VIEWS = ['users', 'user', 'chat'];
-const formatTime = (iso) =>
-  new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
-
-// Показывает один из трёх видов. Фокус — на его заголовок: прежняя кнопка уже скрыта (A11Y-03).
-export function showView(name, { focus = true } = {}) {
-  VIEWS.forEach((view) => (byId(`${view}-view`).hidden = view !== name));
-  if (!focus) return;
-  byId(`${name}-title`).focus();
-  window.scrollTo(0, 0);
-}
-
-// Состояние вида: 'loading' | 'failed' | 'ready'.
-export function setLoadState(name, state) {
-  byId(`${name}-loading`).hidden = state !== 'loading';
-  byId(`${name}-error`).hidden = state !== 'failed';
-}
-
 export const setStatus = (text) => (byId('chats-status').textContent = text);
 
-function createItem({ title, details, onOpen }) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'chats__item';
-  for (const [name, text] of Object.entries({ title, details })) {
-    const line = document.createElement('span');
-    line.className = `chats__item-${name}`;
-    line.textContent = text;
-    button.append(line);
-  }
-  button.addEventListener('click', onOpen);
-  const item = document.createElement('li');
-  item.append(button);
-  return item;
-}
-
 const nameOf = ({ name, email }) => name ?? email;
-const joined = (...parts) => parts.filter(Boolean).join(' · ');
 
 export function renderUsers({ users, nextCursor, isReady }, texts, onOpen) {
   const items = users.map((user) =>

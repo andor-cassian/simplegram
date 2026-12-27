@@ -92,6 +92,147 @@ export const userConversationsSchema = z
   })
   .strict();
 
+export const statisticsDayIdSchema = z
+  .string()
+  .regex(new RegExp('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'));
+
+export const statisticsCallIdSchema = z.string().regex(new RegExp('^[0-9a-f]{32}$'));
+
+export const statisticsCursorValueSchema = z
+  .string()
+  .regex(new RegExp('^[0-9]{1,16}\\.[0-9a-f]{32}$'));
+
+export const statisticsDaysSchema = z
+  .object({
+    days: z
+      .array(
+        z
+          .object({
+            day: z.string().regex(new RegExp('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')),
+            messages: z.number().int().gte(0).describe('Сообщения, на которые отвечала модель.'),
+            calls: z.number().int().gte(1),
+            callsWithoutUsage: z
+              .number()
+              .int()
+              .gte(0)
+              .describe('Вызовы без usage: расход неизвестен.'),
+            inputTokens: z.number().int().gte(0),
+            outputTokens: z.number().int().gte(0),
+            neurons: z.number().gte(0),
+          })
+          .strict(),
+      )
+      .max(30),
+    dailyLimitNeurons: z.number().int().gte(1),
+    resetAt: z.string().datetime({ offset: true }).describe('Когда сбросится суточный лимит.'),
+  })
+  .strict();
+
+export const statisticsDaySchema = z
+  .object({
+    day: z.string().regex(new RegExp('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')),
+    kinds: z.array(
+      z
+        .object({
+          kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+          calls: z.number().int().gte(1),
+          neurons: z.number().gte(0),
+        })
+        .strict(),
+    ),
+    people: z
+      .array(
+        z
+          .object({
+            who: z
+              .enum(['user', 'service', 'deleted'])
+              .describe('Пользователь, проверка после релиза или удалённый пользователь.'),
+            name: z.union([z.string(), z.null()]),
+            email: z.union([z.string(), z.null()]),
+            userId: z.union([z.string().regex(new RegExp('^[0-9a-f]{32}$')), z.null()]),
+            calls: z.number().int().gte(1),
+            neurons: z.number().gte(0),
+          })
+          .strict(),
+      )
+      .describe('По убыванию расхода.'),
+  })
+  .strict();
+
+export const statisticsCallsSchema = z
+  .object({
+    calls: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
+            at: z.string().datetime({ offset: true }),
+            kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+            model: z.string().describe('Название модели.'),
+            outcome: z.enum(['ok', 'timeout', 'error', 'binding_missing']),
+            inputTokens: z
+              .union([
+                z.number().int().describe('null, если usage нет.'),
+                z.null().describe('null, если usage нет.'),
+              ])
+              .describe('null, если usage нет.'),
+            outputTokens: z.union([z.number().int(), z.null()]),
+            neurons: z.union([z.number(), z.null()]),
+            durationMs: z.number().int().gte(0),
+            who: z
+              .enum(['user', 'service', 'deleted'])
+              .describe('Пользователь, проверка после релиза или удалённый пользователь.'),
+            name: z.union([z.string(), z.null()]),
+            email: z.union([z.string(), z.null()]),
+          })
+          .strict(),
+      )
+      .max(50),
+    nextCursor: z.union([z.string(), z.null()]),
+  })
+  .strict();
+
+export const statisticsCallSchema = z
+  .object({
+    kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+    parts: z
+      .array(
+        z
+          .object({
+            name: z
+              .enum(['system', 'pinnedFacts', 'summary', 'window', 'question', 'search', 'data'])
+              .describe(
+                '`data` — данные вызовов сводки и фактов, остальные — части промпта ответа.',
+              ),
+            tokens: z.number().int().gte(0).describe('По токенизатору Llama 4.'),
+            messages: z.array(
+              z
+                .object({ role: z.enum(['system', 'user', 'assistant']), content: z.string() })
+                .strict(),
+            ),
+          })
+          .strict(),
+      )
+      .describe('Промпт по частям в порядке отправки. Пустых частей нет.'),
+    output: z
+      .union([
+        z
+          .string()
+          .describe(
+            'Ответ модели как пришёл; null, если модель не ответила. Клиент выводит его только как текст.',
+          ),
+        z
+          .null()
+          .describe(
+            'Ответ модели как пришёл; null, если модель не ответила. Клиент выводит его только как текст.',
+          ),
+      ])
+      .describe(
+        'Ответ модели как пришёл; null, если модель не ответила. Клиент выводит его только как текст.',
+      ),
+  })
+  .strict();
+
 export const conversationIdSchema = z
   .string()
   .regex(new RegExp('^[0-9a-f]{64}$'))
@@ -927,6 +1068,7 @@ export const problemSchema = z
       'MODEL_UNAVAILABLE',
       'CONVERSATION_NOT_FOUND',
       'USER_NOT_FOUND',
+      'CALL_NOT_FOUND',
       'CANNOT_DELETE_SELF',
       'UNAUTHENTICATED',
       'FORBIDDEN',

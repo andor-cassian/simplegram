@@ -14,12 +14,11 @@ import { withMessageQuota } from '../../accounts/api/message-quota.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
 import { modelOrDefault } from '../adapters/models/all-models/model-list.js';
-import { createWorkersAiModel } from '../adapters/workers-ai-model.js';
 import { pageMessageLength } from '../domain/memory-policy.js';
 import { MAX_MESSAGE_LENGTH } from '../domain/message-text.js';
 import { startFactsExtraction } from './facts-extraction.js';
-import { withModelCallLog } from '../adapters/model-call-log.js';
 import { trackTokenAccuracy } from './token-accuracy-log.js';
+import { openRecordedModel, recordReplyCalls } from './recorded-model.js';
 
 export const MAX_BODY_BYTES = 8192;
 const lengthDetail = (max) => `Message must contain 1 to ${max} characters.`;
@@ -150,18 +149,16 @@ export async function sendMessage(c) {
     return createProblemResponse(400, 'VALIDATION_ERROR', tooLong);
   }
   const startedAt = Date.now();
-  const askModel = withModelCallLog(
-    createWorkersAiModel(c.env?.AI, modelConfig),
-    c.get('requestId'),
-  );
+  const { stub } = conversation;
+  const { askModel, recorder } = openRecordedModel(c, conversation, modelConfig);
   const message = {
     text,
     idempotencyKey,
     isNew: conversation.isNew,
     ...chat,
     requestId: c.get('requestId'),
+    sub: c.get('user').sub,
   };
-  const { stub } = conversation;
   const result = await withMessageQuota(c, conversation, {
     send: () => stub.sendMessage(message, askModel),
     findSaved: () => stub.findSavedReply(message),
@@ -180,14 +177,15 @@ export async function sendMessage(c) {
     settingsMs: settings.settingsMs,
     outcome: OUTCOME_BY_STATUS[result.status] ?? result.reason,
   });
+  await recordReplyCalls(c, recorder, { isNew: conversation.isNew, status: result.status });
   if (result.status === 'ok' && !result.replayed) {
-    await afterReply(c, { result, stub, settings: settings.chat, askModel });
+    await afterReply(c, { result, stub, settings: settings.chat, askModel, recorder });
   }
   return responseFor(c, result, conversation.conversationId);
 }
 
 // Работа после нового ответа: образец точности подсчёта токенов и извлечение фактов.
-async function afterReply(c, { result, stub, settings, askModel }) {
+async function afterReply(c, { result, stub, settings, askModel, recorder }) {
   const { policy, prompts } = settings;
   // Без ExecutionContext (тесты) запись образца выполняется до ответа, иначе — после (FR-77).
   // Другую модель токенизатор Llama 4 считает приближённо: её образцы исказили бы сводку (FR-157).
@@ -199,6 +197,6 @@ async function afterReply(c, { result, stub, settings, askModel }) {
     c,
     stub,
     { sequence: result.sequence, policy, prompts, requestId: c.get('requestId') },
-    askModel,
+    { askModel, onFinished: () => recorder.flush({ wasSaved: true }) },
   );
 }

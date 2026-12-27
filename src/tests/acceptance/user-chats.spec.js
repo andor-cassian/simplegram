@@ -310,6 +310,8 @@ test.describe('US-51. Страница о данных', () => {
     await page.goto('/privacy');
     await expect(heading(page, 'Your data')).toBeVisible();
     await expect(page.getByText(/stored on Cloudflare for up to 3 days/)).toBeVisible();
+    // Добавлено с разрешения инженера 2026-12-27 (docs/specs/statistics.md, FR-221).
+    await expect(page.getByText(/Usage numbers .* are kept for 30 days/)).toBeVisible();
     await expect(page.getByText(/not used for anything else/)).toHaveCount(0);
     await page.goto('/');
     await expect(page.getByRole('link', { name: /privacy/i })).toHaveCount(0);

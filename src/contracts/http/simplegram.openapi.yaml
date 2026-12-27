@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.1.0
+  version: 4.2.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -48,6 +48,9 @@ info:
 
     Версия 4.1.0 (docs/specs/user-chats.md), совместимо: админ ищет пользователей, читает и удаляет их
     чаты, удаляет пользователя. Почта, имя и `sub` не передаются в адресах запросов (FR-206).
+
+    Версия 4.2.0 (docs/specs/statistics.md), совместимо: статистика вызовов модели для админа — четыре
+    операции чтения.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -928,6 +931,197 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/admin/statistics/days:
+    get:
+      operationId: getStatisticsDays
+      summary: Расход по дням
+      description: |
+        Дни по UTC за последние 30, новые первыми; дней без вызовов нет (FR-211, FR-215). Нейроны — расчёт по
+        токенам и цене модели; вызовы без `usage` в них не входят и посчитаны отдельно (FR-210).
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Данные статистики.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatisticsDays'
+              examples:
+                one:
+                  value:
+                    days:
+                      - day: '2026-12-27'
+                        messages: 2
+                        calls: 4
+                        callsWithoutUsage: 0
+                        inputTokens: 1400
+                        outputTokens: 90
+                        neurons: 41.32
+                    dailyLimitNeurons: 10000
+                    resetAt: '2026-12-28T00:00:00.000Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/statistics/days/{day}:
+    get:
+      operationId: getStatisticsDay
+      summary: Расход за день по видам вызова и пользователям
+      description: |
+        Суммы сходятся с итогом дня (FR-216). День без вызовов — пустые списки.
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/StatisticsDayPath'
+      responses:
+        '200':
+          description: Данные статистики.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatisticsDay'
+              examples:
+                one:
+                  value:
+                    day: '2026-12-27'
+                    kinds:
+                      - kind: reply
+                        calls: 2
+                        neurons: 30.1
+                    people:
+                      - who: user
+                        userId: 0123456789abcdef0123456789abcdef
+                        name: Ann Example
+                        email: ann@example.com
+                        calls: 2
+                        neurons: 30.1
+        '400':
+          $ref: '#/components/responses/InvalidStatisticsRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/statistics/days/{day}/calls:
+    get:
+      operationId: getStatisticsCalls
+      summary: Вызовы модели за день
+      description: |
+        Без текстов, новые первыми, по 50; следующую страницу открывает `cursor` из `nextCursor` (FR-217).
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/StatisticsDayPath'
+        - $ref: '#/components/parameters/StatisticsCursor'
+      responses:
+        '200':
+          description: Данные статистики.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatisticsCalls'
+              examples:
+                one:
+                  value:
+                    calls:
+                      - id: fedcba9876543210fedcba9876543210
+                        at: '2026-12-27T13:12:00.000Z'
+                        kind: reply
+                        model: Llama 4 Scout
+                        outcome: ok
+                        inputTokens: 700
+                        outputTokens: 40
+                        neurons: 20.27
+                        durationMs: 900
+                        who: user
+                        name: Ann Example
+                        email: ann@example.com
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/InvalidStatisticsRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/statistics/calls/{callId}:
+    get:
+      operationId: getStatisticsCall
+      summary: Что отправлено модели и что получено
+      description: |
+        Текст промпта по частям с числом токенов по токенизатору и ответ модели (FR-218). Тексты лежат в
+        хранилище разговора и удаляются вместе с ним: тогда ответ 404 CONVERSATION_NOT_FOUND (FR-220).
+        404 CALL_NOT_FOUND — вызова нет или его текст не сохранялся.
+        Доступно только админу (FR-187). Частота не ограничена, модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/StatisticsCallPath'
+      responses:
+        '200':
+          description: Данные статистики.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatisticsCall'
+              examples:
+                one:
+                  value:
+                    kind: reply
+                    parts:
+                      - name: system
+                        tokens: 270
+                        messages:
+                          - role: system
+                            content: You are the assistant.
+                      - name: question
+                        tokens: 8
+                        messages:
+                          - role: user
+                            content: Hi
+                    output: '{"reply":"Hello!"}'
+        '400':
+          $ref: '#/components/responses/InvalidStatisticsRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/StatisticsCallNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     session:
@@ -952,6 +1146,27 @@ components:
         type: string
         const: no-store
   parameters:
+    StatisticsDayPath:
+      name: day
+      in: path
+      required: true
+      description: День по UTC.
+      schema:
+        $ref: '#/components/schemas/StatisticsDayId'
+    StatisticsCallPath:
+      name: callId
+      in: path
+      required: true
+      description: Случайный идентификатор вызова из `getStatisticsCalls`.
+      schema:
+        $ref: '#/components/schemas/StatisticsCallId'
+    StatisticsCursor:
+      name: cursor
+      in: query
+      required: false
+      description: Значение `nextCursor` прошлой страницы.
+      schema:
+        $ref: '#/components/schemas/StatisticsCursorValue'
     UserIdPath:
       name: userId
       in: path
@@ -1006,6 +1221,24 @@ components:
           schema:
             type: integer
             minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidStatisticsRequest:
+      description: Неверный формат дня, вызова или `cursor`. Код `VALIDATION_ERROR`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    StatisticsCallNotFound:
+      description: Код `CONVERSATION_NOT_FOUND` — чат удалён вместе с текстом; `CALL_NOT_FOUND` — вызова или его текста нет.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
       content:
         application/problem+json:
           schema:
@@ -1135,6 +1368,146 @@ components:
               id: { type: string, pattern: '^[0-9a-f]{64}$' }
               startedAt: { type: string, format: date-time }
               lastMessageAt: { type: string, format: date-time }
+    StatisticsDayId:
+      type: string
+      pattern: '^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'
+    StatisticsCallId:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+    StatisticsCursorValue:
+      type: string
+      pattern: '^[0-9]{1,16}\.[0-9a-f]{32}$'
+    StatisticsDays:
+      type: object
+      additionalProperties: false
+      required: [days, dailyLimitNeurons, resetAt]
+      properties:
+        days:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [day, messages, calls, callsWithoutUsage, inputTokens, outputTokens, neurons]
+            properties:
+              day: { type: string, pattern: '^20[0-9]{2}-[01][0-9]-[0-3][0-9]$' }
+              messages:
+                { type: integer, minimum: 0, description: 'Сообщения, на которые отвечала модель.' }
+              calls: { type: integer, minimum: 1 }
+              callsWithoutUsage:
+                { type: integer, minimum: 0, description: 'Вызовы без usage: расход неизвестен.' }
+              inputTokens: { type: integer, minimum: 0 }
+              outputTokens: { type: integer, minimum: 0 }
+              neurons: { type: number, minimum: 0 }
+        dailyLimitNeurons: { type: integer, minimum: 1 }
+        resetAt: { type: string, format: date-time, description: 'Когда сбросится суточный лимит.' }
+    StatisticsDay:
+      type: object
+      additionalProperties: false
+      required: [day, kinds, people]
+      properties:
+        day: { type: string, pattern: '^20[0-9]{2}-[01][0-9]-[0-3][0-9]$' }
+        kinds:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, calls, neurons]
+            properties:
+              kind: { type: string, enum: [reply, extract, fold, compact] }
+              calls: { type: integer, minimum: 1 }
+              neurons: { type: number, minimum: 0 }
+        people:
+          type: array
+          description: По убыванию расхода.
+          items:
+            type: object
+            additionalProperties: false
+            required: [who, userId, name, email, calls, neurons]
+            properties:
+              who:
+                type: string
+                enum: [user, service, deleted]
+                description: Пользователь, проверка после релиза или удалённый пользователь.
+              name: { type: [string, 'null'] }
+              email: { type: [string, 'null'] }
+              userId: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$' }
+              calls: { type: integer, minimum: 1 }
+              neurons: { type: number, minimum: 0 }
+    StatisticsCalls:
+      type: object
+      additionalProperties: false
+      required: [calls, nextCursor]
+      properties:
+        calls:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              [
+                id,
+                at,
+                kind,
+                model,
+                outcome,
+                inputTokens,
+                outputTokens,
+                neurons,
+                durationMs,
+                who,
+                name,
+                email,
+              ]
+            properties:
+              id: { type: string, pattern: '^[0-9a-f]{32}$' }
+              at: { type: string, format: date-time }
+              kind: { type: string, enum: [reply, extract, fold, compact] }
+              model: { type: string, description: 'Название модели.' }
+              outcome: { type: string, enum: [ok, timeout, error, binding_missing] }
+              inputTokens: { type: [integer, 'null'], description: 'null, если usage нет.' }
+              outputTokens: { type: [integer, 'null'] }
+              neurons: { type: [number, 'null'] }
+              durationMs: { type: integer, minimum: 0 }
+              who:
+                type: string
+                enum: [user, service, deleted]
+                description: Пользователь, проверка после релиза или удалённый пользователь.
+              name: { type: [string, 'null'] }
+              email: { type: [string, 'null'] }
+        nextCursor: { type: [string, 'null'] }
+    StatisticsCall:
+      type: object
+      additionalProperties: false
+      required: [kind, parts, output]
+      properties:
+        kind: { type: string, enum: [reply, extract, fold, compact] }
+        parts:
+          type: array
+          description: Промпт по частям в порядке отправки. Пустых частей нет.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, tokens, messages]
+            properties:
+              name:
+                type: string
+                enum: [system, pinnedFacts, summary, window, question, search, data]
+                description: '`data` — данные вызовов сводки и фактов, остальные — части промпта ответа.'
+              tokens: { type: integer, minimum: 0, description: 'По токенизатору Llama 4.' }
+              messages:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [role, content]
+                  properties:
+                    role: { type: string, enum: [system, user, assistant] }
+                    content: { type: string }
+        output:
+          type: [string, 'null']
+          description: Ответ модели как пришёл; null, если модель не ответила. Клиент выводит его только как текст.
     # Схемы без $ref внутри: генератор Zod (scripts/generate-contracts.js) их не поддерживает,
     # поэтому формат идентификатора повторён в SendMessageRequest и SendMessageResponse.
     ConversationId:
@@ -1623,6 +1996,7 @@ components:
             - MODEL_UNAVAILABLE
             - CONVERSATION_NOT_FOUND
             - USER_NOT_FOUND
+            - CALL_NOT_FOUND
             - CANNOT_DELETE_SELF
             - UNAUTHENTICATED
             - FORBIDDEN

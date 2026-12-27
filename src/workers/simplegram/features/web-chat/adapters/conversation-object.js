@@ -30,15 +30,17 @@ import { logCompression } from './compression-log.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { compressMemory } from '../application/compress-memory.js';
 import { extractFacts } from '../application/extract-facts.js';
-import { ModelBadOutputError, ModelUnavailableError } from '../application/model-errors.js';
+import { failureFrom } from '../application/model-errors.js';
 import { replyInConversation } from '../application/reply-in-conversation.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
+import { compressedState, firstSequence, withoutStep } from '../domain/compression-result.js';
 import { MEMORY_STEP, windowTokens } from '../domain/conversation-context.js';
 import { MEMORY_POLICY, retentionMs } from '../domain/memory-policy.js';
 import { matchExpression } from '../domain/memory-recall.js';
-import { InvalidMessageTextError } from '../domain/message-text.js';
 import { ConversationTables } from './conversation-tables.js';
+import { createCallRecorder } from '../../statistics/adapters/call-recorder.js';
 import { withModelCallLog } from './model-call-log.js';
+import { findCallText, saveCallTexts } from './model-call-texts.js';
 import { MODEL_CONFIG } from './model-config.js';
 import { modelOfConversation, withReplyModel } from './models/all-models/conversation-model.js';
 import { DEFAULT_MODEL } from './models/all-models/model-list.js';
@@ -58,38 +60,6 @@ function logToolCalls(calls, requestId) {
     logEvent('info', 'tool.called', { requestId, tool: SEARCH_TOOL_NAME, ...call });
     if (errorName) logEvent('warn', 'tool.failed', { requestId, step: call.step, errorName });
   }
-}
-
-// Номер самой старой пары окна: окно — последние пары протокола.
-const firstSequence = ({ meta, window }) => meta.nextSequence - window.length;
-
-// Состояние после сжатия: отметка снята; при успехе — новая сводка и окно без свёрнутых пар.
-// first — номер первой пары окна, прочитанного до вызова модели.
-function compressedState(current, result, first) {
-  const meta = {
-    ...current.meta,
-    compression: { ...current.meta.compression, pending: false },
-  };
-  if (result.status !== 'ok') return { meta, window: current.window };
-  const { summary, summaryTokens } = result;
-  const folded = Math.max(0, first + result.folded - firstSequence(current));
-  return { meta: { ...meta, summary, summaryTokens }, window: current.window.slice(folded) };
-}
-
-// Сжатие закончилось, пока модель отвечала: шаг выбран по прежнему окну, второе сжатие сразу после
-// первого не нужно. Новое окно оценит следующее сообщение (FR-130).
-const withoutStep = (result) => ({ ...result, step: MEMORY_STEP.reply, memoryTrigger: undefined });
-
-function failureFrom(error) {
-  const details = { kind: error.kind, usage: error.usage };
-  if (error instanceof ModelUnavailableError) {
-    return { status: 'model_unavailable', reason: error.reason, ...details };
-  }
-  if (error instanceof ModelBadOutputError) {
-    return { status: 'bad_output', attempts: error.attempts, ...details };
-  }
-  if (error instanceof InvalidMessageTextError) return { status: 'invalid' };
-  throw error;
 }
 
 export class Conversation extends DurableObject {
@@ -144,7 +114,7 @@ export class Conversation extends DurableObject {
 
   // Пара, окно, сводка и метаданные записываются одной транзакцией (FR-60, FM-008), вместе с
   // отметкой о нужном сжатии. Возвращает номер пары — по ней потом извлекаются факты (FR-96).
-  async #save({ meta, window }, { step }, { idempotencyKey, model, policy, requestId }) {
+  async #save({ meta, window }, { step }, { idempotencyKey, model, policy, requestId, sub }) {
     const now = Date.now();
     const sequence = meta.nextSequence ?? 0;
     const { text, reply, tokens } = window.at(-1);
@@ -152,7 +122,7 @@ export class Conversation extends DurableObject {
     const needed = step !== MEMORY_STEP.reply && !this.#compressing;
     // Новая пара остаётся в окне: сворачиваются только пары до неё.
     const compression = needed
-      ? { pending: true, step, beforeSequence: sequence, requestId }
+      ? { pending: true, step, beforeSequence: sequence, requestId, sub }
       : meta.compression;
     this.#tables.saveMessage({
       meta: {
@@ -310,6 +280,20 @@ export class Conversation extends DurableObject {
     };
   }
 
+  // RPC: тексты вызовов модели (FR-220). false — разговора нет, и тексты не сохраняются: удалять их
+  // было бы некому.
+  saveModelCalls(texts) {
+    if (!this.#tables.current()) return false;
+    saveCallTexts(this.ctx.storage, texts);
+    return true;
+  }
+
+  // RPC: текст вызова для админа (FR-218). call null — текст не сохранялся.
+  async getModelCall(id, { retentionDays } = MEMORY_POLICY) {
+    if (!(await this.#load({ retentionDays }))) return { status: 'not_found' };
+    return { status: 'ok', call: findCallText(this.ctx.storage, id) };
+  }
+
   // RPC: New chat (FR-23). В очереди, чтобы не воскресить разговор записью идущего сообщения.
   remove({ retentionDays } = MEMORY_POLICY) {
     return this.#serialize(async () => {
@@ -322,7 +306,12 @@ export class Conversation extends DurableObject {
   // Один вызов сводки по отметке в метаданных. Итог применяется к состоянию на момент записи:
   // из окна уходят только свёрнутые пары, новые остаются (FR-130). Сбой — только в журнал (FR-128).
   async #compress(state, { policy, prompts, modelConfig }) {
-    const { step, beforeSequence, requestId } = state.meta.compression;
+    const { step, beforeSequence, requestId, sub } = state.meta.compression;
+    const recorder = createCallRecorder({
+      namespace: this.env.STATISTICS,
+      source: { requestId, sub, conversationId: this.ctx.id.toString() },
+      saveTexts: (texts) => this.saveModelCalls(texts),
+    });
     const first = firstSequence(state);
     const startedAt = Date.now();
     const result = await compressMemory(
@@ -333,7 +322,11 @@ export class Conversation extends DurableObject {
         facts: this.#tables.activeFacts(),
       },
       {
-        askModel: withModelCallLog(createWorkersAiModel(this.env.AI, modelConfig), requestId),
+        askModel: withModelCallLog(
+          createWorkersAiModel(this.env.AI, modelConfig),
+          requestId,
+          recorder.add,
+        ),
         attempts: MODEL_CONFIG.attempts,
         policy,
         prompts,
@@ -342,6 +335,7 @@ export class Conversation extends DurableObject {
       // Исключение из alarm() платформа повторила бы до 6 раз, каждый раз с вызовом модели
       // (ADR-0013, п. 5).
     ).catch((error) => ({ status: 'failed', reason: error?.name ?? 'error' }));
+    await recorder.flush({ wasSaved: true });
     const current = this.#tables.current();
     // Разговор удалён во время сжатия: итог отбрасывается (FR-131).
     if (!current) return;

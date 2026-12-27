@@ -11,6 +11,7 @@ const TITLES = {
   MODEL_UNAVAILABLE: 'Model unavailable',
   CONVERSATION_NOT_FOUND: 'Conversation not found',
   USER_NOT_FOUND: 'User not found',
+  CALL_NOT_FOUND: 'Call not found',
   CANNOT_DELETE_SELF: 'You cannot delete yourself',
   UNAUTHENTICATED: 'Sign in required',
   FORBIDDEN: 'Not allowed',

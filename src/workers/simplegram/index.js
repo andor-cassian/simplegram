@@ -1,5 +1,5 @@
 // Точка входа воркера stellargram: только маршруты и middleware (ARCH-13).
-// Файлы из public/ отдаёт Static Assets; сюда приходят /, /admin, /admin/chats, /auth/* и /api/* (wrangler.toml).
+// Файлы из public/ отдаёт Static Assets; сюда приходят /, /admin, /admin/*, /auth/* и /api/* (wrangler.toml).
 
 import { Hono } from 'hono';
 import { handleUnexpectedError, requestContext } from '../../platform/http.js';
@@ -28,11 +28,19 @@ import {
   searchUsers,
 } from './features/user-chats/api/user-chats.js';
 
+import {
+  getStatisticsCall,
+  getStatisticsCalls,
+  getStatisticsDay,
+  getStatisticsDays,
+} from './features/statistics/api/statistics.js';
+
 // Классы Durable Object экспортируются из точки входа: так их находят привязки в wrangler.toml
 // (ADR-0005, ADR-0006, ADR-0016).
 export { Conversation } from './features/web-chat/adapters/conversation-object.js';
 export { Settings } from './features/settings/adapters/settings-object.js';
 export { Accounts } from './features/accounts/adapters/accounts-object.js';
+export { Statistics } from './features/statistics/adapters/statistics-object.js';
 
 export const app = new Hono();
 
@@ -42,6 +50,7 @@ app.use(requestContext());
 app.get('/', showHome);
 app.get('/admin', showAdminPage('/admin'));
 app.get('/admin/chats', showAdminPage('/admin/chats'));
+app.get('/admin/statistics', showAdminPage('/admin/statistics'));
 app.get('/auth/google/login', startGoogleLogin);
 app.get(
   '/auth/google/callback',
@@ -99,6 +108,11 @@ app.get('/api/v1/admin/users/:userId/conversations', getUserConversations);
 app.delete('/api/v1/admin/users/:userId', deleteUser);
 app.get('/api/v1/admin/conversations/:conversationId/messages', getUserConversationMessages);
 app.delete('/api/v1/admin/conversations/:conversationId', deleteUserConversation);
+// Статистика (docs/specs/statistics.md): только чтение и только админу, модель не вызывается.
+app.get('/api/v1/admin/statistics/days', getStatisticsDays);
+app.get('/api/v1/admin/statistics/days/:day', getStatisticsDay);
+app.get('/api/v1/admin/statistics/days/:day/calls', getStatisticsCalls);
+app.get('/api/v1/admin/statistics/calls/:callId', getStatisticsCall);
 app.onError(handleUnexpectedError);
 
 export default app;
