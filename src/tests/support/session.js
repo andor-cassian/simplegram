@@ -47,12 +47,29 @@ const perIpLimiter = ({ MESSAGE_RATE_LIMITER: limiter }, headers) => ({
   limit: ({ key }) => limiter.limit({ key: `${key}@${headers['CF-Connecting-IP']}` }),
 });
 
+// Предел в три открытых чата (docs/specs/chat-tabs.md) этим тестам тоже мешает: они создают десятки чатов
+// от одного пользователя. Сам предел проверяет chat-tabs-api.test.js.
+const withoutChatLimit = (namespace) => ({
+  idFromName: (name) => namespace.idFromName(name),
+  get(id) {
+    const stub = namespace.get(id);
+    const beginMessage = (message) => stub.beginMessage({ ...message, chats: { limit: null } });
+    return new Proxy(stub, {
+      get: (target, name) => (name === 'beginMessage' ? beginMessage : target[name]),
+    });
+  },
+});
+
 // Замена app для тестов, которым вход не важен: каждый запрос — от имени админа.
 export const signedInApp = {
   async request(url, init = {}, bindings = env, ctx = undefined) {
     const limiter = perIpLimiter(bindings, init.headers ?? {});
     return requestWith(await signIn(ADMIN), url, init, {
-      bindings: { ...bindings, MESSAGE_RATE_LIMITER: limiter },
+      bindings: {
+        ...bindings,
+        MESSAGE_RATE_LIMITER: limiter,
+        ACCOUNTS: withoutChatLimit(bindings.ACCOUNTS),
+      },
       ctx,
     });
   },

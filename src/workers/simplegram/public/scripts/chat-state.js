@@ -17,8 +17,6 @@ export function isSendable(text, max = DEFAULT_LIMITS.maxMessageLength) {
 export function createChatState(onChange, createKey = () => crypto.randomUUID()) {
   let messages = [];
   const view = { status: 'ready', truncated: false };
-  // Номера не начинаются заново после New chat: ответ на сообщение прежнего разговора,
-  // пришедший позже, не попадёт в новую ленту.
   let nextId = 1;
 
   const notify = () => onChange({ messages, ...view });
@@ -48,17 +46,12 @@ export function createChatState(onChange, createKey = () => crypto.randomUUID())
       messages = [...restored, ...messages];
       setView({ status: 'ready', truncated });
     },
-    reset() {
-      messages = [];
-      setView({ status: 'ready', truncated: false });
-    },
     setStatus: (status) => setView({ status }),
     markSending: (id) => update(id, { status: 'sending', failure: null, failureDetail: undefined }),
     markSent: (id, reply, model) =>
       update(id, { status: 'sent', reply, model, failure: null, failureDetail: undefined }),
     markFailed: (id, reason, detail) =>
       update(id, { status: 'failed', failure: reason, failureDetail: detail }),
-    has: (id) => find(id) !== undefined,
     getText: (id) => find(id).text,
     getKey: (id) => find(id).idempotencyKey,
     // Тексты, которые не ушли по этой причине: их нужно сохранить до повторного входа (AC-202).

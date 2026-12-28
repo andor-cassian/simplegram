@@ -88,6 +88,7 @@ const OUTCOME_BY_STATUS = {
   invalid: 'invalid',
   bad_output: 'bad_output',
   daily_limit: 'daily_limit',
+  chat_limit: 'chat_limit',
 };
 
 // Длина вопроса (FR-49): в токенах; без токенизатора — в символах по лимиту страницы (FR-53).
@@ -118,6 +119,7 @@ function responseFor(c, result, conversationId) {
   }
   if (result.status === 'not_found') return createProblemResponse(404, 'CONVERSATION_NOT_FOUND');
   if (result.status === 'daily_limit') return dailyLimitProblem(result);
+  if (result.status === 'chat_limit') return createProblemResponse(409, 'CHAT_LIMIT_REACHED');
   if (result.status === 'invalid')
     return createProblemResponse(400, 'VALIDATION_ERROR', lengthDetail(MAX_MESSAGE_LENGTH));
   if (result.status === 'bad_output') return createProblemResponse(502, 'MODEL_BAD_OUTPUT');
@@ -136,6 +138,11 @@ async function readMessageRequest(c) {
   return { ...parsed.data, idempotencyKey: idempotency.key };
 }
 
+function rejectTooLong(c, text, detail) {
+  c.set('logFields', { ...c.get('logFields'), textLength: text.length, outcome: 'invalid' });
+  return createProblemResponse(400, 'VALIDATION_ERROR', detail);
+}
+
 export async function sendMessage(c) {
   const { problem, text, conversationId, idempotencyKey } = await readMessageRequest(c);
   if (problem) return problem;
@@ -150,10 +157,7 @@ export async function sendMessage(c) {
   const { modelConfig, ...chat } = settings.chat;
   const tokenizer = openTokenizer({ requestId: c.get('requestId') });
   const tooLong = messageLengthProblem(text, chat.policy, tokenizer);
-  if (tooLong) {
-    c.set('logFields', { ...c.get('logFields'), textLength: text.length, outcome: 'invalid' });
-    return createProblemResponse(400, 'VALIDATION_ERROR', tooLong);
-  }
+  if (tooLong) return rejectTooLong(c, text, tooLong);
   const startedAt = Date.now();
   const { stub } = conversation;
   const { askModel, recorder } = openRecordedModel(c, conversation, modelConfig);
@@ -167,6 +171,7 @@ export async function sendMessage(c) {
     sub: c.get('user').sub,
   };
   const result = await withMessageQuota(c, conversation, {
+    retentionDays: chat.policy.retentionDays,
     send: () => stub.sendMessage(message, askModel, searchDocuments),
     findSaved: () => stub.findSavedReply(message),
     discard: () => stub.remove(chat.policy),

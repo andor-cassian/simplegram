@@ -410,6 +410,45 @@ export const idempotencyKeySchema = z
   .regex(new RegExp('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
   .describe('UUID в каноническом виде, нижний регистр.');
 
+export const conversationTabsSchema = z
+  .object({
+    conversations: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(new RegExp('^[0-9a-f]{64}$')),
+            title: z
+              .union([
+                z
+                  .string()
+                  .min(1)
+                  .max(80)
+                  .describe('Начало первого сообщения; null, если прочитать чат не удалось.'),
+                z.null().describe('Начало первого сообщения; null, если прочитать чат не удалось.'),
+              ])
+              .describe('Начало первого сообщения; null, если прочитать чат не удалось.'),
+            model: z
+              .union([
+                z
+                  .string()
+                  .min(1)
+                  .max(12)
+                  .describe('Короткое имя модели чата; null, если прочитать чат не удалось.'),
+                z.null().describe('Короткое имя модели чата; null, если прочитать чат не удалось.'),
+              ])
+              .describe('Короткое имя модели чата; null, если прочитать чат не удалось.'),
+          })
+          .strict(),
+      )
+      .max(3),
+    newConversationModel: z
+      .string()
+      .min(1)
+      .max(12)
+      .describe('Короткое имя модели, на которой начнётся новый чат.'),
+  })
+  .strict();
+
 export const sendMessageRequestSchema = z
   .object({
     text: z
@@ -1278,6 +1317,7 @@ export const problemSchema = z
       'UNAUTHENTICATED',
       'FORBIDDEN',
       'DAILY_LIMIT_REACHED',
+      'CHAT_LIMIT_REACHED',
       'SETTINGS_CONFLICT',
       'SETTINGS_UNAVAILABLE',
     ]),

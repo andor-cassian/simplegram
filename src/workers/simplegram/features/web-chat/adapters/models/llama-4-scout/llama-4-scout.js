@@ -9,6 +9,7 @@ import { commonInput } from '../all-models/structured-output.js';
 export const LLAMA_4_SCOUT = Object.freeze({
   id: 'llama-4-scout',
   name: 'Llama 4 Scout',
+  shortName: 'Llama 4',
   address: '@cf/meta/llama-4-scout-17b-16e-instruct',
   neurons: PRICE,
   // Параметры ответа по умолчанию (FR-04, NFR-09, NFR-11); тайм-аут 30 с — FR-134.

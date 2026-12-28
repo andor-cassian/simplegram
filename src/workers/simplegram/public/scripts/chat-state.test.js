@@ -38,19 +38,4 @@ describe('chat state', () => {
       ['Typed while loading', 'sending'],
     ]);
   });
-
-  it('New chat forgets messages, so a late reply finds nothing (FR-23)', () => {
-    const { state, last } = setup();
-    const id = state.addMessage('Hello');
-
-    state.reset();
-
-    expect(state.has(id)).toBe(false);
-    expect(last()).toEqual({
-      messages: [],
-      status: 'ready',
-      truncated: false,
-    });
-    expect(state.addMessage('New')).not.toBe(id);
-  });
 });

@@ -125,7 +125,7 @@ select {
   gap: var(--space-2);
 }
 
-/* New chat (FR-23): размер цели не меньше 44 px, как у переключателя темы. */
+/* Кнопка шапки и окна («Sign out», «Cancel»): размер цели не меньше 44 px, как у переключателя темы. */
 .new-chat {
   min-height: var(--size-target);
   padding: 0 var(--space-4) var(--space-text-lift);

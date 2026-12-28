@@ -66,8 +66,10 @@ test.describe('US-06. Разговор после обновления стра�
     expect(bodies[0]).toMatchObject({ text: 'What is my name?', conversationId: CONVERSATION_ID });
   });
 
-  test('AC-26 Кнопка New chat недоступна, пока разговора нет', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'New chat' })).toBeDisabled();
+  // Изменён с разрешения инженера 2026-12-28 (вкладки чатов, docs/specs/chat-tabs.md).
+  test('AC-26 Пока разговора нет, открыта одна пустая вкладка', async ({ page }) => {
+    await expect(page.locator('.chat-tab')).toHaveCount(1);
+    await expect(page.locator('.chat-tab')).toContainText('New chat');
   });
 
   test('AC-27 Разговор истёк к моменту открытия страницы', async ({ page }) => {

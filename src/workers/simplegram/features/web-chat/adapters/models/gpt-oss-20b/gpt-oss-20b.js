@@ -14,6 +14,7 @@ const REASONING_TOKENS = 400;
 export const GPT_OSS_20B = Object.freeze({
   id: 'gpt-oss-20b',
   name: 'OpenAI GPT-OSS 20B',
+  shortName: 'GPT-OSS',
   address: '@cf/openai/gpt-oss-20b',
   neurons: PRICE,
   // Параметры ответа по умолчанию (FR-04, NFR-09, NFR-11); тайм-аут 30 с — FR-134.

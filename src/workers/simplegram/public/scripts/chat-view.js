@@ -8,6 +8,7 @@ const FAILURE_TEXT_KEYS = {
   unavailable: 'errorUnavailable',
   expired: 'errorExpired',
   signedOut: 'errorSignedOut',
+  chatLimit: 'errorChatLimit',
 };
 
 // Подсказка пустой ленты: обычная или после истёкшего разговора (AC-26, AC-27).
@@ -106,11 +107,6 @@ export function renderFeed({ feed, list, empty, view, texts, onRetry, onRetryHis
   empty.textContent = texts[EMPTY_TEXT_KEYS[view.status] ?? 'emptyFeed'];
   list.replaceChildren(...renderNotes(view, texts, onRetryHistory), ...items);
   feed.scrollTop = feed.scrollHeight;
-}
-
-// New chat недоступна, пока разговора нет и лента пуста, а также во время загрузки (FR-185).
-export function renderNewChat(button, { hasConversation, isBusy }) {
-  button.disabled = !hasConversation || isBusy;
 }
 
 export function renderComposer({ input, sendButton, counter, hint, texts, max }) {

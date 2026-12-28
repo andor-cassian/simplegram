@@ -100,9 +100,10 @@ test.describe('US-41. Буквы Aurebesh', () => {
     const toggle = await toEnglish(page).boundingBox();
     expect(toggle.width).toBeGreaterThanOrEqual(44);
     const title = await page.locator('.app-title').boundingBox();
-    const newChat = await page.getByRole('button', { name: 'New chat' }).boundingBox();
-    const isBeside = title.x + title.width <= newChat.x;
-    const isAbove = title.y + title.height <= newChat.y;
+    // Кнопка New chat ушла во вкладки, в шапке осталась кнопка букв — изменено
+    // с разрешения инженера 2026-12-28 (вкладки чатов, docs/specs/chat-tabs.md).
+    const isBeside = title.x + title.width <= toggle.x;
+    const isAbove = title.y + title.height <= toggle.y;
     expect(isBeside || isAbove).toBe(true);
     const extraWidth = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

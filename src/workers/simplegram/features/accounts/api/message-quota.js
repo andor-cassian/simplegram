@@ -2,7 +2,7 @@
 
 import { logEvent } from '../../../../../platform/logger.js';
 import { accountsStub } from '../adapters/accounts-store.js';
-import { dailyLimitOf } from '../domain/account-rules.js';
+import { chatLimitOf, dailyLimitOf } from '../domain/account-rules.js';
 
 // Ответ уже получен: сбой учёта его не отменяет. Время последнего сообщения поправит следующее.
 // Если админ удалил чат, пока модель отвечала, сохранённая пара удаляется (FR-200).
@@ -20,8 +20,11 @@ async function finish(c, accounts, { message, discard }) {
 
 // send — отправка, findSaved — сохранённый ответ на то же сообщение: повтор доступен и после лимита.
 // discard — удаление разговора, у которого не стало владельца.
-// Возвращает результат отправки, { status: 'not_found' } или { status: 'daily_limit', resetAt }.
-export async function withMessageQuota(c, { conversationId, isNew }, { send, findSaved, discard }) {
+// retentionDays — действующий срок хранения: истёкший чат места не занимает (FR-268).
+// Возвращает результат отправки, { status: 'not_found' | 'chat_limit' } или { status: 'daily_limit', resetAt }.
+export async function withMessageQuota(c, conversation, { retentionDays, ...actions }) {
+  const { conversationId, isNew } = conversation;
+  const { send, findSaved, discard } = actions;
   const { sub, role } = c.get('user');
   const accounts = accountsStub(c.env.ACCOUNTS);
   const begun = await accounts.beginMessage({
@@ -29,6 +32,7 @@ export async function withMessageQuota(c, { conversationId, isNew }, { send, fin
     conversationId,
     isNew,
     limit: dailyLimitOf(role),
+    chats: { limit: chatLimitOf(role), retentionDays },
   });
   if (begun.status === 'daily_limit') return (await findSaved()) ?? begun;
   if (begun.status !== 'ok') return begun;

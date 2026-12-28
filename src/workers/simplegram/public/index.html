@@ -31,13 +31,6 @@
           <div class="app-header__actions">
             <button
               type="button"
-              class="new-chat"
-              id="new-chat"
-              data-i18n="newChat"
-              disabled
-            ></button>
-            <button
-              type="button"
               class="theme-toggle lettering-toggle"
               id="lettering-toggle"
             ></button>
@@ -68,6 +61,10 @@
       </header>
 
       <main class="chat">
+        <!-- Вкладки чатов (FR-267): кнопки добавляет chat-tabs-view.js после ответа сервера. -->
+        <nav class="chat-tabs" id="chat-tabs" data-i18n-label="tabsLabel" hidden>
+          <ul class="chat-tabs__list" id="chat-tabs-list"></ul>
+        </nav>
         <section class="feed" id="feed" role="log" aria-live="polite" data-i18n-label="feedLabel">
           <p class="feed__empty" id="feed-empty" data-i18n="emptyFeed"></p>
           <ol class="feed__list" id="feed-list"></ol>
@@ -97,12 +94,12 @@
       </main>
     </div>
 
-    <dialog class="dialog" id="new-chat-dialog" aria-labelledby="new-chat-title">
-      <h2 class="dialog__title" id="new-chat-title" data-i18n="newChatTitle"></h2>
-      <p class="dialog__text" id="new-chat-text"></p>
+    <dialog class="dialog" id="close-chat-dialog" aria-labelledby="close-chat-title">
+      <h2 class="dialog__title" id="close-chat-title" data-i18n="closeChatTitle"></h2>
+      <p class="dialog__text" id="close-chat-text"></p>
       <form class="dialog__actions" method="dialog">
-        <button class="new-chat" value="cancel" data-i18n="newChatCancel" autofocus></button>
-        <button class="composer__send" value="start" data-i18n="newChatConfirm"></button>
+        <button class="new-chat" value="cancel" data-i18n="closeChatCancel" autofocus></button>
+        <button class="composer__send" value="close" data-i18n="closeChatConfirm"></button>
       </form>
     </dialog>
   </body>

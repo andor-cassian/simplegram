@@ -253,18 +253,23 @@ describe('US-46. Лимиты и служебный ключ', () => {
   });
 
   // До 3 с тест ждёт начала минуты, поэтому предел 15 с (разрешение инженера 2026-12-28).
+  // Сообщения идут в один чат: открытых чатов не больше трёх (FR-268, разрешение инженера 2026-12-28).
   it('FR-189 лимит в минуту считается на пользователя, а не на IP-адрес', async () => {
     const [ann, bob] = [await signIn(ANN), await signIn(BOB)];
     const bindings = { ...env, AI: scriptedAi() };
-    const from = (cookie, ip) =>
-      requestWith(cookie, `${API}/messages`, jsonPost({ text: 'Hi' }, { 'CF-Connecting-IP': ip }), {
-        bindings,
-      });
+    const from = (cookie, ip, conversationId) => {
+      const body = { text: 'Hi', conversationId };
+      const request = jsonPost(body, { 'CF-Connecting-IP': ip });
+      return requestWith(cookie, `${API}/messages`, request, { bindings });
+    };
     await waitForWholeWindow(3000);
+    let conversationId;
     for (let sent = 1; sent <= 10; sent += 1) {
-      expect((await from(ann, `192.0.2.${sent}`)).status).toBe(200);
+      const response = await from(ann, `192.0.2.${sent}`, conversationId);
+      expect(response.status).toBe(200);
+      ({ conversationId } = await response.json());
     }
-    await expectProblem(await from(ann, '192.0.2.99'), 429, 'RATE_LIMITED');
+    await expectProblem(await from(ann, '192.0.2.99', conversationId), 429, 'RATE_LIMITED');
     expect((await from(bob, '192.0.2.1')).status).toBe(200);
   }, 15_000);
 

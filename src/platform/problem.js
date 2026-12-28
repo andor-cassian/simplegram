@@ -18,6 +18,7 @@ const TITLES = {
   UNAUTHENTICATED: 'Sign in required',
   FORBIDDEN: 'Not allowed',
   DAILY_LIMIT_REACHED: 'Daily message limit reached',
+  CHAT_LIMIT_REACHED: 'Too many open chats',
   SETTINGS_CONFLICT: 'Settings were changed',
   SETTINGS_UNAVAILABLE: 'Settings unavailable',
 };
