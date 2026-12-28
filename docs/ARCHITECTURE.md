@@ -43,16 +43,18 @@ flowchart TB
   subgraph sg["simplegram"]
     browser[("<b>Хранилище браузера</b><br/>[localStorage]<br/>тема и буквы")]:::box
     page["<b>Страница чата</b><br/>[HTML, CSS, JavaScript]<br/>лента, отправка по очереди, New chat"]:::box
-    admin["<b>Страница админки</b><br/>[HTML, CSS, JavaScript]<br/>параметры, четыре промпта,<br/>точность токенов, журнал изменений;<br/>чаты пользователей, статистика"]:::box
+    admin["<b>Страница админки</b><br/>[HTML, CSS, JavaScript]<br/>параметры, четыре промпта,<br/>точность токенов, журнал изменений;<br/>чаты пользователей, статистика,<br/>документы"]:::box
     worker["<b>Воркер</b><br/>[Cloudflare Worker, Hono, Zod]<br/>проверяет ввод и частоту, читает настройки,<br/>даёт разговору функцию «спросить модель»"]:::box
     conversation[("<b>Разговор</b><br/>[Durable Object Conversation, SQLite]<br/>один на разговор: пары, окно, сводка, факты,<br/>поиск FTS5, агентный цикл, сжатие памяти")]:::box
     accounts[("<b>Учётные записи</b><br/>[Durable Object Accounts, SQLite]<br/>один на чат: пользователи, сессии,<br/>владельцы разговоров, счётчик за день")]:::box
     settings[("<b>Настройки</b><br/>[Durable Object Settings, SQLite]<br/>один на чат: параметры, промпты,<br/>20 изменений, 100 образцов точности")]:::box
     statistics[("<b>Статистика</b><br/>[Durable Object Statistics, SQLite]<br/>один на чат: вызовы модели<br/>без текстов, 30 дней")]:::box
+    processor["<b>Обработка документа</b><br/>[Durable Object DocumentProcessor]<br/>один на версию документа:<br/>чанки, эмбеддинги, повторы"]:::box
+    documents[("<b>Документы</b><br/>[D1 и Vectorize]<br/>тексты, чанки, индекс FTS5;<br/>векторы чанков")]:::box
     limiter[("<b>Счётчики частоты</b><br/>[Workers Rate Limiting]<br/>сообщения — по пользователю;<br/>вход и настройки — по IP")]:::box
   end
 
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b, bge-m3"]:::ext
   google["<b>Google</b><br/>[Внешняя система]<br/>вход"]:::ext
 
   visitor --> page
@@ -66,6 +68,11 @@ flowchart TB
   worker -- "настройки, образец<br/>точности [RPC]" --> settings
   worker -- "учёт вызовов, отчёт [RPC]" --> statistics
   conversation -. "учёт сжатия [RPC]" .-> statistics
+  worker -- "загрузка, список,<br/>удаление" --> documents
+  worker -- "начать обработку [RPC]" --> processor
+  processor -- "чанки, векторы,<br/>состояние" --> documents
+  processor -- "эмбеддинги [AI]" --> ai
+  processor -. "учёт [RPC]" .-> statistics
   worker -- "проверка частоты" --> limiter
   conversation -- "ответ и факты — функцией воркера;<br/>сводка в фоне — своей привязкой [AI]" --> ai
   conversation -. "настройки<br/>для сжатия [RPC]" .-> settings
@@ -75,7 +82,7 @@ flowchart TB
   classDef ext fill:#6b6b6b,color:#fff,stroke:#4d4d4d
 ```
 
-Скрипты и стили отдаёт Cloudflare Static Assets. Воркер получает `/`, `/admin`, `/admin/chats`, `/admin/statistics`, `/auth/*` и `/api/*`: какую страницу показать, зависит от сессии (ADR-0016). Журнал событий (Cloudflare Logs, без текстов) пишут воркер и оба объекта; он показан на DFD ниже.
+Скрипты и стили отдаёт Cloudflare Static Assets. Воркер получает `/`, `/admin`, `/admin/chats`, `/admin/statistics`, `/admin/documents`, `/auth/*` и `/api/*`: какую страницу показать, зависит от сессии (ADR-0016). Журнал событий (Cloudflare Logs, без текстов) пишут воркер и оба объекта; он показан на DFD ниже.
 
 ## C4. Уровень 3: компоненты
 
@@ -96,6 +103,7 @@ flowchart TB
     send["<b>Обработчик сообщения</b><br/>web-chat/api/send-message.js<br/>проверка ввода, лимит в токенах, ответ"]:::comp
     userchats["<b>Чаты пользователей</b><br/>user-chats/api/user-chats.js<br/>user-chats/application/delete-user.js<br/>поиск, чтение, удаление"]:::comp
     stats["<b>Статистика</b><br/>statistics/api/statistics.js<br/>statistics/adapters/call-recorder.js<br/>отчёт и учёт вызовов"]:::comp
+    docs["<b>Документы</b><br/>documents/api/documents.js<br/>documents/adapters/documents-store.js,<br/>vector-index.js<br/>загрузка, список, удаление"]:::comp
     adminapi["<b>Обработчики настроек</b><br/>settings/api/admin-settings.js<br/>settings/domain/settings-rules.js<br/>settings/domain/model-settings-rules.js"]:::comp
     model["<b>Адаптер модели</b><br/>web-chat/adapters/workers-ai-model.js<br/>model-config.js, model-call-log.js<br/>models/: файл на каждую модель ответа<br/>функция «спросить модель»"]:::comp
     facts["<b>Запуск извлечения фактов</b><br/>web-chat/api/facts-extraction.js"]:::comp
@@ -110,6 +118,8 @@ flowchart TB
   settings[("<b>Настройки</b><br/>Durable Object")]:::box
   accounts[("<b>Учётные записи</b><br/>Durable Object")]:::box
   statistics[("<b>Статистика</b><br/>Durable Object")]:::box
+  processor["<b>Обработка документа</b><br/>Durable Object"]:::box
+  documents[("<b>Документы</b><br/>D1 и Vectorize")]:::box
   google["<b>Google</b>"]:::ext
 
   page --> entry
@@ -126,6 +136,11 @@ flowchart TB
   entry --> adminapi
   entry --> userchats
   entry --> stats
+  entry --> docs
+  docs --> documents
+  docs -- "начать обработку" --> processor
+  processor --> documents
+  processor -- "эмбеддинги" --> ai
   send -. "после ответа" .-> stats
   stats --> statistics
   stats -- "имена" --> oidc
@@ -211,7 +226,7 @@ src/workers/simplegram/
   wrangler.toml          имя simplegram, assets, привязки AI, MESSAGE_RATE_LIMITER, SETTINGS_RATE_LIMITER, SETTINGS_READ_RATE_LIMITER, CONVERSATIONS и SETTINGS (Durable Objects), промпты как текст
   index.js               Hono: маршруты и middleware (журнал, X-Request-Id, частота, ошибки); экспорт классов Conversation и Settings
   README.md
-  public/                интерфейс: index.html (чат), admin.html (админка), admin/chats.html (чаты пользователей), admin/statistics.html (статистика), privacy.html (о данных), styles/, scripts/, scripts/admin/, i18n/
+  public/                интерфейс: index.html (чат), admin.html (админка), admin/chats.html (чаты пользователей), admin/statistics.html (статистика), admin/documents.html (документы), privacy.html (о данных), styles/, scripts/, scripts/admin/, i18n/
   features/web-chat/
     api/                 обработчики сообщения, истории и удаления: проверка ввода, коды ошибок, журнал вызовов модели
     application/         сценарии «ответить в разговоре», «сжать память», «извлечь факты» и агентный цикл: проверка схемой, повтор
@@ -228,6 +243,12 @@ src/workers/simplegram/
     api/                 статистика для админа: дни, день, вызовы, вызов
     adapters/            Durable Object Statistics, учёт вызовов модели
     domain/              нейроны и границы дня; промпт по частям
+  features/documents/
+    api/                 документы для админа: список, загрузка, чтение, удаление, повтор, параметры разбиения
+    application/         один шаг обработки: нарезка, порция эмбеддингов, замена прежней версии
+    adapters/            D1, Vectorize, модель эмбеддингов, Durable Object DocumentProcessor
+    domain/              нарезка на чанки, ключевые слова, проверка файла
+  migrations/            таблицы D1: документы, чанки, индекс FTS5
   features/settings/
     api/                 обработчики админки и публичных настроек; событие settings.updated
     adapters/            Durable Object Settings, чтение настроек чатом с запасными значениями, значения по умолчанию
@@ -255,6 +276,8 @@ src/contracts/tools/     search-history.tool.json — описание инст�
 Чаты пользователей (docs/specs/user-chats.md): только админу, модель не вызывается. Поиск — `POST /api/v1/admin/users/search`: почта не попадает в адрес запроса, который Cloudflare может записать в журнал; пользователь обозначен случайным `id`, а не `sub`. Удаление пользователя идёт так: объект `Accounts` закрывает сессии и отдаёт список чатов, воркер удаляет их по 10 одновременно, стирает связь с пользователем в `Statistics`, затем `Accounts` удаляет запись. Если чат не удалился, запись остаётся, и удаление повторяют.
 
 Статистика (docs/specs/statistics.md, ADR-0017): `withModelCallLog` передаёт каждый вызов модели учёту. После ответа воркер пишет строку без текста в объект `Statistics`, а промпт и ответ — в таблицу `model_calls` разговора; сжатие памяти объект разговора учитывает сам. Сбой учёта — событие `statistics.record_failed`, ответ не меняется. Страница только читает: `GET /api/v1/admin/statistics/*`.
+
+Документы (docs/specs/manage-documents.md, ADR-0019): загрузка записывает текст в D1 и сразу отвечает 202. Дальше работает объект `DocumentProcessor`: по будильнику делает один шаг — нарезает текст, считает эмбеддинги 20 чанков и пишет их в Vectorize или завершает обработку. Состояние — в D1, поэтому после сбоя шаг повторяется, а готовые чанки не пересчитываются. Новая версия документа заменяет прежнюю одним действием, только когда готова целиком. Векторы без строки в D1 безвредны: текст чанка берётся из D1.
 
 Админка (ADR-0006): `GET /api/v1/admin/settings` отдаёт настройки, границы, значения по умолчанию, параметры только для чтения и журнал. `PUT /api/v1/admin/settings` проходит `rateLimit` с привязкой `SETTINGS_RATE_LIMITER` (10 сохранений за 60 с), проверку тела и правила FR-30…FR-32, затем объект `Settings` в одной транзакции сверяет версию (иначе 409 SETTINGS_CONFLICT), записывает настройки и журнал. `GET /api/v1/admin/token-accuracy` отдаёт коэффициенты точности подсчёта по последним 100 образцам (ADR-0009). `GET /api/v1/settings` отдаёт странице чата длину сообщения и срок хранения. Три чтения настроек проходят общий `rateLimit` с привязкой `SETTINGS_READ_RATE_LIMITER` (60 за 60 с с IP, FR-126). Все адреса `/api/v1/admin/*` — только админу (FR-187).
 
@@ -366,12 +389,14 @@ flowchart LR
     C[(Разговоры: переписка, факты, тексты вызовов модели)]
     ST[(Настройки)]
     SC[(Статистика: вызовы без текстов, sub, 30 дней)]
+    DB[(Документы: тексты, чанки, векторы — без личных данных)]
     L[(Журналы: без почты, имени, sub и сессии)]
     W <--> A
     W -- "только владельцу" --> C
     W -- "чтение и удаление — админу" --> C
     W -- "изменение — только админу" --> ST
     W -- "учёт; чтение — только админу" --> SC
+    W -- "загрузка и чтение — только админу" --> DB
     C -- "учёт сжатия" --> SC
     W --> L
   end
@@ -379,9 +404,10 @@ flowchart LR
     G[Вход и ключи подписи]
   end
   subgraph B4[Граница 4: Workers AI]
-    AI[Модель ответа]
+    AI[Модель ответа и эмбеддингов]
   end
   C -- "промпт" --> AI
+  DB -- "тексты чанков" --> AI
   P -- "HTTPS, cookie" --> W
   P -- "выбор аккаунта" --> G
   W -- "код, проверочный код PKCE, секрет клиента" --> G

@@ -7,6 +7,7 @@ const ADMIN_PAGES = [
   { href: '/admin', label: texts.settings },
   { href: '/admin/chats', label: texts.userChats },
   { href: '/admin/statistics', label: texts.statistics },
+  { href: '/admin/documents', label: texts.manageDocuments },
 ];
 const SVG = 'http://www.w3.org/2000/svg';
 const GEAR =

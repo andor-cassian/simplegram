@@ -68,7 +68,12 @@ async function loadMoreCalls({ currentTarget }) {
 
 async function refreshCall() {
   renderCall(null, texts);
-  const result = await load('call', () => loadCall(openedCall.id));
+  // У вызова эмбеддингов текста нет: он лежит в документе (docs/specs/manage-documents.md, FR-246).
+  const isDocument = openedCall.kind === 'embed';
+  byId('call-gone').textContent = isDocument ? texts.documentCall : texts.callGone;
+  const result = await load('call', () =>
+    isDocument ? { status: 'notFound' } : loadCall(openedCall.id),
+  );
   if (!result) return;
   if (result.status === 'notFound') renderCall(null, texts, { isGone: true });
   else renderCall(result.body, texts);

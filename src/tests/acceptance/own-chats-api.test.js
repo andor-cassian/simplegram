@@ -252,6 +252,7 @@ describe('US-46. Лимиты и служебный ключ', () => {
     expect((await requestWith(cookie, url, own)).status).toBe(204);
   });
 
+  // До 3 с тест ждёт начала минуты, поэтому предел 15 с (разрешение инженера 2026-12-28).
   it('FR-189 лимит в минуту считается на пользователя, а не на IP-адрес', async () => {
     const [ann, bob] = [await signIn(ANN), await signIn(BOB)];
     const bindings = { ...env, AI: scriptedAi() };
@@ -265,7 +266,7 @@ describe('US-46. Лимиты и служебный ключ', () => {
     }
     await expectProblem(await from(ann, '192.0.2.99'), 429, 'RATE_LIMITED');
     expect((await from(bob, '192.0.2.1')).status).toBe(200);
-  });
+  }, 15_000);
 
   it('FR-193 анонимный чат без владельца открыть нельзя', async () => {
     const id = env.CONVERSATIONS.newUniqueId().toString();

@@ -1,0 +1,98 @@
+/* Страница «Manage Documents» (docs/specs/manage-documents.md): design tokens и темы те же (UI-01).
+   Виды и списки — из user-chats.css, раскрываемые тексты — из statistics.css. */
+
+.documents__form {
+  grid-template-columns: 1fr;
+}
+
+.documents__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.documents__files {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-text);
+}
+
+.documents__files::file-selector-button {
+  min-height: var(--size-target);
+  margin-inline-end: var(--space-3);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.documents__results {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.documents__results:empty,
+#chunking-error:empty {
+  display: none;
+}
+
+.documents__item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+}
+
+.documents__name {
+  justify-self: start;
+  min-height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--color-accent);
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.documents__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-s);
+}
+
+.documents__status {
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid currentcolor;
+  border-radius: var(--radius-round);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.documents__status[data-status='ready'] {
+  color: var(--color-accent);
+}
+
+.documents__status[data-status='failed'] {
+  color: var(--color-danger);
+}
+
+.documents__progress {
+  width: 100%;
+  accent-color: var(--color-accent);
+}

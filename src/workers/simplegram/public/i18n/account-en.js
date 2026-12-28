@@ -16,5 +16,6 @@ export const accountEn = {
   settings: 'Settings',
   userChats: 'User chats',
   statistics: 'Statistics',
+  manageDocuments: 'Manage Documents',
   privacyTitle: 'Your data',
 };

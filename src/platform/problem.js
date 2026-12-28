@@ -12,6 +12,8 @@ const TITLES = {
   CONVERSATION_NOT_FOUND: 'Conversation not found',
   USER_NOT_FOUND: 'User not found',
   CALL_NOT_FOUND: 'Call not found',
+  DOCUMENT_NOT_FOUND: 'Document not found',
+  DOCUMENT_EXISTS: 'Document already exists',
   CANNOT_DELETE_SELF: 'You cannot delete yourself',
   UNAUTHENTICATED: 'Sign in required',
   FORBIDDEN: 'Not allowed',

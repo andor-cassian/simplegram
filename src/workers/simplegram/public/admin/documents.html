@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Страницу получает только админ (FR-187), поисковикам она закрыта (FR-29). -->
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Imperial-Comnet/HOLONET-01 documents</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/scripts/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/styles/chat.css" />
+    <link rel="stylesheet" href="/styles/admin.css" />
+    <link rel="stylesheet" href="/styles/user-chats.css" />
+    <link rel="stylesheet" href="/styles/statistics.css" />
+    <link rel="stylesheet" href="/styles/documents.css" />
+    <script type="module" src="/scripts/admin/documents-main.js"></script>
+  </head>
+  <body>
+    <div class="admin">
+      <header class="app-header">
+        <h1 class="app-title">
+          <span class="app-title__part">Imperial-Comnet/</span><wbr /><span class="app-title__part"
+            >HOLONET-01</span
+          >
+          <span data-i18n="title"></span>
+        </h1>
+        <div class="app-header__bar">
+          <p class="app-header__user" id="user-name"></p>
+          <div class="app-header__actions">
+            <a class="admin__link" href="/" data-i18n="backToChat"></a>
+            <button
+              type="button"
+              class="theme-toggle lettering-toggle"
+              id="lettering-toggle"
+            ></button>
+            <button type="button" class="theme-toggle" id="theme-toggle">
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--moon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+              </svg>
+              <svg
+                class="theme-toggle__icon theme-toggle__icon--sun"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4.5" />
+                <path
+                  d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"
+                />
+              </svg>
+            </button>
+            <button type="button" class="new-chat" id="sign-out"></button>
+          </div>
+        </div>
+        <p class="app-header__status" id="account-status" role="status"></p>
+      </header>
+
+      <main class="admin__main">
+        <p class="chats__status" id="chats-status" role="status"></p>
+        <section class="chats__view" id="documents-view" aria-labelledby="documents-title" hidden>
+          <h2
+            class="admin__title"
+            id="documents-title"
+            tabindex="-1"
+            data-i18n="documentsTitle"
+          ></h2>
+          <form class="admin__group documents__form" id="upload-form">
+            <label class="field__label" for="upload-files" data-i18n="filesLabel"></label>
+            <input
+              class="documents__files"
+              id="upload-files"
+              type="file"
+              accept=".md,.txt"
+              multiple
+              required
+              aria-describedby="upload-note"
+            />
+            <p class="field__range" id="upload-note" data-i18n="uploadNote"></p>
+            <button
+              class="admin__button admin__button--primary"
+              id="upload-button"
+              data-i18n="upload"
+            ></button>
+            <ul class="documents__results" id="upload-results" role="status"></ul>
+          </form>
+          <form id="chunking-form" novalidate>
+            <fieldset class="admin__group documents__form">
+              <legend data-i18n="chunkingTitle"></legend>
+              <div class="documents__fields" id="chunking-fields"></div>
+              <p class="field__error" id="chunking-error" role="alert"></p>
+              <button class="admin__button" id="chunking-save" data-i18n="saveChunking"></button>
+            </fieldset>
+          </form>
+          <p class="admin__loading" id="documents-loading" data-i18n="loading" hidden></p>
+          <div class="admin__load-error" id="documents-error" role="alert" hidden>
+            <p data-i18n="loadFailed"></p>
+            <button
+              type="button"
+              class="admin__button"
+              id="documents-retry"
+              data-i18n="retry"
+            ></button>
+          </div>
+          <p class="admin__empty" id="documents-empty" data-i18n="noDocuments" hidden></p>
+          <ul class="chats__list" id="documents-list"></ul>
+        </section>
+        <section class="chats__view" id="document-view" aria-labelledby="document-title" hidden>
+          <button
+            type="button"
+            class="admin__button"
+            id="document-back"
+            data-i18n="backToDocuments"
+          ></button>
+          <h2 class="admin__title" id="document-title" tabindex="-1"></h2>
+          <p class="chats__details" id="document-details"></p>
+          <p class="admin__loading" id="document-loading" data-i18n="loading" hidden></p>
+          <div class="admin__load-error" id="document-error" role="alert" hidden>
+            <p data-i18n="loadFailed"></p>
+            <button
+              type="button"
+              class="admin__button"
+              id="document-retry"
+              data-i18n="retry"
+            ></button>
+          </div>
+          <div class="stats__parts" id="document-source"></div>
+          <h3 class="stats__subtitle" id="chunks-title" hidden></h3>
+          <div class="stats__parts" id="document-chunks"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog
+      class="dialog"
+      id="confirm"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-text"
+    >
+      <h2 class="dialog__title" id="confirm-title"></h2>
+      <p class="dialog__text" id="confirm-text"></p>
+      <form class="dialog__actions" method="dialog">
+        <button class="new-chat" value="cancel" data-i18n="cancel" autofocus></button>
+        <button class="admin__button chats__danger" id="confirm-delete" value="delete"></button>
+      </form>
+    </dialog>
+  </body>
+</html>
