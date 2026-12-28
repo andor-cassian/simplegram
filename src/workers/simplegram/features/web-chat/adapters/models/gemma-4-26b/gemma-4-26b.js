@@ -11,9 +11,28 @@ import { commonInput } from '../all-models/structured-output.js';
 // Запас на случай, если рассуждения не выключатся: иначе они отнимали бы место у ответа (FR-152).
 const REASONING_TOKENS = 400;
 
+// Поля запроса, которые в схеме Gemma называются или устроены иначе, чем у других моделей: предел
+// длины — max_completion_tokens, схема ответа лежит внутри json_schema вместе с обязательным именем.
+// https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/ (sync-input.json)
+function buildInput(request, call) {
+  const {
+    max_tokens: maxTokens,
+    response_format: format,
+    ...input
+  } = commonInput(request, { ...call, maxTokens: call.maxTokens + REASONING_TOKENS });
+  const schema = format && { name: request.kind, schema: format.json_schema };
+  return {
+    ...input,
+    max_completion_tokens: maxTokens,
+    ...(schema && { response_format: { type: format.type, json_schema: schema } }),
+    chat_template_kwargs: { enable_thinking: false },
+  };
+}
+
 export const GEMMA_4_26B = Object.freeze({
   id: 'gemma-4-26b',
   name: 'Google Gemma 4 26B',
+  shortName: 'Gemma 4',
   address: '@cf/google/gemma-4-26b-a4b-it',
   neurons: PRICE,
   // Параметры ответа по умолчанию (FR-04, NFR-09, NFR-11); тайм-аут 30 с — FR-134.
@@ -26,10 +45,7 @@ export const GEMMA_4_26B = Object.freeze({
     search_history: historyRule.trim(),
     search_documents: documentsRule.trim(),
   }),
-  buildInput: (request, call) => ({
-    ...commonInput(request, { ...call, maxTokens: call.maxTokens + REASONING_TOKENS }),
-    chat_template_kwargs: { enable_thinking: false },
-  }),
+  buildInput,
   readResult: (result) => {
     const message = result?.choices?.[0]?.message;
     return { output: message?.content, toolCalls: message?.tool_calls, usage: result?.usage };

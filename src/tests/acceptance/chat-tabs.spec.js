@@ -21,7 +21,7 @@ const LIST_PATTERN = '**/api/v1/conversations';
 const [ANN, VENATOR, SHIPS, FRESH] = ['a1', 'b2', 'c3', 'd4'].map((pair) => pair.repeat(32));
 const LONG_QUESTION = 'How long is the Venator and how many people does it need to fly?';
 const CHATS = [
-  { id: ANN, title: 'My name is Ann', model: 'GPT-OSS' },
+  { id: ANN, title: 'My name is Ann', model: 'OpenAI' },
   { id: VENATOR, title: LONG_QUESTION, model: 'Llama 4' },
   { id: SHIPS, title: 'List the ships', model: 'Llama 4' },
 ];

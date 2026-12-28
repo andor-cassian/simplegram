@@ -3,7 +3,7 @@ import { en as texts } from '../i18n/en.js';
 import { ChatTabs } from './chat-tabs.js';
 
 const chat = (id, title = `Question ${id}`) => ({ id, title, model: 'Llama 4' });
-const listOf = (...conversations) => ({ conversations, newConversationModel: 'GPT-OSS' });
+const listOf = (...conversations) => ({ conversations, newConversationModel: 'OpenAI' });
 
 function setup(...conversations) {
   const onChange = vi.fn();
@@ -19,7 +19,7 @@ describe('chat tabs', () => {
   it('starts with one empty tab named after the model of new chats', () => {
     const { tabs } = setup();
 
-    expect(names(tabs)).toEqual(['GPT-OSS · New chat']);
+    expect(names(tabs)).toEqual(['OpenAI · New chat']);
     expect(tabs.isEmpty(tabs.selected)).toBe(true);
   });
 
@@ -48,7 +48,7 @@ describe('chat tabs', () => {
     tabs.nameByMessage(tabs.selected, 'How long\n is  the Venator?');
     tabs.nameByMessage(tabs.selected, 'Second message');
 
-    expect(names(tabs)).toEqual(['GPT-OSS · How long is the Venator?']);
+    expect(names(tabs)).toEqual(['OpenAI · How long is the Venator?']);
   });
 
   it('allows three tabs and adds chats from another device only when asked', () => {

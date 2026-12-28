@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.6.0
+  version: 4.7.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -63,6 +63,8 @@ info:
 
     Версия 4.6.0 (docs/specs/chat-tabs.md), совместимо: вкладки чатов. Новые операции `GET /api/v1/conversations`
     и `POST /api/v1/conversations/{conversationId}/close`; код 409 CHAT_LIMIT_REACHED у отправки сообщения.
+
+    Версия 4.7.0 (docs/specs/reply-model.md), совместимо: третья модель ответа `gemma-4-26b` (FR-263, FR-264).
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.

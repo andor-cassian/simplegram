@@ -9,9 +9,28 @@ describe('gemma-4-26b adapter', () => {
 
     expect(input).toMatchObject({
       chat_template_kwargs: { enable_thinking: false },
-      max_tokens: 800,
+      max_completion_tokens: 800,
       temperature: 0.3,
     });
+    expect(input).not.toHaveProperty('max_tokens');
+  });
+
+  it('names the answer schema, as the model page requires', () => {
+    const { response_format: format } = GEMMA_4_26B.buildInput(REQUEST, { maxTokens: 400 });
+
+    expect(format).toMatchObject({
+      type: 'json_schema',
+      json_schema: { name: 'reply', schema: { type: 'object', required: ['reply'] } },
+    });
+  });
+
+  it('sends tools without an answer schema', () => {
+    const tools = [{ type: 'function', function: { name: 'search_documents' } }];
+
+    const input = GEMMA_4_26B.buildInput({ ...REQUEST, tools }, { maxTokens: 400 });
+
+    expect(input.tools).toEqual(tools);
+    expect(input).not.toHaveProperty('response_format');
   });
 
   it('returns output, tool calls and usage only, without reasoning (FR-153)', () => {
