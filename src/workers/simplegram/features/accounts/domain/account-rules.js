@@ -9,6 +9,13 @@ export const SESSION_MS = SESSION_DAYS * DAY_MS;
 // Сообщений в сутки на пользователя, счёт с 00:00 UTC, как у нейронов (FR-189).
 export const DAILY_MESSAGE_LIMIT = 30;
 
+// Открытых чатов у одного пользователя (docs/specs/chat-tabs.md, FR-268).
+export const OPEN_CHAT_LIMIT = 3;
+
+// Чат без сохранённого ответа занимает место, только пока модель может отвечать (до 40 с): после сбоя
+// воркера запись осталась бы и держала место зря.
+export const PENDING_CHAT_MS = 2 * 60 * 1000;
+
 // Запись о владельце хранится дольше разговора (не больше 7 дней, FR-40): истёкший разговор ещё узнаётся
 // и удаляется при обращении, если его будильник не сработал (FM-009).
 export const OWNER_RECORD_MS = 14 * DAY_MS;
@@ -31,3 +38,6 @@ export function roleOf(email, adminEmails) {
 
 // Лимит действует только на обычного пользователя (FR-189).
 export const dailyLimitOf = (role) => (role === ROLE.user ? DAILY_MESSAGE_LIMIT : null);
+
+// Проверка после релиза создаёт чаты сама и вкладок не видит (FR-280).
+export const chatLimitOf = (role) => (role === ROLE.service ? null : OPEN_CHAT_LIMIT);

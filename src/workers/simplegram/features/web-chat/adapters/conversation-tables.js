@@ -296,6 +296,11 @@ export class ConversationTables {
     return row?.reply ?? null;
   }
 
+  // Самое раннее сохранённое сообщение — название вкладки (docs/specs/chat-tabs.md, FR-269).
+  firstText() {
+    return this.#exec('SELECT text FROM pairs ORDER BY seq LIMIT 1').toArray()[0]?.text;
+  }
+
   // Последние limit пар от старых к новым и признак, что были более ранние (FR-57). Номер самой
   // ранней пары больше 0 — пары удалены прежним лимитом 100 этапов 3–5 (FR-67, AUD-2026-005).
   history(limit) {

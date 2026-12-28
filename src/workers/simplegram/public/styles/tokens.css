@@ -46,6 +46,9 @@
   --size-icon: 22px;
   --size-icon-s: 16px;
   --width-content: 760px;
+  /* Вкладки чата: три помещаются на странице целиком, на телефоне полоса прокручивается. */
+  --width-tab-min: 9rem;
+  --width-tab-max: 15rem;
   --height-input-max: 160px;
 }
 
@@ -75,6 +78,8 @@
   --color-changed-tape: #f08a00;
   --shadow-bubble: 0 1px 2px rgb(23 38 31 / 12%);
   --shadow-popup: 0 6px 24px rgb(23 38 31 / 22%);
+  /* Полоска сверху у выбранной вкладки чата. */
+  --shadow-tab: inset 0 3px 0 var(--color-accent);
   --color-backdrop: rgb(23 38 31 / 45%);
 }
 

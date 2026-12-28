@@ -18,8 +18,10 @@ import {
   uploadDocument,
 } from './features/documents/api/documents.js';
 import {
+  closeConversation,
   deleteConversation,
   getConversationMessages,
+  getConversations,
 } from './features/web-chat/api/conversations.js';
 import { sendMessage } from './features/web-chat/api/send-message.js';
 import {
@@ -88,7 +90,9 @@ app.post(
   sendMessage,
 );
 // История и удаление разговора модель не вызывают, частота не ограничивается (ADR-0002, TM-011).
+app.get('/api/v1/conversations', people, getConversations);
 app.get('/api/v1/conversations/:conversationId/messages', people, getConversationMessages);
+app.post('/api/v1/conversations/:conversationId/close', people, closeConversation);
 app.delete('/api/v1/conversations/:conversationId', deleteConversation);
 
 // Настройки (ADR-0006): админка — только админу (FR-187). Сохранения ограничены отдельным счётчиком

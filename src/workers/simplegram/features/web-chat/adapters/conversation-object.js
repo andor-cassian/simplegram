@@ -280,17 +280,22 @@ export class Conversation extends DurableObject {
     return { status: 'ok', ...saved, rejected: result.rejected, usage: result.usage };
   }
 
-  // RPC: последние пары для показа, от старых к новым (FR-22, FR-57). Только чтение.
-  // retentionDays — действующий срок хранения из настроек (FR-40, ADR-0006).
-  async getHistory({ retentionDays } = MEMORY_POLICY) {
+  // Чтение для показа: модель разговора и то, что вернёт read. retentionDays — действующий срок
+  // хранения из настроек (FR-40, ADR-0006).
+  async #read({ retentionDays }, read) {
     const state = await this.#load({ retentionDays });
     if (!state) return { status: 'not_found' };
-    const { model } = modelOfConversation(state);
-    return {
-      status: 'ok',
-      model: model.id,
-      ...this.#tables.history(MEMORY_POLICY.historyMaxPairs),
-    };
+    return { status: 'ok', model: modelOfConversation(state).model.id, ...read() };
+  }
+
+  // RPC: последние пары для показа, от старых к новым (FR-22, FR-57). Только чтение.
+  getHistory(policy = MEMORY_POLICY) {
+    return this.#read(policy, () => this.#tables.history(MEMORY_POLICY.historyMaxPairs));
+  }
+
+  // RPC: первое сообщение для названия вкладки (docs/specs/chat-tabs.md, FR-269). Только чтение.
+  getTab(policy = MEMORY_POLICY) {
+    return this.#read(policy, () => ({ text: this.#tables.firstText() }));
   }
 
   // RPC: тексты вызовов модели (FR-220). false — разговора нет, и тексты не сохраняются: удалять их

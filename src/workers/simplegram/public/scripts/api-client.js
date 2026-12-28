@@ -8,10 +8,12 @@ const conversationUrl = (conversationId) =>
 // Сервер ждёт каждый вызов ответа до 30 с, все вместе — до 40 с, браузер — до 45 с (NFR-11).
 const TIMEOUT_MS = 45_000;
 
-// 404 при отправке: разговора на сервере уже нет (FR-24); 401: сессия закончилась (AC-202).
+// 404 при отправке: разговора на сервере уже нет (FR-24); 401: сессия закончилась (AC-202); 409: уже
+// открыто три чата (FR-268).
 const REASON_BY_STATUS = {
   401: 'signedOut',
   404: 'expired',
+  409: 'chatLimit',
   429: 'rateLimited',
   503: 'unavailable',
 };
@@ -94,6 +96,20 @@ export async function loadHistory(conversationId) {
   if (!Array.isArray(body?.messages)) return { status: 'failed' };
   const { messages, truncated, model } = body;
   return { status: 'ok', messages, truncated: truncated === true, model };
+}
+
+// Открытые чаты для вкладок (FR-271): { conversations: [{ id, title, model }], newConversationModel } или null.
+export async function loadConversations() {
+  const response = await call('/api/v1/conversations', { cache: 'no-store' });
+  if (!response?.ok) return null;
+  const body = await readJson(response);
+  return Array.isArray(body?.conversations) ? body : null;
+}
+
+// Закрыть чат (FR-276). Чата уже нет (404) — цель достигнута.
+export async function closeConversation(conversationId) {
+  const response = await call(`${conversationUrl(conversationId)}/close`, { method: 'POST' });
+  return response !== null && (response.ok || response.status === 404);
 }
 
 // Действующие лимит длины и срок хранения (FR-40) или null, если узнать не удалось (AC-51).

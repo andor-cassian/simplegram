@@ -42,7 +42,7 @@ flowchart TB
 
   subgraph sg["simplegram"]
     browser[("<b>Хранилище браузера</b><br/>[localStorage]<br/>тема и буквы")]:::box
-    page["<b>Страница чата</b><br/>[HTML, CSS, JavaScript]<br/>лента, отправка по очереди, New chat"]:::box
+    page["<b>Страница чата</b><br/>[HTML, CSS, JavaScript]<br/>вкладки до трёх чатов, лента,<br/>отправка по очереди в каждом чате"]:::box
     admin["<b>Страница админки</b><br/>[HTML, CSS, JavaScript]<br/>параметры, четыре промпта,<br/>точность токенов, журнал изменений;<br/>чаты пользователей, статистика,<br/>документы"]:::box
     worker["<b>Воркер</b><br/>[Cloudflare Worker, Hono, Zod]<br/>проверяет ввод и частоту, читает настройки,<br/>даёт разговору функцию «спросить модель»"]:::box
     conversation[("<b>Разговор</b><br/>[Durable Object Conversation, SQLite]<br/>один на разговор: пары, окно, сводка, факты,<br/>поиск FTS5, агентный цикл, сжатие памяти")]:::box
@@ -273,6 +273,8 @@ src/contracts/tools/     search-history.tool.json, search-documents.tool.json �
 8. Ответ `{ "reply", "conversationId" }`, либо 404 CONVERSATION_NOT_FOUND, 503 MODEL_UNAVAILABLE, 502 MODEL_BAD_OUTPUT.
 
 `GET /api/v1/conversations/{id}/messages` и `DELETE /api/v1/conversations/{id}` проходят `requestContext` без ограничения частоты (TM-011) и обращаются к тому же объекту; история не отдаёт разговор старше срока хранения из настроек.
+
+Вкладки чатов (docs/specs/chat-tabs.md): `GET /api/v1/conversations` берёт у объекта `Accounts` открытые чаты пользователя, а название каждого — у его объекта `Conversation` (начало первого сообщения и имя модели; отдельно не хранится). `POST /api/v1/conversations/{id}/close` записывает в `Accounts` время закрытия: чат пропадает у пользователя, данные остаются до конца срока и видны админу. Предел в три чата проверяет `beginMessage` того же объекта до вызова модели, поэтому одновременные запросы его не обходят. На странице `chat-tabs.js` хранит вкладки, у каждой свои лента и очередь отправки; `chat-tabs-view.js` их рисует.
 
 Чаты пользователей (docs/specs/user-chats.md): только админу, модель не вызывается. Поиск — `POST /api/v1/admin/users/search`: почта не попадает в адрес запроса, который Cloudflare может записать в журнал; пользователь обозначен случайным `id`, а не `sub`. Удаление пользователя идёт так: объект `Accounts` закрывает сессии и отдаёт список чатов, воркер удаляет их по 10 одновременно, стирает связь с пользователем в `Statistics`, затем `Accounts` удаляет запись. Если чат не удалился, запись остаётся, и удаление повторяют.
 

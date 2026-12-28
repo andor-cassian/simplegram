@@ -25,7 +25,6 @@ const signInButton = (page) => page.getByRole('link', { name: 'Sign in with Goog
 const signOutButton = (page) => page.getByRole('button', { name: 'Sign out' });
 const newChatButton = (page) => page.getByRole('button', { name: 'New chat', exact: true });
 const gear = (page) => page.getByRole('button', { name: 'Admin menu' });
-const dialog = (page) => page.getByRole('dialog', { name: 'Start a new chat?' });
 
 async function signInAs(page, name) {
   await page.goto('/');
@@ -133,7 +132,9 @@ test.describe('US-43, US-44. Свои чаты', () => {
     await expect(page.locator('#user-name')).toHaveText('Local Admin');
   });
 
-  test('AC-206 New chat предупреждает и не удаляет прежний чат', async ({ page }) => {
+  // Предупреждение переехало к закрытию вкладки (AC-291, AC-292). Изменён
+  // с разрешения инженера 2026-12-28 (вкладки чатов, docs/specs/chat-tabs.md).
+  test('AC-206 New chat открывает новый чат и не удаляет прежний', async ({ page }) => {
     const deleted = [];
     page.on('request', (sent) => {
       if (sent.method() === 'DELETE') deleted.push(sent.url());
@@ -144,19 +145,6 @@ test.describe('US-43, US-44. Свои чаты', () => {
     await expect(userMessages(page)).toHaveCount(1);
 
     await newChatButton(page).click();
-    await expect(dialog(page)).toContainText("You won't be able to come back");
-    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog(page)).toBeHidden();
-    await expect(userMessages(page)).toHaveCount(1);
-
-    await newChatButton(page).click();
-    await page.keyboard.press('Escape');
-    await expect(dialog(page)).toBeHidden();
-    await expect(userMessages(page)).toHaveCount(1);
-    await expect(newChatButton(page)).toBeFocused();
-
-    await newChatButton(page).click();
-    await dialog(page).getByRole('button', { name: 'Start new chat' }).click();
     await expect(userMessages(page)).toHaveCount(0);
     await expect(messageInput(page)).toBeFocused();
     const bodies = await recordMessages(page);

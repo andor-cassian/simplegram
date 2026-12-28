@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.5.0
+  version: 4.6.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -60,6 +60,9 @@ info:
     Версия 4.5.0 (docs/specs/document-answers.md, ADR-0018, ADR-0019), совместимо: ответы по документам.
     Необязательный параметр `documentTokens`; в статистике вид вызова `search`, части промпта `tools` и
     `documents`, роль `tool`. Запросы и ответы чата не меняются.
+
+    Версия 4.6.0 (docs/specs/chat-tabs.md), совместимо: вкладки чатов. Новые операции `GET /api/v1/conversations`
+    и `POST /api/v1/conversations/{conversationId}/close`; код 409 CHAT_LIMIT_REACHED у отправки сообщения.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -302,6 +305,17 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '409':
+          description: |
+            Первое сообщение нового чата, а у пользователя уже открыто три. Код `CHAT_LIMIT_REACHED` (FR-268).
+            Модель не вызывается, чат не создаётся.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '415':
           description: Заголовок `Content-Type` не `application/json`. Код `UNSUPPORTED_MEDIA_TYPE`.
           headers:
@@ -354,6 +368,73 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/conversations:
+    get:
+      operationId: getConversations
+      summary: Открытые чаты пользователя для вкладок
+      description: |
+        Чаты по времени создания, не больше трёх (FR-268, FR-270). Закрытых и истёкших нет. Название — начало
+        первого сообщения, сервер читает его из самого чата (FR-269). Пагинации нет, частота не ограничена,
+        модель не вызывается.
+      x-side-effects: none
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Открытые чаты.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationTabs'
+              examples:
+                oneChat:
+                  value:
+                    conversations:
+                      - id: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+                        title: How long is the Venator?
+                        model: Llama 4
+                    newConversationModel: GPT-OSS
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/conversations/{conversationId}/close:
+    post:
+      operationId: closeConversation
+      summary: Закрыть чат
+      description: |
+        Чат исчезает у пользователя на всех устройствах, читать его и писать в него больше нельзя: 404.
+        Данные остаются до конца срока хранения и видны админу (FR-276). Открыть снова нельзя.
+        Повторный вызов тоже отвечает 204, поэтому `Idempotency-Key` не нужен (CON-07). Частота не
+        ограничена, модель не вызывается.
+      x-side-effects: irreversible
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdPath'
+      responses:
+        '204':
+          description: Чат закрыт.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/InvalidConversationId'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/conversations/{conversationId}/messages:
     get:
       operationId: getConversationMessages
@@ -2056,6 +2137,37 @@ components:
       type: string
       description: UUID в каноническом виде, нижний регистр.
       pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    ConversationTabs:
+      type: object
+      additionalProperties: false
+      required: [conversations, newConversationModel]
+      properties:
+        conversations:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, model]
+            properties:
+              id:
+                type: string
+                pattern: '^[0-9a-f]{64}$'
+              title:
+                type: [string, 'null']
+                minLength: 1
+                maxLength: 80
+                description: Начало первого сообщения; null, если прочитать чат не удалось.
+              model:
+                type: [string, 'null']
+                minLength: 1
+                maxLength: 12
+                description: Короткое имя модели чата; null, если прочитать чат не удалось.
+        newConversationModel:
+          type: string
+          minLength: 1
+          maxLength: 12
+          description: Короткое имя модели, на которой начнётся новый чат.
     SendMessageRequest:
       type: object
       additionalProperties: false
@@ -2548,5 +2660,6 @@ components:
             - UNAUTHENTICATED
             - FORBIDDEN
             - DAILY_LIMIT_REACHED
+            - CHAT_LIMIT_REACHED
             - SETTINGS_CONFLICT
             - SETTINGS_UNAVAILABLE

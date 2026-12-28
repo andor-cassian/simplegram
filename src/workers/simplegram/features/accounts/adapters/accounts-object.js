@@ -4,7 +4,15 @@
 // Значения передаются в sql.exec параметрами, SQL без склейки текста (SEC-04).
 
 import { DurableObject } from 'cloudflare:workers';
-import { DAY_MS, OWNER_RECORD_MS, SESSION_MS, nextReset, utcDay } from '../domain/account-rules.js';
+import {
+  DAY_MS,
+  OPEN_CHAT_LIMIT,
+  OWNER_RECORD_MS,
+  PENDING_CHAT_MS,
+  SESSION_MS,
+  nextReset,
+  utcDay,
+} from '../domain/account-rules.js';
 import { USERS_PER_PAGE, cursorOf, matchesQuery, parseCursor } from '../domain/user-search.js';
 
 const SCHEMA = [
@@ -45,6 +53,7 @@ export class Accounts extends DurableObject {
     super(ctx, env);
     for (const statement of SCHEMA) this.#run(statement);
     this.#addUserIds();
+    this.#addClosedAt();
   }
 
   // Записи до docs/specs/user-chats.md созданы без id.
@@ -54,6 +63,24 @@ export class Accounts extends DurableObject {
       this.#run('ALTER TABLE users ADD COLUMN id TEXT');
     this.#run(`UPDATE users SET id = ${NEW_USER_ID} WHERE id IS NULL`);
     this.#run('CREATE UNIQUE INDEX IF NOT EXISTS users_id ON users (id)');
+  }
+
+  // Записи до docs/specs/chat-tabs.md: открытыми остаются три последних чата каждого (FR-279).
+  #addClosedAt() {
+    const columns = this.#run("SELECT name FROM pragma_table_info('conversations')");
+    if (columns.some(({ name }) => name === 'closed_at')) return;
+    this.#run('ALTER TABLE conversations ADD COLUMN closed_at INTEGER');
+    this.#run(
+      `UPDATE conversations SET closed_at = ? WHERE id IN (
+         SELECT id FROM (
+           SELECT id, ROW_NUMBER() OVER (
+             PARTITION BY sub ORDER BY COALESCE(last_message_at, created_at) DESC, id
+           ) AS place FROM conversations
+         ) WHERE place > ?
+       )`,
+      Date.now(),
+      OPEN_CHAT_LIMIT,
+    );
   }
 
   #run(query, ...bindings) {
@@ -110,7 +137,7 @@ export class Accounts extends DurableObject {
   // RPC: разговор с самым поздним сообщением или null (FR-184).
   latestConversation(sub) {
     const [row] = this.#run(
-      `SELECT id FROM conversations WHERE sub = ? AND last_message_at > ?
+      `SELECT id FROM conversations WHERE sub = ? AND last_message_at > ? AND closed_at IS NULL
        ORDER BY last_message_at DESC LIMIT 1`,
       sub,
       Date.now() - OWNER_RECORD_MS,
@@ -118,29 +145,80 @@ export class Accounts extends DurableObject {
     return row?.id ?? null;
   }
 
+  // Закрытый чат для пользователя не существует (FR-276).
   ownsConversation(sub, id) {
-    return this.#run('SELECT 1 FROM conversations WHERE id = ? AND sub = ?', id, sub).length > 0;
+    return (
+      this.#run(
+        'SELECT 1 FROM conversations WHERE id = ? AND sub = ? AND closed_at IS NULL',
+        id,
+        sub,
+      ).length > 0
+    );
+  }
+
+  // RPC: идентификаторы открытых чатов по времени создания (FR-270).
+  openConversations({ sub, retentionDays }) {
+    return this.#run(
+      `SELECT id FROM conversations
+       WHERE sub = ? AND closed_at IS NULL AND last_message_at > ?
+       ORDER BY created_at, id LIMIT ?`,
+      sub,
+      Date.now() - retentionDays * DAY_MS,
+      OPEN_CHAT_LIMIT,
+    ).map(({ id }) => id);
+  }
+
+  // RPC: закрыть чат (FR-276). Повтор не меняет время закрытия. false — чата нет или он чужой.
+  closeConversation(sub, id) {
+    const closed = this.#run(
+      `UPDATE conversations SET closed_at = COALESCE(closed_at, ?)
+       WHERE id = ? AND sub = ? RETURNING id`,
+      Date.now(),
+      id,
+      sub,
+    );
+    return closed.length > 0;
+  }
+
+  // Свободного места для нового чата нет. Место занимают открытые чаты в пределах срока хранения и те,
+  // где модель отвечает впервые. limit null — предела нет.
+  #isChatLimitReached(sub, { limit, retentionDays }, now) {
+    if (limit === null) return false;
+    const [{ count }] = this.#run(
+      `SELECT COUNT(*) AS count FROM conversations
+       WHERE sub = ? AND closed_at IS NULL
+         AND (last_message_at > ? OR (last_message_at IS NULL AND created_at > ?))`,
+      sub,
+      now - retentionDays * DAY_MS,
+      now - PENDING_CHAT_MS,
+    );
+    return count >= limit;
   }
 
   forgetConversation(id) {
     this.#run('DELETE FROM conversations WHERE id = ?', id);
   }
 
-  // RPC: до вызова модели. Место в дневном лимите занимается сразу, иначе одновременные сообщения
-  // обошли бы его. limit null — без лимита.
-  // { status: 'ok', day } | { status: 'not_found' } | { status: 'daily_limit', resetAt }.
-  beginMessage({ sub, conversationId, isNew, limit }) {
-    const now = Date.now();
-    const day = utcDay(now);
-    if (!isNew && !this.ownsConversation(sub, conversationId)) return { status: 'not_found' };
+  #sentOn(sub, day) {
     const [sent] = this.#run(
       'SELECT count FROM daily_messages WHERE sub = ? AND day = ?',
       sub,
       day,
     );
-    if (limit !== null && (sent?.count ?? 0) >= limit) {
+    return sent?.count ?? 0;
+  }
+
+  // RPC: до вызова модели. Место в дневном лимите занимается сразу, иначе одновременные сообщения
+  // обошли бы его. limit null — без лимита. chats: { limit, retentionDays } — предел открытых чатов.
+  // { status: 'ok', day } | { status: 'not_found' | 'chat_limit' } | { status: 'daily_limit', resetAt }.
+  beginMessage({ sub, conversationId, isNew, limit, chats = { limit: null } }) {
+    const now = Date.now();
+    const day = utcDay(now);
+    if (!isNew && !this.ownsConversation(sub, conversationId)) return { status: 'not_found' };
+    if (limit !== null && this.#sentOn(sub, day) >= limit) {
       return { status: 'daily_limit', resetAt: new Date(nextReset(now)).toISOString() };
     }
+    if (isNew && this.#isChatLimitReached(sub, chats, now)) return { status: 'chat_limit' };
     this.#run(
       `INSERT INTO daily_messages VALUES (?, ?, 1)
        ON CONFLICT (sub, day) DO UPDATE SET count = count + 1`,
@@ -148,7 +226,12 @@ export class Accounts extends DurableObject {
       day,
     );
     if (isNew) {
-      this.#run('INSERT INTO conversations VALUES (?, ?, ?, NULL)', conversationId, sub, now);
+      this.#run(
+        'INSERT INTO conversations (id, sub, created_at) VALUES (?, ?, ?)',
+        conversationId,
+        sub,
+        now,
+      );
     }
     return { status: 'ok', day };
   }
