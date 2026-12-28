@@ -1,5 +1,7 @@
 // Параметры разбиения на странице «Manage Documents» (FR-241). Границы проверяет сервер.
+// Несохранённые правки подсвечены так же, как в настройках (FR-168).
 
+import { renderChanged } from './changed-fields.js';
 import { createFieldHelp } from './field-help.js';
 
 const NAMES = ['chunkSize', 'overlap'];
@@ -15,12 +17,16 @@ function createField(name, texts) {
   caption.className = 'field__label';
   caption.htmlFor = name;
   caption.textContent = label;
-  head.append(caption, createFieldHelp(name, { label: texts.helpLabel(label), text: help }));
+  const mark = document.createElement('span');
+  mark.className = 'field__changed';
+  mark.id = `${name}-changed`;
+  Object.assign(mark.dataset, { field: name, input: name });
+  head.append(caption, createFieldHelp(name, { label: texts.helpLabel(label), text: help }), mark);
   const input = document.createElement('input');
   input.className = 'field__input';
   input.id = name;
   input.type = 'number';
-  input.setAttribute('aria-describedby', `${name}-range chunking-error`);
+  input.setAttribute('aria-describedby', `${name}-changed ${name}-range chunking-error`);
   const note = document.createElement('p');
   note.className = 'field__range';
   note.id = `${name}-range`;
@@ -29,15 +35,26 @@ function createField(name, texts) {
   return field;
 }
 
-// save(values) → { status, detail? }; onSaved(values) — после удачного сохранения.
-export function setupChunking({ texts, save, onSaved }) {
+// save(values) → { status, detail? }; onSaved — после удачного сохранения, onEdited — после правки.
+export function setupChunking({ texts, save, onSaved, onEdited }) {
   byId('chunking-fields').append(...NAMES.map((name) => createField(name, texts)));
-  // Пока админ меняет поле, обновление списка его не перезаписывает.
-  let isEdited = false;
-  byId('chunking-form').addEventListener('input', () => {
-    isEdited = true;
+  const form = byId('chunking-form');
+  let saved = null;
+  const changed = () => NAMES.filter((name) => saved && byId(name).value !== String(saved[name]));
+  const showChanged = () => {
+    const shown = changed();
+    renderChanged(form, { shown, count: shown.length }, texts);
+  };
+  const fill = (values) => {
+    saved = values;
+    for (const name of NAMES) byId(name).value = values[name];
+    showChanged();
+  };
+  form.addEventListener('input', () => {
+    showChanged();
+    onEdited();
   });
-  byId('chunking-form').addEventListener('submit', async (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = byId('chunking-save');
     const values = Object.fromEntries(NAMES.map((name) => [name, byId(name).valueAsNumber]));
@@ -49,11 +66,11 @@ export function setupChunking({ texts, save, onSaved }) {
       byId('chunking-error').textContent = detail ?? texts.chunkingFailed;
       return;
     }
-    isEdited = false;
-    onSaved(body);
+    fill(body);
+    onSaved();
   });
   return function showChunking(values) {
-    if (isEdited) return;
-    for (const name of NAMES) byId(name).value = values[name];
+    // Обновление списка не перезаписывает поля, которые админ сейчас меняет.
+    if (changed().length === 0) fill(values);
   };
 }

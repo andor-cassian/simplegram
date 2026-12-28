@@ -36,11 +36,12 @@ let lastRefresh = 0;
 const showChunking = setupChunking({
   texts,
   save: saveChunking,
-  onSaved: (values) => {
+  onSaved: () => {
     setStatus(texts.chunkingSaved);
-    showChunking(values);
     refresh();
   },
+  // «Saved.» рядом с новой несохранённой правкой обманывало бы.
+  onEdited: () => setStatus(''),
 });
 
 // Диктор узнаёт только об итоге, а не о каждом шаге шкалы.

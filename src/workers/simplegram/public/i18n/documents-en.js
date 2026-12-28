@@ -39,6 +39,8 @@ export const documentsEn = {
     },
   },
   helpLabel: (label) => `Help: ${label}`,
+  changed: adminEn.changed,
+  unsavedCount: adminEn.unsavedCount,
   saveChunking: 'Save',
   chunkingSaved: 'Saved. The new values apply to the next documents.',
   chunkingFailed: "Couldn't save the values. Try again.",

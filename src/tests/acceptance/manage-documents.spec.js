@@ -230,6 +230,42 @@ test.describe('US-61. Ход и итог', () => {
 });
 
 test.describe('US-62. Параметры разбиения', () => {
+  test('AC-263 несохранённые правки подсвечены, как в настройках', async ({ page }) => {
+    const server = await stubServer(page, {
+      documents: [processing({ chunkCount: 120, vectorCount: 40 })],
+    });
+    await page.route(`${LIST}/chunking`, (route) => {
+      server.chunking = route.request().postDataJSON();
+      return route.fulfill(json(server.chunking));
+    });
+    await open(page);
+    const size = page.getByLabel('Chunk size, tokens', { exact: true });
+    const total = page.locator('#unsaved-count');
+    await expect(size).toHaveValue('300');
+    await expect(size).not.toHaveAttribute('data-changed');
+
+    await size.fill('200');
+    await expect(size).toHaveAttribute('data-changed');
+    await expect(size).toHaveAccessibleDescription(/^Changed/);
+    await expect(total).toHaveText('Unsaved changes: 1');
+
+    // Список обновляется раз в секунду и правку не стирает.
+    const calls = server.listCalls;
+    await expect.poll(() => server.listCalls).toBeGreaterThan(calls + 1);
+    await expect(size).toHaveValue('200');
+
+    await size.fill('300');
+    await expect(size).not.toHaveAttribute('data-changed');
+    await expect(total).toBeEmpty();
+
+    await size.fill('200');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('#chats-status')).toContainText('Saved.');
+    await expect(size).not.toHaveAttribute('data-changed');
+    await size.fill('250');
+    await expect(page.locator('#chats-status')).toBeEmpty();
+  });
+
   test('AC-263 сохранение, пометка у прежних документов и Process again', async ({ page }) => {
     const server = await stubServer(page, { documents: [documentOf()] });
     await page.route(`${LIST}/chunking`, (route) => {

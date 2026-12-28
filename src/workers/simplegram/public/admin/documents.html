@@ -94,7 +94,10 @@
               <legend data-i18n="chunkingTitle"></legend>
               <div class="documents__fields" id="chunking-fields"></div>
               <p class="field__error" id="chunking-error" role="alert"></p>
-              <button class="admin__button" id="chunking-save" data-i18n="saveChunking"></button>
+              <div class="admin__actions">
+                <button class="admin__button" id="chunking-save" data-i18n="saveChunking"></button>
+                <p class="admin__unsaved" id="unsaved-count" aria-live="polite"></p>
+              </div>
             </fieldset>
           </form>
           <p class="admin__loading" id="documents-loading" data-i18n="loading" hidden></p>
