@@ -33,3 +33,18 @@ export function selectDocuments(found, limit, count) {
 
 export const firstSearchLimit = (documentTokens, hasTool) =>
   hasTool ? Math.floor(documentTokens * FIRST_SEARCH_SHARE) : documentTokens;
+
+// Имя или обозначение: слово с большой буквы не в начале предложения или слово с цифрой (MC80A).
+const NAME =
+  /(?<![.!?]\s*|^\s*)(?<![\p{L}\p{N}])(?!I\b)\p{Lu}[\p{L}\p{N}]+|\p{L}+\p{N}|\p{N}+\p{L}/u;
+const hasName = (text) => NAME.test(text);
+// Дальше этого числа пар вопрос, скорее всего, уже о другом.
+const FOLLOW_UP_PAIRS = 3;
+
+// Текст для поиска до ответа. Уточнение «And its crew?» не называет, о ком речь, поэтому ищется вместе с
+// последним вопросом, где имя есть, а без такого — с предыдущим (FM-102).
+export function searchText(question, window) {
+  if (hasName(question) || window.length === 0) return question;
+  const earlier = window.slice(-FOLLOW_UP_PAIRS).map(({ text }) => text);
+  return `${earlier.findLast(hasName) ?? earlier.at(-1)} ${question}`;
+}

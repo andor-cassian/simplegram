@@ -172,10 +172,9 @@ export class Conversation extends DurableObject {
     const { text, model, policy, prompts, requestId } = message;
     const startedAt = Date.now();
     const tokenizer = openTokenizer({ requestId });
-    const conversation = {
-      ...this.#remembered(state),
-      documents: await findDocuments(text, policy, searchDocuments),
-    };
+    const memory = this.#remembered(state);
+    const documents = await findDocuments(text, memory.window, policy, searchDocuments);
+    const conversation = { ...memory, documents };
     const compressionsBefore = this.#compressions;
     const replied = await replyInConversation(conversation, text, {
       askModel: (request) => askModel({ ...request, model: model.id }),

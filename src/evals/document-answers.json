@@ -7,6 +7,10 @@
     {
       "text": "And how many crew members does it need?",
       "answer": "5[,.]?4\\d\\d"
+    },
+    {
+      "text": "How much does it cost?",
+      "answer": "112[,.]?000[,.]?000"
     }
   ],
   [
@@ -30,7 +34,7 @@
   [
     {
       "text": "Who hires Cassian for the robbery on Aldhani?",
-      "answer": "Luthen"
+      "answer": "^(?!.*Vel).*Luthen"
     }
   ],
   [

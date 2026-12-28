@@ -11,6 +11,7 @@ import {
   expectProblem,
   history,
   inputsOf,
+  isExtractCall,
   isToolStep,
   modelAnswer,
   modelDocumentSearch,
@@ -67,6 +68,22 @@ describe('US-64. Ответ по документам', () => {
     expect(content).not.toContain('150,000,000');
     expect(input.messages.at(-1)).toEqual({ role: 'user', content: QUESTION });
     expect(input.messages.at(-3)).toEqual(documentsBlock(input));
+  });
+
+  it('AC-265 уточнение без имени ищется вместе с прежним вопросом', async () => {
+    await uploadReady(admin, vectors, { 'ships.md': SHIPS });
+    const ann = await signIn(ANN);
+    const ai = searchAi({ relevant: ['Imperial I'] });
+    const bindings = chatBindings(vectors);
+    const { conversationId } = await sendFully(ann, { text: QUESTION }, ai, bindings);
+    ai.run.mockClear();
+
+    await sendFully(ann, { text: 'And what does it carry?', conversationId }, ai, bindings);
+
+    const [[, { query }]] = callsOf(ai, RERANKER_ID);
+    expect(query).toBe(`${QUESTION} And what does it carry?`);
+    const { messages } = replyInputs(ai.chat).findLast((input) => !isExtractCall(input));
+    expect(messages.at(-1).content).toBe('And what does it carry?');
   });
 
   it('AC-266 чанк, найденный только по словам, и чанк, найденный только по смыслу, — в контексте', async () => {

@@ -5,7 +5,7 @@
 //   content(records, emptyText?) → текст результата, hits(records) → { facts, pairs, documentChunks } }.
 
 import { messageTokens } from '../domain/conversation-context.js';
-import { DOCUMENTS_RESULT, documentsContent } from '../domain/document-recall.js';
+import { DOCUMENTS_RESULT, documentsContent, searchText } from '../domain/document-recall.js';
 import {
   SEARCH_RESULT,
   countRecall,
@@ -128,8 +128,8 @@ export async function runTool(step, tools, { seen, number, count }) {
 }
 
 // Поиск по документам до ответа (FR-255). Без документов или с documentTokens 0 его нет.
-export async function findDocuments(question, policy, searchDocuments) {
+export async function findDocuments(question, window, policy, searchDocuments) {
   if (!searchDocuments || !policy.documentTokens) return { isAvailable: false, chunks: [] };
-  const { status, chunks } = await searchDocuments(question);
+  const { status, chunks } = await searchDocuments(searchText(question, window));
   return { isAvailable: status === 'ok', chunks };
 }

@@ -1,7 +1,12 @@
 // Найденное в документах для промпта (FR-255, FR-259, FR-261).
 
 import { describe, expect, it } from 'vitest';
-import { documentsContent, firstSearchLimit, selectDocuments } from './document-recall.js';
+import {
+  documentsContent,
+  firstSearchLimit,
+  searchText,
+  selectDocuments,
+} from './document-recall.js';
 
 const count = (text) => text.length;
 const chunk = (id, length) => ({ id, text: 'x'.repeat(length) });
@@ -34,4 +39,35 @@ describe('documentsContent', () => {
 it('leaves a third of the budget to search_documents while the tool is offered', () => {
   expect(firstSearchLimit(1500, true)).toBe(1000);
   expect(firstSearchLimit(1500, false)).toBe(1500);
+});
+
+describe('searchText (FM-102)', () => {
+  const window = [
+    { text: 'How long is the Home One cruiser?', reply: 'Long.' },
+    { text: 'And how many crew members does it need?', reply: 'Many.' },
+  ];
+
+  it('searches a follow-up together with the last question that has a name', () => {
+    expect(searchText('And its price?', window)).toBe(
+      'How long is the Home One cruiser? And its price?',
+    );
+  });
+
+  it.each(['How fast is the Venator?', 'Is the mc80a faster?', 'Сколько стоит корабль Венатор?'])(
+    'searches a question with its own name alone: %s',
+    (question) => expect(searchText(question, window)).toBe(question),
+  );
+
+  it('takes the previous question when no question has a name', () => {
+    const nameless = [{ text: 'how long is the venator?', reply: 'Long.' }];
+    expect(searchText('Can I see its crew?', nameless)).toBe(
+      'how long is the venator? Can I see its crew?',
+    );
+  });
+
+  it('searches the first question as it is and forgets names after three pairs', () => {
+    expect(searchText('And its price?', [])).toBe('And its price?');
+    const later = [window[0], window[1], window[1], window[1]];
+    expect(searchText('And its price?', later)).toBe(`${window[1].text} And its price?`);
+  });
 });
