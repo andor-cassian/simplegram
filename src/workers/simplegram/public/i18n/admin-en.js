@@ -52,6 +52,35 @@ export const adminEn = {
     replyTemperature: 'Reply temperature',
     summaryTemperature: 'Summary temperature',
   },
+  // Подсказки у знака «?» (FR-229): что делает настройка и на что влияет её изменение.
+  helpLabel: (field) => `About: ${field}`,
+  fieldHelp: {
+    promptBudgetTokens:
+      'The most text the model can get in one reply call: system prompt, facts, summary, recent messages, search results and the question. More means a better memory but a higher cost.',
+    windowMaxTokens:
+      'How much of the recent conversation the model sees word for word. When it grows larger, the oldest messages move to the summary.',
+    windowAfterFoldTokens:
+      'How much of the recent conversation stays word for word after the older messages move to the summary.',
+    summaryLengthTokens:
+      'The longest summary of older messages. A longer one keeps more details but takes more of the prompt.',
+    recallTokens:
+      'How much text found in older messages can be added to one reply. 0 turns search off.',
+    historySearches:
+      'How many times the model can search older messages before it answers. Every search is one more model call.',
+    pinnedFactsTokens:
+      'Space for facts about the visitor, such as name or preferences, that the model sees in every reply. 0 hides them from the model.',
+    driftWarningPercent:
+      'Writes a warning to the log when our token count differs from the count reported by the model by more than this.',
+    compressAtPercent:
+      'When the prompt reaches this share of its budget, older messages are summarized early, in the background.',
+    maxMessageTokens: 'The longest message a visitor can send.',
+    retentionDays: 'A chat is deleted this many days after its last message.',
+    replyMaxTokens: 'The longest reply the model can write. A longer reply costs more.',
+    replyTemperature:
+      'How varied the replies are. Low values give steady, predictable answers, high values give more creative ones.',
+    summaryTemperature:
+      'How freely the summary is worded. Keep it low so that the summary stays close to the facts.',
+  },
   // Пояснения после границ поля (FR-122).
   fieldNotes: {
     recallTokens: 'total for all searches of one message',
