@@ -100,24 +100,24 @@
 
 .help__button {
   position: relative;
-  width: var(--size-icon);
-  height: var(--size-icon);
+  width: var(--size-icon-s);
+  height: var(--size-icon-s);
   padding: 0;
   border: var(--border-width) solid var(--color-text-muted);
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-xs);
   background-color: transparent;
   color: var(--color-text-muted);
-  font-size: var(--font-size-s);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   cursor: help;
 }
 
-/* Область нажатия 24 на 24 вместе с рамкой (T-TARGET). */
+/* Знак маленький, область нажатия — 24 на 24 (T-TARGET). */
 .help__button::after {
   content: '';
   position: absolute;
-  inset: calc(-2 * var(--border-width));
+  inset: calc((var(--size-icon-s) - var(--size-target-min)) / 2 - var(--border-width));
 }
 
 .help__button:hover,

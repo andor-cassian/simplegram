@@ -12,6 +12,7 @@
   --font-family-latin: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-family-aurebesh: 'Aurebesh', var(--font-family-latin);
   --font-family-base: var(--font-family-latin);
+  --font-size-xs: 0.6875rem;
   --font-size-s: 0.8125rem;
   --font-size-m: 1rem;
   --font-size-l: 1.25rem;
@@ -23,6 +24,7 @@
   --space-4: 1rem;
   --space-6: 1.5rem;
 
+  --radius-xs: 3px;
   --radius-s: 8px;
   --radius-m: 16px;
   --radius-round: 999px;
@@ -31,7 +33,9 @@
   --color-changed-stripe: #14100a;
 
   --size-target: 44px;
+  --size-target-min: 24px;
   --size-icon: 22px;
+  --size-icon-s: 16px;
   --width-content: 760px;
   --height-input-max: 160px;
 }
