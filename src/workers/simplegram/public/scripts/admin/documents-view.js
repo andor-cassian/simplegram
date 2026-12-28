@@ -153,6 +153,7 @@ function createPart(title, ...content) {
   return part;
 }
 
+// Обновляется и во время обработки: сколько чанков из всех уже загружено.
 export function renderDocumentHead(item, texts) {
   byId('document-title').textContent = item.name;
   byId('document-details').textContent = joined(
@@ -160,6 +161,8 @@ export function renderDocumentHead(item, texts) {
     texts.statuses[item.status],
     item.status === 'ready' && totals(item, texts),
   );
+  byId('chunks-title').textContent =
+    item.chunkCount === null ? texts.splitting : texts.chunksTitle(item);
 }
 
 // body null — документ ещё не загружен.
@@ -176,6 +179,5 @@ export function renderDocument(body, texts) {
   );
   byId('document-source').replaceChildren(...source);
   byId('chunks-title').hidden = body === null;
-  byId('chunks-title').textContent = texts.chunksTitle(chunks.length);
   byId('document-chunks').replaceChildren(...chunks);
 }

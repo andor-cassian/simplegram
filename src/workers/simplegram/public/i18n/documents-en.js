@@ -44,7 +44,7 @@ export const documentsEn = {
   saveChunking: 'Save',
   chunkingSaved: 'Saved. The new values apply to the next documents.',
   chunkingFailed: "Couldn't save the values. Try again.",
-  storedTitle: 'Stored Documents',
+  storedTitle: 'Stored documents',
   noDocuments: 'No documents yet. Add .md or .txt files.',
   size: (bytes) =>
     bytes < 1024 ? countOf(bytes, 'byte', 'bytes') : `${number(Math.round(bytes / 1024))} KB`,
@@ -79,7 +79,9 @@ export const documentsEn = {
   documentFailed: (name) => `${name} was not processed.`,
   backToDocuments: '← All documents',
   source: 'Source text',
-  chunksTitle: (count) => `Chunks: ${number(count)}`,
+  // Загружен — значит, вектор чанка уже в базе и поиск его найдёт.
+  chunksTitle: ({ chunkCount, vectorCount }) =>
+    `Chunks: ${number(vectorCount)} of ${number(chunkCount)} loaded`,
   // Текст до первого раздела.
   noSection: 'Start of the document',
   chunkTitle: ({ position, section, tokens }) =>

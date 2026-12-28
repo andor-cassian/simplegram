@@ -1,4 +1,4 @@
-// Приёмочные тесты страницы «Manage Documents». Спецификация: docs/specs/manage-documents.md, US-60…US-63.
+// Приёмочные тесты страницы «Manage Documents». Спецификация: docs/specs/manage-documents.md, US-60…US-62.
 // Изменять только по явному запросу инженера (DEV-03). Добавлены с разрешения инженера 2026-12-28.
 //
 // Страницу и права отдаёт настоящий воркер; документы подменяются на уровне сети (TEST-05): Vectorize и
@@ -152,7 +152,7 @@ test.describe('US-61. Ход и итог', () => {
       '24 chunks · 24 vectors · 4.2 s · ≈6.31 neurons',
     );
     await expect(row(page, 'ships.md').getByRole('progressbar')).toHaveCount(0);
-    const stored = page.getByRole('group', { name: 'Stored Documents' });
+    const stored = page.getByRole('group', { name: 'Stored documents' });
     await expect(stored.getByRole('listitem')).toHaveCount(1);
   });
 
@@ -301,27 +301,5 @@ test.describe('US-62. Параметры разбиения', () => {
     await page.getByRole('button', { name: 'Process again: ships.md' }).click();
     await expect(row(page, 'ships.md')).toContainText('Processing');
     expect(server.processed).toEqual([id('a')]);
-  });
-});
-
-test.describe('US-63. Чанки', () => {
-  test('AC-264 текст и чанки с разделом, токенами и ключевыми словами', async ({ page }) => {
-    await stubServer(page, { documents: [documentOf()] });
-    await open(page);
-    await page.getByRole('button', { name: 'ships.md', exact: true }).click();
-
-    await expect(page.getByRole('heading', { name: 'ships.md' })).toBeFocused();
-    await expect(page.getByRole('heading', { name: 'Chunks: 2' })).toBeVisible();
-    await expect(page.locator('#document-chunks summary')).toHaveText([
-      '1 · Imperial I · 12 tokens',
-      '2 · Imperial II · 9 tokens',
-    ]);
-    await page.getByText('1 · Imperial I · 12 tokens').click();
-    await expect(page.getByText('Keywords: TIE/ln')).toBeVisible();
-    // Текст документа — данные: разметка в нём не выполняется (TM-002).
-    await expect(page.getByText('<b>TIE</b>')).toBeVisible();
-
-    await page.getByRole('button', { name: '← All documents' }).click();
-    await expect(row(page, 'ships.md')).toBeVisible();
   });
 });

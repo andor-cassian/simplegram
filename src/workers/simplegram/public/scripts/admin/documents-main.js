@@ -53,6 +53,18 @@ function announce(next) {
   }
 }
 
+// Открытый документ, пока он обрабатывается: число загруженных чанков растёт вместе со списком. Текст и
+// чанки загружаются заново, только когда документ нарезан.
+function updateOpened(next) {
+  if (byId('document-view').hidden) return;
+  const item = next.find(({ id }) => id === openedDocument.id);
+  if (!item) return;
+  const isSplit = openedDocument.chunkCount === null && item.chunkCount !== null;
+  openedDocument = item;
+  renderDocumentHead(item, texts);
+  if (isSplit) refreshDocument();
+}
+
 function showList({ documents: next, chunking }) {
   announce(next);
   documents = next;
@@ -63,16 +75,17 @@ function showList({ documents: next, chunking }) {
     onProcess: startAgain,
     onDelete: removeDocument,
   });
+  updateOpened(next);
 }
 
-// Запрос раз в секунду, только пока есть что показывать: идёт обработка, открыт список, вкладка видна
-// (FR-238).
+// Запрос раз в секунду, только пока есть что показывать: вкладка видна, а на экране список или документ,
+// который обрабатывается (FR-238).
+const shownDocuments = () => (byId('document-view').hidden ? documents : [openedDocument]);
+
 function schedule(delay) {
   clearTimeout(pollTimer);
   const isNeeded =
-    documents.some(({ status }) => status === 'processing') &&
-    !byId('documents-view').hidden &&
-    !document.hidden;
+    !document.hidden && shownDocuments().some(({ status }) => status === 'processing');
   if (isNeeded) pollTimer = setTimeout(refresh, delay);
 }
 
@@ -131,8 +144,10 @@ async function refreshDocument() {
   const result = await load('document', () => loadDocument(openedDocument.id));
   if (result?.status === 'notFound') backToList(texts.documentGone);
   else if (result) {
-    renderDocumentHead(result.body.document, texts);
+    openedDocument = result.body.document;
+    renderDocumentHead(openedDocument, texts);
     renderDocument(result.body, texts);
+    schedule(POLL_MS);
   }
 }
 
