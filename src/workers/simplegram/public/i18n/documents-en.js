@@ -1,4 +1,4 @@
-// Тексты страницы «Manage Documents» (UI-05, docs/specs/manage-documents.md).
+// Тексты страницы «Manage documents» (UI-05, docs/specs/manage-documents.md).
 
 import { adminEn } from './admin-en.js';
 import { en } from './en.js';
@@ -12,7 +12,7 @@ export const documentsEn = {
   backToChat: adminEn.backToChat,
   loading: 'Loading…',
   loadFailed: "Couldn't load the data.",
-  documentsTitle: 'Manage Documents',
+  documentsTitle: 'Manage documents',
   filesLabel: 'Add documents',
   uploadNote: '.md or .txt files in UTF-8, up to 500 KB each. Do not upload personal data.',
   upload: 'Upload',

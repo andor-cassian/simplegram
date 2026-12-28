@@ -1,4 +1,4 @@
-// Страница «Manage Documents» (docs/specs/manage-documents.md): список с ходом обработки → документ.
+// Страница «Manage documents» (docs/specs/manage-documents.md): список с ходом обработки → документ.
 
 import { documentsEn as texts } from '../../i18n/documents-en.js';
 import { loadUser } from '../account-api.js';

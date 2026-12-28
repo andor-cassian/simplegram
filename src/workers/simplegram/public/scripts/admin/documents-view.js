@@ -1,4 +1,4 @@
-// Отрисовка страницы «Manage Documents». Имена и тексты документов выводятся только через textContent
+// Отрисовка страницы «Manage documents». Имена и тексты документов выводятся только через textContent
 // (TM-002).
 
 import { formatTime, joined } from './list-views.js';

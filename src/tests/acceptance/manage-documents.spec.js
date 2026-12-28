@@ -1,4 +1,4 @@
-// Приёмочные тесты страницы «Manage Documents». Спецификация: docs/specs/manage-documents.md, US-60…US-62.
+// Приёмочные тесты страницы «Manage documents». Спецификация: docs/specs/manage-documents.md, US-60…US-62.
 // Изменять только по явному запросу инженера (DEV-03). Добавлены с разрешения инженера 2026-12-28.
 //
 // Страницу и права отдаёт настоящий воркер; документы подменяются на уровне сети (TEST-05): Vectorize и
@@ -30,7 +30,7 @@ test.describe('US-60. Загрузка', () => {
     });
     await page.goto('/admin/chats');
     await page.getByRole('button', { name: 'Admin menu' }).click();
-    await page.getByRole('link', { name: 'Manage Documents' }).click();
+    await page.getByRole('link', { name: 'Manage documents' }).click();
     await expect(page).toHaveURL('/admin/documents');
     await expect(page.getByText('No documents yet. Add .md or .txt files.')).toBeVisible();
     await expect(page.getByText('Do not upload personal data.')).toBeVisible();
@@ -193,7 +193,7 @@ test.describe('US-61. Ход и итог', () => {
     await expect(page.getByRole('rowheader', { name: 'Documents' })).toBeVisible();
     await page.locator('#day-view .chats__item').click();
     await expect(page.locator('#call-gone')).toHaveText(
-      'The text is not stored here. Open the document in Manage Documents.',
+      'The text is not stored here. Open the document in Manage documents.',
     );
   });
 

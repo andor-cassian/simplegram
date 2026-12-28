@@ -61,6 +61,6 @@ export const statisticsEn = {
   },
   roles: { system: 'System', user: 'User', assistant: 'Assistant' },
   noOutput: 'The model did not answer.',
-  documentCall: 'The text is not stored here. Open the document in Manage Documents.',
+  documentCall: 'The text is not stored here. Open the document in Manage documents.',
   callGone: 'The text is no longer stored: it is deleted together with its chat.',
 };
