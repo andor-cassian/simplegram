@@ -40,6 +40,7 @@
   overflow-wrap: anywhere;
 }
 
+.documents__form .chats__list:empty,
 .documents__results:empty,
 #chunking-error:empty {
   display: none;
@@ -51,7 +52,7 @@
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-s);
-  background-color: var(--color-surface);
+  background-color: var(--color-bg);
 }
 
 .documents__name {

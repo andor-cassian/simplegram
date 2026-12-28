@@ -152,6 +152,8 @@ test.describe('US-61. Ход и итог', () => {
       '24 chunks · 24 vectors · 4.2 s · ≈6.31 neurons',
     );
     await expect(row(page, 'ships.md').getByRole('progressbar')).toHaveCount(0);
+    const stored = page.getByRole('group', { name: 'Stored Documents' });
+    await expect(stored.getByRole('listitem')).toHaveCount(1);
   });
 
   test('AC-261 вызов эмбеддингов в Statistics: вид Documents, вместо текста — где его искать', async ({

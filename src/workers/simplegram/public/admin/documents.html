@@ -100,18 +100,21 @@
               </div>
             </fieldset>
           </form>
-          <p class="admin__loading" id="documents-loading" data-i18n="loading" hidden></p>
-          <div class="admin__load-error" id="documents-error" role="alert" hidden>
-            <p data-i18n="loadFailed"></p>
-            <button
-              type="button"
-              class="admin__button"
-              id="documents-retry"
-              data-i18n="retry"
-            ></button>
-          </div>
-          <p class="admin__empty" id="documents-empty" data-i18n="noDocuments" hidden></p>
-          <ul class="chats__list" id="documents-list"></ul>
+          <fieldset class="admin__group documents__form">
+            <legend data-i18n="storedTitle"></legend>
+            <p class="admin__loading" id="documents-loading" data-i18n="loading" hidden></p>
+            <div class="admin__load-error" id="documents-error" role="alert" hidden>
+              <p data-i18n="loadFailed"></p>
+              <button
+                type="button"
+                class="admin__button"
+                id="documents-retry"
+                data-i18n="retry"
+              ></button>
+            </div>
+            <p class="admin__empty" id="documents-empty" data-i18n="noDocuments" hidden></p>
+            <ul class="chats__list" id="documents-list"></ul>
+          </fieldset>
         </section>
         <section class="chats__view" id="document-view" aria-labelledby="document-title" hidden>
           <button

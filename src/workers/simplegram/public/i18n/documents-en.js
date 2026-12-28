@@ -44,6 +44,7 @@ export const documentsEn = {
   saveChunking: 'Save',
   chunkingSaved: 'Saved. The new values apply to the next documents.',
   chunkingFailed: "Couldn't save the values. Try again.",
+  storedTitle: 'Stored Documents',
   noDocuments: 'No documents yet. Add .md or .txt files.',
   size: (bytes) =>
     bytes < 1024 ? countOf(bytes, 'byte', 'bytes') : `${number(Math.round(bytes / 1024))} KB`,
