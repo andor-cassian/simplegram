@@ -165,6 +165,61 @@ legend .field__changed:not(:empty) {
   background-color: var(--color-bg);
 }
 
+select.field__input {
+  min-height: var(--size-select);
+  padding-block: var(--space-1);
+}
+
+/* Раскрытый список в стиле сайта (FR-230). Это обычный select: клавиатура и диктор работают как
+   раньше, а браузер без base-select показывает свой список. */
+@supports (appearance: base-select) {
+  select.field__input,
+  select.field__input::picker(select) {
+    appearance: base-select;
+  }
+
+  select.field__input {
+    align-items: center;
+    cursor: pointer;
+  }
+
+  select.field__input:hover {
+    border-color: var(--color-accent);
+  }
+
+  select.field__input::picker-icon {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  select.field__input::picker(select) {
+    margin-block: var(--space-1);
+    padding: var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-s);
+    background-color: var(--color-surface);
+    box-shadow: var(--shadow-popup);
+    color: var(--color-text);
+  }
+
+  select.field__input option {
+    min-height: var(--size-option);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-xs);
+  }
+
+  select.field__input option:hover,
+  select.field__input option:focus-visible {
+    outline: none;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  select.field__input option:checked {
+    font-weight: 600;
+  }
+}
+
 .field__textarea {
   resize: vertical;
   font-family: inherit;

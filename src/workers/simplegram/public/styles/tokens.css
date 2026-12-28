@@ -33,6 +33,8 @@
   --color-changed-stripe: #14100a;
 
   --size-target: 44px;
+  --size-select: 36px;
+  --size-option: 32px;
   --size-target-min: 24px;
   --size-icon: 22px;
   --size-icon-s: 16px;
