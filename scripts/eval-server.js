@@ -3,7 +3,7 @@
 // События журнала сервера (JSON-строки) собираются в logs.
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,12 +55,28 @@ function lineCollector(logs) {
 // Подставной Google стоит рядом с сервером: настройки и сообщения доступны только после входа.
 const googlePortOf = (port) => port + 1000;
 
-function spawnServer(port, persist, logs) {
+// Копия настроек воркера, где документы читаются из настоящей базы и настоящего индекса. Загружать и
+// удалять документы на таком сервере нельзя: изменится база сайта.
+function configWithDocuments(dir) {
+  const worker = join(root, 'src', 'workers', 'simplegram');
+  const absolute = (path) => join(worker, path).replaceAll('\\', '/');
+  const config = readFileSync(join(worker, 'wrangler.toml'), 'utf8')
+    .replace('main = "index.js"', `main = "${absolute('index.js')}"`)
+    .replace('directory = "./public"', `directory = "${absolute('public')}"`)
+    .replace(/^binding = "DOCUMENT(S|_VECTORS)"$/gm, '$&\nremote = true');
+  const path = join(dir, 'wrangler.toml');
+  writeFileSync(path, config);
+  return path;
+}
+
+function spawnServer(port, persist, logs, hasDocuments) {
   const args = [
     join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
     'dev',
     '--config',
-    join(root, 'src', 'workers', 'simplegram', 'wrangler.toml'),
+    hasDocuments
+      ? configWithDocuments(persist)
+      : join(root, 'src', 'workers', 'simplegram', 'wrangler.toml'),
     '--port',
     String(port),
     '--persist-to',
@@ -146,12 +162,13 @@ async function send({ base, headers, logs }, text, conversationId) {
   }
 }
 
-export function startEvalServer(port, name) {
+// documents: true — поиск идёт по документам сайта, только чтение.
+export function startEvalServer(port, name, { documents = false } = {}) {
   const base = `http://127.0.0.1:${port}`;
   const logs = [];
   const persist = mkdtempSync(join(tmpdir(), `simplegram-${name}-`));
   const google = startFakeGoogle(googlePortOf(port));
-  const server = spawnServer(port, persist, logs);
+  const server = spawnServer(port, persist, logs, documents);
   const headers = {};
   const session = { base, headers, logs };
   return {
@@ -164,6 +181,7 @@ export function startEvalServer(port, name) {
     },
     saveSettings: (values, model) => saveSettings(session, values, model),
     send: (text, conversationId) => send(session, text, conversationId),
+    read: async (path) => (await fetch(`${base}/api/v1${path}`, { headers })).json(),
     remove: (id) => fetch(`${base}/api/v1/conversations/${id}`, { method: 'DELETE', headers }),
     async stop() {
       server.kill();

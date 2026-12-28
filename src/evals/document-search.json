@@ -1,0 +1,78 @@
+{
+  "questions": [
+    {
+      "text": "Who hires Cassian for the robbery on Aldhani?",
+      "chunk": "Luthen",
+      "answer": "Luthen"
+    },
+    {
+      "text": "What is the class of the backup hyperdrive of the Imperial I-class Star Destroyer?",
+      "section": "Imperial I-class",
+      "chunk": "Backup hyperdrive: Class 8",
+      "answer": "\\b(8|eight)\\b"
+    },
+    {
+      "text": "How long is the Home One cruiser?",
+      "section": "MC80A Home One",
+      "chunk": "Length: 1,200",
+      "answer": "1[,.]?[23]00"
+    },
+    {
+      "text": "How many clone troopers fit into an Acclamator?",
+      "section": "Acclamator",
+      "chunk": "16,000 clone troopers",
+      "answer": "16[,.]?000"
+    },
+    {
+      "text": "Which ship does Cassian steal while dressed as a test pilot?",
+      "chunk": "TIE Avenger",
+      "answer": "TIE Avenger"
+    },
+    {
+      "text": "What do the prisoners on Narkina 5 build?",
+      "chunk": "Narkina 5[\\s\\S]*(parts|Death Star)",
+      "answer": "Death Star"
+    },
+    {
+      "text": "Who is the assistant in Luthen's antiques shop?",
+      "chunk": "Kleya",
+      "answer": "Kleya"
+    },
+    {
+      "text": "How much does a CR90 corvette cost?",
+      "section": "CR90",
+      "chunk": "1,200,000 credits",
+      "answer": "1[,.]?200[,.]?000"
+    },
+    {
+      "text": "Who designed the Venator-class Star Destroyer?",
+      "section": "Venator",
+      "chunk": "Lira Wessex",
+      "answer": "Wessex"
+    },
+    {
+      "text": "What false names does Cassian use?",
+      "chunk": "Keef Girgo|Varian Skye",
+      "answer": "Clem|Keef|Varian"
+    },
+    {
+      "text": "What is the name of the droid that lives with Maarva?",
+      "chunk": "B2EMO",
+      "answer": "B2EMO|Bee"
+    },
+    {
+      "text": "How many crew members does the EF76 Nebulon-B need?",
+      "section": "EF76 Nebulon-B",
+      "chunk": "Crew: 920",
+      "answer": "\\b(920|850|854)\\b"
+    }
+  ],
+  "unrelated": [
+    "Hello! How are you today?",
+    "Translate \"good morning\" into Spanish",
+    "My cat is called Pixel",
+    "What is the capital of France?",
+    "Write a short birthday wish for my mother",
+    "What did I say about my flight?"
+  ]
+}

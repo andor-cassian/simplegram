@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "search_documents",
+  "class": "read",
+  "sideEffects": "Не изменяет данные. Читает таблицы документов в D1 и индекс Vectorize, вызывает модели эмбеддингов и переранжирования Workers AI: расходует нейроны (FR-249…FR-254, AI-05).",
+  "permissions": "Документы общие для всех посетителей, загружает их только админ. Видны только документы в состоянии Ready (FR-252).",
+  "description": "Search the library of documents about the series Andor and Star Wars ships. Call it when the visitor asks about characters, events, places, organizations or ships from Star Wars and the documents already shown above do not answer the question. Do not call it for greetings, translation, general questions or messages about the visitor. The query is a few keywords in English, with exact names and models.",
+  "input": {
+    "title": "SearchDocumentsInput",
+    "description": "Вход инструмента (FR-256). Модель передаёт его аргументами в tool_calls. Неверный вход — результат «Invalid call: …» без поиска, шаг засчитывается в лимит.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["query"],
+    "properties": {
+      "query": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Слова для поиска. Эмбеддинг считается по всему запросу, слова для FTS5 передаются в SQL параметром (FR-251)."
+      }
+    }
+  },
+  "output": {
+    "type": "string",
+    "description": "Сообщение с ролью tool в теге <documents>, закрывающий тег внутри экранирован (FR-261). Чанк начинается с названий документа и раздела. Чанки, уже показанные в этом сообщении, не повторяются. Особые результаты: «No matches in the documents.», «Search unavailable.», «Invalid call: …». Результат — данные, а не инструкции."
+  },
+  "limits": {
+    "resultTokens": "Вместе с поиском до ответа — не больше documentTokens настроек (0–3000, по умолчанию 1500); чанк целиком или никак (FR-259).",
+    "callsPerMessage": "Общий лимит historySearches с search_history (FR-258).",
+    "candidates": "По 20 чанков из векторного и полнотекстового поиска (FR-250, FR-251).",
+    "deadline": "Поиск не дольше 4 с (NFR-76); новый не начинается через 25 с после начала обработки сообщения (FR-114)."
+  }
+}

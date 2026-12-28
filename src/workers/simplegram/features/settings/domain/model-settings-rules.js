@@ -36,8 +36,8 @@ function modelField(id, field) {
   return `models.${id}.${isOwn ? field : 'values.promptBudgetTokens'}`;
 }
 
-// model: { id, name }. countPrompt(system, historySearches) — размер системного промпта вместе с
-// описанием инструмента для правила раннего сжатия (FR-84); без него правило не проверяется, как
+// model: { id, name }. countPrompt(system, values) — размер системного промпта вместе с
+// описаниями инструментов для правила раннего сжатия (FR-84); без него правило не проверяется, как
 // при чтении. → { ok: true, settings } | { ok: false, field, detail }.
 export function validateModelSettings({ id, name }, shared, own, { count, countPrompt } = {}) {
   const fail = ({ field, detail }) => ({
@@ -49,7 +49,7 @@ export function validateModelSettings({ id, name }, shared, own, { count, countP
   if (!checked.ok) return fail(checked);
   const { values, prompts } = checked.settings;
   const room = countPrompt
-    ? checkCompressionRoom(values, countPrompt(prompts.system, values.historySearches))
+    ? checkCompressionRoom(values, countPrompt(prompts.system, values))
     : null;
   return room ? fail(room) : { ok: true, settings: ownSettings(checked.settings) };
 }

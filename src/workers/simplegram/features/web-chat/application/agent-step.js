@@ -1,15 +1,16 @@
-// Разбор шага агентного цикла (FR-111, FR-112, ADR-0012, п. 2): окончательный ответ или запрос
-// инструмента. Запрос распознаётся в трёх видах: поле action схемы AgentStep, поле tool_calls
-// Workers AI и ответ, который целиком является JSON {"name": …, "parameters" | "arguments": …}
-// (в response или в reply). Текст, лишь содержащий такой JSON, — обычный ответ (FM-078).
-// Вход инструмента проверяется схемой из контракта search-history.tool.json (TM-036).
+// Разбор шага агентного цикла (FR-111, FR-112, FR-256, FR-257, ADR-0018): окончательный ответ или вызов
+// инструмента. Вызов приходит полем tool_calls. Модель иногда пишет его обычным текстом: JSON
+// {"name": …, "parameters" | "arguments": …} на весь ответ или [search_documents(query="…")] в любом его
+// месте. Это тоже вызов; текст, лишь содержащий такой JSON, — обычный ответ (FM-078).
+// Вход инструмента проверяется схемой из контракта (TM-036).
 
-import { agentStepSchema } from '../../../../../contracts/generated/agent-step.js';
 import { chatReplySchema } from '../../../../../contracts/generated/chat-reply.js';
+import { searchDocumentsInputSchema } from '../../../../../contracts/generated/search-documents.js';
 import { searchHistoryInputSchema } from '../../../../../contracts/generated/search-history.js';
 import { parseOutput } from './model-output.js';
 
-export const SEARCH_TOOL = 'search_history';
+export const HISTORY_TOOL = 'search_history';
+export const DOCUMENTS_TOOL = 'search_documents';
 
 export const STEP = Object.freeze({
   reply: 'reply',
@@ -18,79 +19,89 @@ export const STEP = Object.freeze({
   bad: 'bad',
 });
 
+const INPUT_SCHEMA = Object.freeze({
+  [HISTORY_TOOL]: searchHistoryInputSchema,
+  [DOCUMENTS_TOOL]: searchDocumentsInputSchema,
+});
 // Имя неизвестного инструмента в тексте для модели — не длиннее этого.
 const MAX_NAME_LENGTH = 40;
+// Служебные метки Llama вокруг вызова, написанного текстом.
+const CALL_MARKS = /<\|python_(?:start|end)\|>/g;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function toolRequest(name, args) {
-  if (name !== SEARCH_TOOL) {
-    const shown = String(name ?? '').slice(0, MAX_NAME_LENGTH);
-    return { kind: STEP.invalid, reason: `unknown tool "${shown}", only ${SEARCH_TOOL} exists` };
+function toolRequest(name, args, toolNames) {
+  const tool = String(name ?? '').slice(0, MAX_NAME_LENGTH);
+  if (!toolNames.includes(name)) {
+    const reason = `unknown tool "${tool}", available: ${toolNames.join(', ')}`;
+    return { kind: STEP.invalid, tool, reason };
   }
-  const input = searchHistoryInputSchema.safeParse(
-    typeof args === 'string' ? parseOutput(args) : args,
-  );
+  const input = INPUT_SCHEMA[name].safeParse(typeof args === 'string' ? parseOutput(args) : args);
   if (!input.success || !input.data.query.trim()) {
-    return { kind: STEP.invalid, reason: 'query must be a string of 1 to 200 characters' };
+    return { kind: STEP.invalid, tool, reason: 'query must be a string of 1 to 200 characters' };
   }
-  return { kind: STEP.search, query: input.data.query.trim() };
+  return { kind: STEP.search, tool, query: input.data.query.trim() };
 }
 
 // JSON вызова инструмента: объект с именем и аргументами.
-const asCall = (value) =>
+const isCall = (value) =>
   isObject(value) &&
   typeof value.name === 'string' &&
-  ('parameters' in value || 'arguments' in value)
-    ? value
-    : null;
+  ('parameters' in value || 'arguments' in value);
 
-// Текст, который целиком является JSON вызова инструмента, или null.
-function wholeTextCall(text) {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
-  return asCall(parseOutput(trimmed));
+// Вызов в скобках: [L.search_documents(query="Venator length")], иногда после слов «Let me check.»
+// Имя инструмента внутри скобок — уже не ответ посетителю, даже если запрос прочитать не удалось.
+const BRACKET_CALL = /\[\s*(?:\w+\.)?(\w+)\(([^\]]*)\)[\s,]*\]/;
+
+function bracketCall(text, toolNames) {
+  const [, name, args] = BRACKET_CALL.exec(text) ?? [];
+  if (!toolNames.includes(name)) return null;
+  const query = /^\s*(?:query\s*=\s*)?(["'])([\s\S]+?)\1\s*$/.exec(args)?.[2];
+  return toolRequest(name, { query }, toolNames);
 }
 
-const fromCall = (call) => toolRequest(call.name, call.parameters ?? call.arguments);
-
-function fromReply(reply) {
-  if (typeof reply !== 'string' || !reply.trim()) return { kind: STEP.bad };
-  const call = wholeTextCall(reply);
-  return call ? fromCall(call) : { kind: STEP.reply, reply: reply.trim() };
-}
-
-// Шаг с инструментом принимает и ответ по схеме ChatReply: он однозначен.
-const STEP_SCHEMA = agentStepSchema.or(chatReplySchema);
-
-function fromOutput(data, toolAllowed) {
-  const call = asCall(data);
-  if (call) return fromCall(call);
-  const parsed = (toolAllowed ? STEP_SCHEMA : chatReplySchema).safeParse(data);
-  if (!parsed.success) return { kind: STEP.bad };
-  if (parsed.data.action === SEARCH_TOOL) {
-    return toolRequest(SEARCH_TOOL, { query: parsed.data.query });
+function writtenCall(text, toolNames) {
+  if (text.startsWith('{') && text.endsWith('}')) {
+    const value = parseOutput(text);
+    if (isCall(value))
+      return toolRequest(value.name, value.parameters ?? value.arguments, toolNames);
   }
-  return fromReply(parsed.data.reply);
+  return bracketCall(text, toolNames);
 }
 
-// Первый запрос в tool_calls: { name, arguments } или { function: { name, arguments } }.
-function fromToolCalls(toolCalls) {
-  const [call] = toolCalls;
-  return toolRequest(
-    call?.name ?? call?.function?.name,
-    call?.arguments ?? call?.function?.arguments,
-  );
+const asReply = (value) => {
+  const parsed = chatReplySchema.safeParse(value);
+  const reply = parsed.success ? parsed.data.reply.trim() : '';
+  return reply ? { kind: STEP.reply, reply } : { kind: STEP.bad };
+};
+
+// Шаг с инструментами отвечает обычным текстом, но привычный JSON {"reply": …} тоже понятен.
+function readToolStep(output, toolNames) {
+  if (isCall(output)) {
+    return toolRequest(output.name, output.parameters ?? output.arguments, toolNames);
+  }
+  if (typeof output !== 'string') return asReply(output);
+  const text = output.replace(CALL_MARKS, '').trim();
+  const call = writtenCall(text, toolNames);
+  if (call) return call;
+  const json = asReply(text.startsWith('{') ? parseOutput(text) : null);
+  return json.kind === STEP.reply ? json : asReply({ reply: text });
 }
 
-// output — response Workers AI (объект или строка), toolCalls — поле tool_calls или undefined.
-// toolAllowed false — последний шаг: запрос инструмента — ответ не по схеме (FR-111).
-// → { kind: 'reply', reply } | { kind: 'search', query } | { kind: 'invalid', reason } | { kind: 'bad' }.
-export function parseStep(output, toolCalls, { toolAllowed }) {
-  const step =
-    Array.isArray(toolCalls) && toolCalls.length > 0
-      ? fromToolCalls(toolCalls)
-      : fromOutput(parseOutput(output), toolAllowed);
-  if (!toolAllowed && step.kind !== STEP.reply) return { kind: STEP.bad };
-  return step;
+// Последний шаг — только ответ по схеме ChatReply: вызов в нём выполнить уже нельзя.
+function readFinalStep(output) {
+  const step = asReply(parseOutput(output));
+  return step.kind === STEP.reply && isCall(parseOutput(step.reply)) ? { kind: STEP.bad } : step;
+}
+
+// output — ответ Workers AI (объект или строка), toolCalls — поле tool_calls или undefined.
+// toolNames — инструменты этого шага; пустой список — последний шаг (FR-111).
+// → { kind: 'reply', reply } | { kind: 'search', tool, query } | { kind: 'invalid', tool, reason } |
+//   { kind: 'bad' }.
+export function parseStep(output, toolCalls, toolNames) {
+  const [call] = Array.isArray(toolCalls) ? toolCalls : [];
+  if (toolNames.length === 0) return call ? { kind: STEP.bad } : readFinalStep(output);
+  if (!call) return readToolStep(output, toolNames);
+  const { name, arguments: args } = call.function ?? call;
+  return toolRequest(name, args, toolNames);
 }

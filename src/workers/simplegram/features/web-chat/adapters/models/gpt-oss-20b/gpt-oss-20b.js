@@ -2,7 +2,8 @@
 // chat.completion. Рассуждения (message.reasoning) сознательно не читаются: их нельзя показывать,
 // хранить и журналировать.
 
-import searchToolPrompt from '../../../../../../../prompts/web-chat/gpt-oss-20b/search-tool.md';
+import documentsRule from '../../../../../../../prompts/web-chat/gpt-oss-20b/search-documents.md';
+import historyRule from '../../../../../../../prompts/web-chat/gpt-oss-20b/search-history.md';
 import systemPrompt from '../../../../../../../prompts/web-chat/gpt-oss-20b/system.md';
 import { PRICE } from './price.js';
 import { commonInput } from '../all-models/structured-output.js';
@@ -21,7 +22,10 @@ export const GPT_OSS_20B = Object.freeze({
   exactTokens: false,
   reasoningTokens: REASONING_TOKENS,
   systemPrompt: systemPrompt.trim(),
-  searchToolPrompt: searchToolPrompt.trim(),
+  toolRules: Object.freeze({
+    search_history: historyRule.trim(),
+    search_documents: documentsRule.trim(),
+  }),
   buildInput: (request, call) => ({
     ...commonInput(request, { ...call, maxTokens: call.maxTokens + REASONING_TOKENS }),
     reasoning_effort: 'low',

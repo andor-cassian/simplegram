@@ -28,7 +28,7 @@
 | `POST /api/v1/admin/users/search`, `GET /api/v1/admin/users/{id}/conversations`, `DELETE /api/v1/admin/users/{id}` | `features/user-chats/api/user-chats.js` | поиск пользователей, их чаты, удаление пользователя; только админу |
 | `GET /api/v1/admin/conversations/{id}/messages`, `DELETE /api/v1/admin/conversations/{id}` | `features/user-chats/api/user-chats.js` | чтение и удаление чата пользователя; только админу |
 | `GET /api/v1/admin/statistics/days`, `/days/{day}`, `/days/{day}/calls`, `/calls/{callId}` | `features/statistics/api/statistics.js` | расход по дням, день, вызовы дня, текст вызова; только админу |
-| `GET`, `POST /api/v1/admin/documents`, `GET`, `DELETE /{id}`, `POST /{id}/process`, `PUT /chunking` | `features/documents/api/documents.js` | документы для поиска: список, загрузка, чтение, удаление, повтор обработки, параметры разбиения; только админу |
+| `GET`, `POST /api/v1/admin/documents`, `GET`, `DELETE /{id}`, `POST /{id}/process`, `PUT /chunking` | `features/documents/api/documents.js` | документы для поиска: список, загрузка, чтение, удаление, повтор обработки, параметры разбиения; только админу. Сам поиск — `features/documents/adapters/document-search.js`, его вызывает `POST /api/v1/messages` |
 
 Контракт: [src/contracts/http/simplegram.openapi.yaml](../../contracts/http/simplegram.openapi.yaml). Заголовки безопасности страниц (CSP и др.) и `X-Robots-Tag` для `/admin` заданы в `public/_headers`.
 

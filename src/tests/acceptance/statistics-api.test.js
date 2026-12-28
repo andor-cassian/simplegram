@@ -259,7 +259,15 @@ describe('US-54. Что получила и ответила модель', () =
     const last = await readCall(admin, calls.find(({ kind }) => kind === 'reply').id);
 
     const parts = Object.fromEntries(last.parts.map((part) => [part.name, part]));
-    expect(Object.keys(parts)).toEqual(['system', 'pinnedFacts', 'summary', 'window', 'question']);
+    // Инструменты передаются полем tools и показаны отдельной частью (ADR-0018, спринт 12).
+    expect(Object.keys(parts)).toEqual([
+      'system',
+      'tools',
+      'pinnedFacts',
+      'summary',
+      'window',
+      'question',
+    ]);
     expect(parts.pinnedFacts.messages[0].content).toContain('Likes tea');
     expect(parts.summary.messages[0].content).toContain('Talked about tea.');
     expect(parts.question.messages).toEqual([{ role: 'user', content: 'Five' }]);
@@ -288,7 +296,7 @@ describe('US-54. Что получила и ответила модель', () =
     const [answer, search] = await Promise.all(
       replies.slice(0, 2).map(({ id }) => readCall(admin, id)),
     );
-    expect(JSON.parse(search.output)).toMatchObject({ action: 'search_history' });
+    expect(JSON.parse(search.output)).toMatchObject([{ name: 'search_history' }]);
     expect(search.parts.at(-1).name).toBe('question');
     const results = answer.parts.at(-1);
     expect(results.name).toBe('search');

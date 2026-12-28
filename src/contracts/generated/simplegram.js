@@ -288,7 +288,7 @@ export const statisticsDaySchema = z
     kinds: z.array(
       z
         .object({
-          kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
+          kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed', 'search']),
           calls: z.number().int().gte(1),
           neurons: z.number().gte(0),
         })
@@ -321,7 +321,7 @@ export const statisticsCallsSchema = z
           .object({
             id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
             at: z.string().datetime({ offset: true }),
-            kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
+            kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed', 'search']),
             model: z.string().describe('Название модели.'),
             outcome: z.enum(['ok', 'timeout', 'error', 'binding_missing']),
             inputTokens: z
@@ -348,20 +348,33 @@ export const statisticsCallsSchema = z
 
 export const statisticsCallSchema = z
   .object({
-    kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
+    kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed', 'search']),
     parts: z
       .array(
         z
           .object({
             name: z
-              .enum(['system', 'pinnedFacts', 'summary', 'window', 'question', 'search', 'data'])
+              .enum([
+                'system',
+                'tools',
+                'pinnedFacts',
+                'summary',
+                'window',
+                'documents',
+                'question',
+                'search',
+                'data',
+              ])
               .describe(
-                '`data` — данные вызовов сводки и фактов, остальные — части промпта ответа.',
+                '`tools` — список инструментов, `documents` — найденное до ответа, `data` — данные вызовов сводки и фактов, остальные — части промпта ответа.',
               ),
             tokens: z.number().int().gte(0).describe('По токенизатору Llama 4.'),
             messages: z.array(
               z
-                .object({ role: z.enum(['system', 'user', 'assistant']), content: z.string() })
+                .object({
+                  role: z.enum(['system', 'user', 'assistant', 'tool']),
+                  content: z.string(),
+                })
                 .strict(),
             ),
           })
@@ -579,13 +592,22 @@ export const settingsValuesSchema = z
       .gte(0)
       .lte(9)
       .describe(
-        'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
+        'Сколько раз модель может вызвать инструменты поиска, search_history и search_documents вместе, на одно сообщение; по умолчанию 1, 0 выключает инструменты. После лимита последний вызов идёт без них (FR-113, FR-122, FR-258).',
+      )
+      .optional(),
+    documentTokens: z
+      .number()
+      .int()
+      .gte(0)
+      .lte(3000)
+      .describe(
+        'Найденное в документах, токенов: общий лимит на поиск до ответа и search_documents одного сообщения; по умолчанию 1500, 0 выключает поиск по документам (FR-259).',
       )
       .optional(),
   })
   .strict()
   .describe(
-    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9) и `historySearches` (этап 10) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+    'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9), `historySearches` (этап 10) и `documentTokens` (4.5.0) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
   );
 
 export const promptsSchema = z
@@ -739,13 +761,22 @@ export const updateSettingsRequestSchema = z
           .gte(0)
           .lte(9)
           .describe(
-            'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
+            'Сколько раз модель может вызвать инструменты поиска, search_history и search_documents вместе, на одно сообщение; по умолчанию 1, 0 выключает инструменты. После лимита последний вызов идёт без них (FR-113, FR-122, FR-258).',
+          )
+          .optional(),
+        documentTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(3000)
+          .describe(
+            'Найденное в документах, токенов: общий лимит на поиск до ответа и search_documents одного сообщения; по умолчанию 1500, 0 выключает поиск по документам (FR-259).',
           )
           .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9) и `historySearches` (этап 10) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9), `historySearches` (этап 10) и `documentTokens` (4.5.0) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -894,13 +925,22 @@ export const adminSettingsSchema = z
           .gte(0)
           .lte(9)
           .describe(
-            'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
+            'Сколько раз модель может вызвать инструменты поиска, search_history и search_documents вместе, на одно сообщение; по умолчанию 1, 0 выключает инструменты. После лимита последний вызов идёт без них (FR-113, FR-122, FR-258).',
+          )
+          .optional(),
+        documentTokens: z
+          .number()
+          .int()
+          .gte(0)
+          .lte(3000)
+          .describe(
+            'Найденное в документах, токенов: общий лимит на поиск до ответа и search_documents одного сообщения; по умолчанию 1500, 0 выключает поиск по документам (FR-259).',
           )
           .optional(),
       })
       .strict()
       .describe(
-        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9) и `historySearches` (этап 10) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+        'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9), `historySearches` (этап 10) и `documentTokens` (4.5.0) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
       ),
     prompts: z
       .object({
@@ -1092,13 +1132,22 @@ export const adminSettingsSchema = z
               .gte(0)
               .lte(9)
               .describe(
-                'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
+                'Сколько раз модель может вызвать инструменты поиска, search_history и search_documents вместе, на одно сообщение; по умолчанию 1, 0 выключает инструменты. После лимита последний вызов идёт без них (FR-113, FR-122, FR-258).',
+              )
+              .optional(),
+            documentTokens: z
+              .number()
+              .int()
+              .gte(0)
+              .lte(3000)
+              .describe(
+                'Найденное в документах, токенов: общий лимит на поиск до ответа и search_documents одного сообщения; по умолчанию 1500, 0 выключает поиск по документам (FR-259).',
               )
               .optional(),
           })
           .strict()
           .describe(
-            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9) и `historySearches` (этап 10) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
+            'Изменяемые параметры (FR-30, FR-44, FR-65). Длины — в токенах модели. Границы повторены в `AdminSettings.bounds`.\n`max_tokens` вызова сводки не задаётся: он равен `summaryLengthTokens` + 100 (этап 9: сводка больше\nне извлекает факты, запас 700 на факты убран, FR-101). `max_tokens` вызова извлечения фактов — 400 (FR-104).\n`recallTokens` (этап 6), `driftWarningPercent` (этап 7), `compressAtPercent` (этап 8), `pinnedFactsTokens` (этап 9), `historySearches` (этап 10) и `documentTokens` (4.5.0) необязательны в запросе для совместимости:\nесли поля нет, сохраняется действующее значение. В ответах сервера они есть всегда.\n',
           ),
         prompts: z
           .object({

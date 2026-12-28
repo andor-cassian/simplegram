@@ -8,23 +8,25 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS model_calls (
 export function saveCallTexts(storage, texts) {
   storage.transactionSync(() => {
     storage.sql.exec(SCHEMA);
-    for (const { id, kind, messages, output } of texts) {
+    for (const { id, kind, messages, tools, output } of texts) {
       storage.sql.exec(
         'INSERT OR IGNORE INTO model_calls VALUES (?, ?, ?, ?)',
         id,
         kind,
-        JSON.stringify(messages),
+        JSON.stringify(tools ? { messages, tools } : messages),
         output,
       );
     }
   });
 }
 
-// { kind, messages, output } или null.
+// { kind, messages, tools?, output } или null. Вызов с инструментами хранит их рядом с сообщениями.
 export function findCallText(storage, id) {
   storage.sql.exec(SCHEMA);
   const [row] = storage.sql
     .exec('SELECT kind, messages, output FROM model_calls WHERE id = ?', id)
     .toArray();
-  return row ? { ...row, messages: JSON.parse(row.messages) } : null;
+  if (!row) return null;
+  const sent = JSON.parse(row.messages);
+  return { ...row, ...(Array.isArray(sent) ? { messages: sent } : sent) };
 }

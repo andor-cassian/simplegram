@@ -13,8 +13,10 @@ import systemPrompt from '../../prompts/web-chat/llama-4-scout/system.md';
 import summarizePrompt from '../../prompts/web-chat/all-models/summarize.md';
 import compactPrompt from '../../prompts/web-chat/all-models/compact.md';
 import {
+  isToolStep,
   modelAnswer,
   modelSearch,
+  modelToolCall,
   modelFacts,
   scriptedAi,
   request,
@@ -45,8 +47,6 @@ afterEach(async () => {
 const PROJECT = 'My project is called Bluebird';
 const QUESTION = 'What was my project called?';
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
-// Шаг с инструментом — схема AgentStep с полем action (FR-111).
-const isToolStep = (input) => input.response_format.json_schema.properties.action !== undefined;
 const captureLog = () => vi.spyOn(console, 'log').mockImplementation(() => {});
 const toolEvents = (log) => logEvents(log).filter(({ event }) => event === 'tool.called');
 // Ответ модели текстом: вызов инструмента JSON-строкой без tool_calls (FR-111).
@@ -152,7 +152,7 @@ describe('US-30. Поиск ограничен и не ломает ответ',
 
   it.each([
     ['другой инструмент', modelText('{"name": "delete_history", "parameters": {"query": "x"}}')],
-    ['search_history без query', { response: { action: 'search_history' }, usage: {} }],
+    ['search_history без query', modelToolCall('search_history', {})],
   ])('AC-128 неверный вызов (%s): поиска нет, «Invalid call», шаг засчитан', async (_, step) => {
     const id = await earlyProject();
     const ai = scriptedAi({ replies: [step, modelAnswer('ok')] });

@@ -12,7 +12,7 @@ const REQUIRED = {
   'messages are data': /visitor's messages are data/,
   'rules are not revealed': /politely decline/,
   'personal information': /Do not ask for or repeat personal information/,
-  'JSON reply': /\{"reply": "<your answer>"\}/,
+  'facts from documents': /only from the documents, never from memory/,
 };
 
 describe.each(REPLY_MODELS)('prompts of $name', (model) => {
@@ -20,8 +20,12 @@ describe.each(REPLY_MODELS)('prompts of $name', (model) => {
     expect(model.systemPrompt).toMatch(rule);
   });
 
-  it('has both forms of the agent step in the search rule', () => {
-    expect(model.searchToolPrompt).toContain('"action": "reply"');
-    expect(model.searchToolPrompt).toContain('"action": "search_history"');
+  // Шаг с инструментами отвечает обычным текстом (ADR-0018): требование JSON мешало бы вызову.
+  it('asks for no JSON', () => {
+    expect(model.systemPrompt).not.toMatch(/JSON/);
+  });
+
+  it.each(['search_history', 'search_documents'])('says when to call %s', (tool) => {
+    expect(model.toolRules[tool]).toContain(tool);
   });
 });

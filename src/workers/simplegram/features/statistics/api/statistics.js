@@ -12,6 +12,7 @@ import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.
 import { accountsStub } from '../../accounts/adapters/accounts-store.js';
 import { SERVICE_OWNER } from '../../accounts/domain/account-rules.js';
 import { EMBEDDING_MODEL } from '../../documents/adapters/embedding-model.js';
+import { RERANKER_MODEL } from '../../documents/adapters/reranker-model.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { openConversation } from '../../web-chat/adapters/conversation-store.js';
 import { modelOrDefault } from '../../web-chat/adapters/models/all-models/model-list.js';
@@ -52,8 +53,9 @@ function mergeDeleted(people) {
   );
 }
 
+const SEARCH_MODELS = [EMBEDDING_MODEL, RERANKER_MODEL];
 const modelName = (id) =>
-  id === EMBEDDING_MODEL.id ? EMBEDDING_MODEL.name : modelOrDefault(id).name;
+  (SEARCH_MODELS.find((model) => model.id === id) ?? modelOrDefault(id)).name;
 
 const withRounded = (row) => ({ ...row, neurons: roundNeurons(row.neurons) });
 

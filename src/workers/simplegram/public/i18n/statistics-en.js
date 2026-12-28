@@ -39,6 +39,7 @@ export const statisticsEn = {
     fold: 'Summary',
     compact: 'Summary shortening',
     embed: 'Documents',
+    search: 'Document search',
   },
   people: { service: 'Release check', deleted: 'Deleted user' },
   outcomes: {
@@ -52,15 +53,18 @@ export const statisticsEn = {
   partTitle: (name, tokens) => `${name} · ${tokens} tokens`,
   parts: {
     system: 'System prompt',
+    tools: 'Tools',
     pinnedFacts: 'Pinned facts',
     summary: 'Summary of older messages',
     window: 'Recent messages',
+    documents: 'Found in the documents',
     question: 'Question',
     search: 'Search results',
     data: 'Data',
   },
-  roles: { system: 'System', user: 'User', assistant: 'Assistant' },
+  roles: { system: 'System', user: 'User', assistant: 'Assistant', tool: 'Tool' },
   noOutput: 'The model did not answer.',
   documentCall: 'The text is not stored here. Open the document in Manage documents.',
+  searchCall: 'The text is not stored here. Open the reply call to see what was found.',
   callGone: 'The text is no longer stored: it is deleted together with its chat.',
 };

@@ -51,8 +51,7 @@ export function checkModels(sent, current, shared, count) {
   const models = {};
   for (const model of OTHER_MODELS) {
     const own = sent.models?.[model.id] ?? current.models[model.id];
-    const countPrompt = (system, historySearches) =>
-      count(historySearches > 0 ? withToolPrompt(system, model) : system);
+    const countPrompt = (system, values) => count(withToolPrompt(system, values, model));
     const checked = validateModelSettings(model, shared, own, { count, countPrompt });
     if (!checked.ok) return checked;
     models[model.id] = checked.settings;

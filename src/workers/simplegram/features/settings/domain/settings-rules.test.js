@@ -27,6 +27,7 @@ const values = {
   compressAtPercent: 60,
   pinnedFactsTokens: 300,
   historySearches: 2,
+  documentTokens: 1500,
 };
 const prompts = {
   system: 'System.',

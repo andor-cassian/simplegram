@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   chat,
   expectProblem,
+  isToolStep,
   modelAnswer,
   modelSearch,
   request,
@@ -22,8 +23,6 @@ afterEach(async () => {
 });
 
 const QUESTION = 'What was my project called?';
-// Шаг с инструментом — схема AgentStep с полем action (FR-111).
-const isToolStep = (input) => input.response_format.json_schema.properties.action !== undefined;
 const captureLog = () => vi.spyOn(console, 'log').mockImplementation(() => {});
 const WORDS = ['apple', 'river', 'stone', 'cloud', 'piano', 'tiger', 'lemon', 'candle', 'forest'];
 const spending = (step, tokens) => ({

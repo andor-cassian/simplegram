@@ -6,9 +6,10 @@
 // system — системный промпт; затем блоки контекста — закреплённые факты и сводка —
 // каждый сообщением user в своём теге и ответом assistant «Noted.»; пары окна — сообщениями user
 // и assistant; новый вопрос последним. Пустой блок пропускается вместе со своим «Noted.».
-// Ответ ассистента передаётся JSON по схеме шага: {"reply": …} без инструмента и
-// {"action": "reply", "reply": …} с ним (FR-176) — иначе модель повторяет чужой формат.
-// Этап 10 (ADR-0012): блока «Из памяти» нет — результаты search_history добавляет агентный цикл.
+// Перед вопросом — найденное в документах, тоже с «Noted.» (FR-255).
+// Ответ ассистента передаётся в той форме, которой ждём от шага: {"reply": …} без инструментов и
+// обычный текст с ними (FR-176, ADR-0018) — иначе модель повторяет чужой формат.
+// Этап 10 (ADR-0012): блока «Из памяти» нет — результаты инструментов добавляет агентный цикл.
 //
 // Длины — в токенах модели (FR-43): содержимое сообщения + накладная на сообщение; у промпта ещё
 // накладная на начало. Пара окна хранит свою длину в токенах (FR-46), её не нужно считать заново.
@@ -28,6 +29,7 @@ export const ACK = 'Noted.';
 export const CONTEXT_TAG = Object.freeze({
   pinned: 'pinned_facts',
   summary: 'conversation_summary',
+  documents: 'documents',
   searchResults: 'search_results',
 });
 
@@ -42,11 +44,8 @@ export const escapeTags = (text) => text.replace(CLOSING_TAG, '<\\/$1');
 export const tagged = (tag, text) => `<${tag}>\n${escapeTags(text)}\n</${tag}>`;
 
 const summaryContent = (summary) => tagged(CONTEXT_TAG.summary, summary);
-const REPLY_START = '{"reply":';
-const STEP_REPLY_START = '{"action":"reply","reply":';
 const replyContent = (reply) => JSON.stringify({ reply });
-const toStepReply = (content) =>
-  content.startsWith(REPLY_START) ? STEP_REPLY_START + content.slice(REPLY_START.length) : content;
+const toPlainReply = (content) => (content === ACK ? content : JSON.parse(content).reply);
 
 const contextMessages = (content) =>
   content
@@ -61,45 +60,62 @@ const pairMessages = ({ text, reply }) => [
   { role: 'assistant', content: replyContent(reply) },
 ];
 
-// Сообщения для ответа модели на новый вопрос. pinned — готовый блок в теге или ''.
-export function buildReplyMessages({ systemPrompt, pinned, summary, window, question }) {
+// Сообщения для ответа модели на новый вопрос. pinned и documents — готовые блоки в тегах или ''.
+export function buildReplyMessages({
+  systemPrompt,
+  pinned,
+  summary,
+  window,
+  documents = '',
+  question,
+}) {
   return [
     { role: 'system', content: systemPrompt },
     ...contextMessages(pinned),
     ...contextMessages(summary ? summaryContent(summary) : ''),
     ...window.flatMap(pairMessages),
+    ...contextMessages(documents),
     { role: 'user', content: question },
   ];
 }
 
-// Прежние ответы в форме AgentStep — для шага с инструментом (FR-176). Без поля action
-// в них модель чаще выбирала поиск и на обычных вопросах (AUD-2026-024).
-export const withStepReplies = (messages) =>
+// Прежние ответы обычным текстом — для шага с инструментами (FR-176). messages — из buildReplyMessages.
+export const withPlainReplies = (messages) =>
   messages.map((message) =>
-    message.role === 'assistant' ? { ...message, content: toStepReply(message.content) } : message,
+    message.role === 'assistant' ? { ...message, content: toPlainReply(message.content) } : message,
   );
+
+// Текст сообщения для подсчёта токенов: у вызова инструмента содержимое — имя и аргументы.
+export const messageText = ({ content, tool_calls: calls }) =>
+  calls ? calls.map((call) => JSON.stringify(call.function)).join('\n') : content;
 
 // Токены готового промпта по его сообщениям с теми же накладными (FR-43). С оценкой
 // «байты / 1,5» вместо токенизатора — грубая оценка промпта ответа для сравнения (FR-73).
 export const messagesTokens = (countTokens, messages) =>
   messages.reduce(
-    (total, { content }) => total + countTokens(content) + TOKEN_OVERHEAD.message,
+    (total, message) => total + messageTokens(countTokens, message),
     TOKEN_OVERHEAD.prompt,
   );
 
-// Токены одного сообщения промпта; countTokens — подсчёт токенов текста.
-export const messageTokens = (countTokens, content) =>
-  countTokens(content) + TOKEN_OVERHEAD.message;
+// Токены описаний инструментов: их JSON и текст, которым шаблон Llama 4 его окружает (измерено по usage).
+const TOOLS_TEMPLATE_TOKENS = 84;
+export const definitionsTokens = (countTokens, definitions) =>
+  definitions.length > 0 ? countTokens(JSON.stringify(definitions)) + TOOLS_TEMPLATE_TOKENS : 0;
 
-// Токены пары окна в том виде, в каком она попадает в промпт (FR-46), без поля action:
-// его добавляет withStepReplyTokens.
+// Токены одного сообщения промпта или его текста; countTokens — подсчёт токенов текста.
+export const messageTokens = (countTokens, message) =>
+  countTokens(typeof message === 'string' ? message : messageText(message)) +
+  TOKEN_OVERHEAD.message;
+
+// Токены пары окна с ответом в JSON (FR-46): на шаге с инструментами обёртку вычитает
+// withPlainReplyTokens.
 export const pairTokens = (countTokens, { text, reply }) =>
   messageTokens(countTokens, text) + messageTokens(countTokens, replyContent(reply));
 
-// Окно с длинами пар на шаге с инструментом: у каждого ответа есть ещё поле action (FR-176).
-export function withStepReplyTokens(countTokens, window) {
-  const extra = countTokens(STEP_REPLY_START) - countTokens(REPLY_START);
-  return window.map((pair) => ({ ...pair, tokens: pair.tokens + extra }));
+// Окно с длинами пар на шаге с инструментами: ответы без обёртки JSON (FR-176).
+export function withPlainReplyTokens(countTokens, window) {
+  const wrapper = countTokens(replyContent('a')) - countTokens('a');
+  return window.map((pair) => ({ ...pair, tokens: pair.tokens - wrapper }));
 }
 
 // Токены блока контекста вместе с ответом «Noted.»; пустой блок в промпт не попадает.
@@ -113,8 +129,8 @@ export const summaryTokens = (countTokens, summary) =>
 export const windowTokens = (window) => window.reduce((total, { tokens }) => total + tokens, 0);
 
 // Токены промпта ответа из уже посчитанных частей: { systemTokens, pinnedTokens?, summaryTokens,
-// window: [{ tokens }], questionTokens, recallTokens? } — по messageTokens и contextTokens.
-// recallTokens — место под результаты search_history (этап 10, FR-110).
+// window: [{ tokens }], documentsTokens?, questionTokens, recallTokens? } — по messageTokens и
+// contextTokens. recallTokens — место под результаты инструментов (FR-110).
 export function replyPromptTokens(parts) {
   return (
     TOKEN_OVERHEAD.prompt +
@@ -122,6 +138,7 @@ export function replyPromptTokens(parts) {
     (parts.pinnedTokens ?? 0) +
     parts.summaryTokens +
     windowTokens(parts.window) +
+    (parts.documentsTokens ?? 0) +
     parts.questionTokens +
     (parts.recallTokens ?? 0)
   );

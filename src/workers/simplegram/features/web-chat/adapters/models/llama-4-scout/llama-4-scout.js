@@ -1,6 +1,7 @@
 // Llama 4 Scout: модель по умолчанию, ведёт и память разговора (ADR-0004, FR-146, FR-149).
 
-import searchToolPrompt from '../../../../../../../prompts/web-chat/llama-4-scout/search-tool.md';
+import documentsRule from '../../../../../../../prompts/web-chat/llama-4-scout/search-documents.md';
+import historyRule from '../../../../../../../prompts/web-chat/llama-4-scout/search-history.md';
 import systemPrompt from '../../../../../../../prompts/web-chat/llama-4-scout/system.md';
 import { PRICE } from './price.js';
 import { commonInput } from '../all-models/structured-output.js';
@@ -16,9 +17,11 @@ export const LLAMA_4_SCOUT = Object.freeze({
   exactTokens: true,
   reasoningTokens: 0,
   systemPrompt: systemPrompt.trim(),
-  searchToolPrompt: searchToolPrompt.trim(),
+  toolRules: Object.freeze({
+    search_history: historyRule.trim(),
+    search_documents: documentsRule.trim(),
+  }),
   buildInput: commonInput,
-  // tool_calls — запасной путь разбора шага (FR-111): с response_format модель его не заполняет.
   readResult: (result) => ({
     output: result?.response,
     toolCalls: result?.tool_calls,

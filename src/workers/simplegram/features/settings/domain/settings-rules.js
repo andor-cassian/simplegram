@@ -21,6 +21,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   compressAtPercent: { min: 50, max: 70, step: 1 },
   pinnedFactsTokens: { min: 0, max: 1000, step: 1 },
   historySearches: { min: 0, max: 9, step: 1 },
+  documentTokens: { min: 0, max: 3000, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact', 'extract']);
@@ -46,6 +47,7 @@ const LABELS = Object.freeze({
   compressAtPercent: 'Compress at',
   pinnedFactsTokens: 'Pinned facts',
   historySearches: 'History searches per message',
+  documentTokens: 'Document tokens',
 });
 
 const invalid = (field, detail) => ({ ok: false, field, detail });
@@ -167,13 +169,14 @@ export function appendChange(changes, change) {
 }
 
 // Параметры, добавленные после этапа 5: необязательны в запросе сохранения (контракт 3.1.0–3.5.0),
-// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81, FR-82, FR-102, FR-122).
+// у сохранённых раньше настроек — значение по умолчанию (FR-65, FR-81, FR-82, FR-102, FR-122, FR-259).
 export const OPTIONAL_VALUES = Object.freeze([
   'recallTokens',
   'driftWarningPercent',
   'compressAtPercent',
   'pinnedFactsTokens',
   'historySearches',
+  'documentTokens',
 ]);
 
 // Недостающие необязательные параметры берутся из fallback: значений по умолчанию при чтении,

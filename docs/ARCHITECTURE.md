@@ -54,7 +54,7 @@ flowchart TB
     limiter[("<b>Счётчики частоты</b><br/>[Workers Rate Limiting]<br/>сообщения — по пользователю;<br/>вход и настройки — по IP")]:::box
   end
 
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b, bge-m3"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b,<br/>bge-m3, bge-reranker-base"]:::ext
   google["<b>Google</b><br/>[Внешняя система]<br/>вход"]:::ext
 
   visitor --> page
@@ -103,7 +103,7 @@ flowchart TB
     send["<b>Обработчик сообщения</b><br/>web-chat/api/send-message.js<br/>проверка ввода, лимит в токенах, ответ"]:::comp
     userchats["<b>Чаты пользователей</b><br/>user-chats/api/user-chats.js<br/>user-chats/application/delete-user.js<br/>поиск, чтение, удаление"]:::comp
     stats["<b>Статистика</b><br/>statistics/api/statistics.js<br/>statistics/adapters/call-recorder.js<br/>отчёт и учёт вызовов"]:::comp
-    docs["<b>Документы</b><br/>documents/api/documents.js<br/>documents/adapters/documents-store.js,<br/>vector-index.js<br/>загрузка, список, удаление"]:::comp
+    docs["<b>Документы</b><br/>documents/api/documents.js<br/>documents/adapters/documents-store.js,<br/>vector-index.js, document-search.js<br/>загрузка, список, удаление, поиск"]:::comp
     adminapi["<b>Обработчики настроек</b><br/>settings/api/admin-settings.js<br/>settings/domain/settings-rules.js<br/>settings/domain/model-settings-rules.js"]:::comp
     model["<b>Адаптер модели</b><br/>web-chat/adapters/workers-ai-model.js<br/>model-config.js, model-call-log.js<br/>models/: файл на каждую модель ответа<br/>функция «спросить модель»"]:::comp
     facts["<b>Запуск извлечения фактов</b><br/>web-chat/api/facts-extraction.js"]:::comp
@@ -184,10 +184,10 @@ flowchart TB
     reply["<b>Ответить в разговоре</b><br/>reply-in-conversation.js<br/>отбор пар в бюджет, нужно ли сжатие"]:::comp
     extract["<b>Извлечь факты</b><br/>extract-facts.js"]:::comp
     compress["<b>Сжать память</b><br/>compress-memory.js"]:::comp
-    loop["<b>Агентный цикл</b><br/>agent-loop.js, agent-step.js<br/>ответ или поиск, лимит шагов и времени"]:::comp
+    loop["<b>Агентный цикл</b><br/>agent-loop.js, agent-step.js, search-tools.js<br/>ответ или поиск, лимит шагов и времени"]:::comp
     end
-    domain["<b>Правила памяти</b><br/>domain/: conversation-context.js, memory-policy.js,<br/>pinned-facts.js, memory-facts.js, memory-recall.js, message-text.js<br/>сборка сообщений, бюджеты, отбор фактов и найденного"]:::comp
-    prompts["<b>Описание инструмента</b><br/>adapters/tool-prompts.js"]:::comp
+    domain["<b>Правила памяти</b><br/>domain/: conversation-context.js, memory-policy.js,<br/>pinned-facts.js, memory-facts.js, memory-recall.js, document-recall.js, message-text.js<br/>сборка сообщений, бюджеты, отбор фактов и найденного"]:::comp
+    prompts["<b>Описания инструментов</b><br/>adapters/tool-prompts.js"]:::comp
     tables[("<b>Таблицы разговора</b><br/>adapters/conversation-tables.js, SQLite<br/>state, pairs, facts, memory_index (FTS5)")]:::comp
     calls["<b>Учёт вызовов модели</b><br/>adapters/model-call-log.js, model-call-texts.js<br/>statistics/adapters/call-recorder.js<br/>тексты — в таблицу model_calls,<br/>числа — в статистику"]:::comp
   end
@@ -206,6 +206,7 @@ flowchart TB
   reply --> loop
   scenarios --> domain
   loop -- "search_history" --> tables
+  loop -. "search_documents [RPC]" .-> worker
   loop -- "ответ" --> ai
   extract -. "факты" .-> ai
   compress -. "сводка" .-> ai
@@ -245,19 +246,19 @@ src/workers/simplegram/
     domain/              нейроны и границы дня; промпт по частям
   features/documents/
     api/                 документы для админа: список, загрузка, чтение, удаление, повтор, параметры разбиения
-    application/         один шаг обработки: нарезка, порция эмбеддингов, замена прежней версии
-    adapters/            D1, Vectorize, модель эмбеддингов, Durable Object DocumentProcessor
-    domain/              нарезка на чанки, ключевые слова, проверка файла
+    application/         один шаг обработки: нарезка, порция эмбеддингов, замена прежней версии; гибридный поиск
+    adapters/            D1, Vectorize, модели эмбеддингов и переранжирования, Durable Object DocumentProcessor
+    domain/              нарезка на чанки, ключевые слова, проверка файла; слова запроса, объединение списков
   migrations/            таблицы D1: документы, чанки, индекс FTS5
   features/settings/
     api/                 обработчики админки и публичных настроек; событие settings.updated
     adapters/            Durable Object Settings, чтение настроек чатом с запасными значениями, значения по умолчанию
     domain/              границы и согласование значений, журнал изменений
 src/platform/            журнал JSON, ошибки RFC 9457, X-Request-Id, ограничение частоты, чтение тела JSON
-src/prompts/web-chat/    system.md, summarize.md (фолд), compact.md (компактинг), extract-facts.md (факты) — значения по умолчанию (ADR-0006); search-tool.md и search-final.md — шаги агентного цикла (ADR-0012)
+src/prompts/web-chat/    system.md, summarize.md (фолд), compact.md (компактинг), extract-facts.md (факты) — значения по умолчанию (ADR-0006); search-history.md, search-documents.md и search-final.md — шаги агентного цикла (ADR-0012, ADR-0018)
 src/contracts/http/      simplegram.openapi.yaml
-src/contracts/llm/       chat-reply, agent-step, conversation-summary, pinned-facts (.schema.json) — structured output модели
-src/contracts/tools/     search-history.tool.json — описание инструмента агента
+src/contracts/llm/       chat-reply, conversation-summary, pinned-facts (.schema.json) — structured output модели
+src/contracts/tools/     search-history.tool.json, search-documents.tool.json — описания инструментов агента
 ```
 
 Запрос `POST /api/v1/messages` проходит:
@@ -267,7 +268,7 @@ src/contracts/tools/     search-history.tool.json — описание инст�
 3. Обработчик — размер и тип тела, Zod-схема из контракта, формат `Idempotency-Key`. Без `conversationId` создаётся новый разговор, с ним открывается существующий.
 4. Обработчик читает действующие настройки у объекта `Settings` (при сбое — значения по умолчанию и событие `settings.fallback`, FR-41). `withMessageQuota` проверяет у объекта `Accounts` владельца разговора (404) и дневной лимит (429 DAILY_LIMIT_REACHED), после ответа записывает итог.
 5. Durable Object разговора по RPC получает сообщение, параметры и промпты из настроек и функцию «спросить модель». Запросы одного разговора идут строго по одному; повтор с тем же `Idempotency-Key` возвращает сохранённый ответ.
-6. Сценарий `replyInConversation` — доменное правило (длина из настроек), выбор шага сжатия (ADR-0010) и ответ; сам компактинг или фолд идёт после ответа по будильнику объекта (ADR-0013); каждый ответ модели проверяется схемой, один повтор. Новейшие действующие факты идут блоком `<pinned_facts>` в каждом промпте (ADR-0011). Ответ даёт агентный цикл (с этапа 10, ADR-0012): модель может до `historySearches` раз запросить инструмент `search_history`, объект разговора ищет по словам запроса в долговременной памяти (факты не из блока и пары вне окна, FTS5) и возвращает найденное сообщением `<search_results>`; на этапах 6–9 сервер сам искал по словам вопроса и добавлял блок `<recalled>` (ADR-0008). Пара, окно и сводка сохраняются одной транзакцией SQLite, будильник удаления переставляется на срок хранения из настроек.
+6. Сценарий `replyInConversation` — доменное правило (длина из настроек), выбор шага сжатия (ADR-0010) и ответ; сам компактинг или фолд идёт после ответа по будильнику объекта (ADR-0013); каждый ответ модели проверяется схемой, один повтор. Новейшие действующие факты идут блоком `<pinned_facts>` в каждом промпте (ADR-0011). Ответ даёт агентный цикл (с этапа 10, ADR-0012): модель может до `historySearches` раз запросить инструмент `search_history`, объект разговора ищет по словам запроса в долговременной памяти (факты не из блока и пары вне окна, FTS5) и возвращает найденное сообщением `tool`; со спринта 12 есть и второй инструмент, `search_documents`, а перед ответом сервер сам ищет в документах (ADR-0018, ADR-0019); на этапах 6–9 сервер сам искал по словам вопроса и добавлял блок `<recalled>` (ADR-0008). Пара, окно и сводка сохраняются одной транзакцией SQLite, будильник удаления переставляется на срок хранения из настроек.
 7. После ответа (`waitUntil`) обработчик сравнивает оценку промпта с фактом Workers AI: при расхождении больше порога — `tokens.accuracy_drift`; при точном подсчёте сохраняет образец в объект `Settings` (ADR-0009). Затем там же (`waitUntil`) воркер вызывает у объекта разговора `extractFacts`: отдельный вызов модели по последней паре и действующим фактам, итог — новые факты и пометки устаревших одной транзакцией; сбой — `facts.extract_failed`, ответ посетителю уже отправлен (ADR-0011, FM-053).
 8. Ответ `{ "reply", "conversationId" }`, либо 404 CONVERSATION_NOT_FOUND, 503 MODEL_UNAVAILABLE, 502 MODEL_BAD_OUTPUT.
 
@@ -278,6 +279,8 @@ src/contracts/tools/     search-history.tool.json — описание инст�
 Статистика (docs/specs/statistics.md, ADR-0017): `withModelCallLog` передаёт каждый вызов модели учёту. После ответа воркер пишет строку без текста в объект `Statistics`, а промпт и ответ — в таблицу `model_calls` разговора; сжатие памяти объект разговора учитывает сам. Сбой учёта — событие `statistics.record_failed`, ответ не меняется. Страница только читает: `GET /api/v1/admin/statistics/*`.
 
 Документы (docs/specs/manage-documents.md, ADR-0019): загрузка записывает текст в D1 и сразу отвечает 202. Дальше работает объект `DocumentProcessor`: по будильнику делает один шаг — нарезает текст, считает эмбеддинги 20 чанков и пишет их в Vectorize или завершает обработку. Состояние — в D1, поэтому после сбоя шаг повторяется, а готовые чанки не пересчитываются. Новая версия документа заменяет прежнюю одним действием, только когда готова целиком. Векторы без строки в D1 безвредны: текст чанка берётся из D1.
+
+Поиск по документам (docs/specs/document-answers.md): функцию поиска воркер передаёт объекту разговора по RPC вместе с сообщением, как и функцию «спросить модель». Объект вызывает её до первого вызова модели и ещё раз, если модель запросила `search_documents`. Поиск ходит в Vectorize и D1 одновременно, оценивает чанки моделью и возвращает подходящие. Расход — в Statistics, вид `search`.
 
 Админка (ADR-0006): `GET /api/v1/admin/settings` отдаёт настройки, границы, значения по умолчанию, параметры только для чтения и журнал. `PUT /api/v1/admin/settings` проходит `rateLimit` с привязкой `SETTINGS_RATE_LIMITER` (10 сохранений за 60 с), проверку тела и правила FR-30…FR-32, затем объект `Settings` в одной транзакции сверяет версию (иначе 409 SETTINGS_CONFLICT), записывает настройки и журнал. `GET /api/v1/admin/token-accuracy` отдаёт коэффициенты точности подсчёта по последним 100 образцам (ADR-0009). `GET /api/v1/settings` отдаёт странице чата длину сообщения и срок хранения. Три чтения настроек проходят общий `rateLimit` с привязкой `SETTINGS_READ_RATE_LIMITER` (60 за 60 с с IP, FR-126). Все адреса `/api/v1/admin/*` — только админу (FR-187).
 
@@ -404,10 +407,12 @@ flowchart LR
     G[Вход и ключи подписи]
   end
   subgraph B4[Граница 4: Workers AI]
-    AI[Модель ответа и эмбеддингов]
+    AI[Модели ответа, эмбеддингов и переранжирования]
   end
   C -- "промпт" --> AI
   DB -- "тексты чанков" --> AI
+  W -- "вопрос для поиска" --> AI
+  DB -- "найденные чанки" --> C
   P -- "HTTPS, cookie" --> W
   P -- "выбор аккаунта" --> G
   W -- "код, проверочный код PKCE, секрет клиента" --> G

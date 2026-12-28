@@ -1,0 +1,52 @@
+[
+  [
+    {
+      "text": "How long is the Home One cruiser?",
+      "answer": "1[,.]?[23]00"
+    },
+    {
+      "text": "And how many crew members does it need?",
+      "answer": "5[,.]?4\\d\\d"
+    },
+    {
+      "text": "How much does it cost?",
+      "answer": "112[,.]?000[,.]?000"
+    }
+  ],
+  [
+    {
+      "text": "Who is Grogu?",
+      "answer": "documents"
+    }
+  ],
+  [
+    {
+      "text": "How much does a CR90 corvette cost?",
+      "answer": "1[,.]?200[,.]?000"
+    }
+  ],
+  [
+    {
+      "text": "Who designed the Venator-class Star Destroyer?",
+      "answer": "Wessex"
+    }
+  ],
+  [
+    {
+      "text": "Who hires Cassian for the robbery on Aldhani?",
+      "answer": "^(?!.*Vel).*Luthen"
+    }
+  ],
+  [
+    {
+      "text": "Как зовут дроида, который живёт с Маарвой?",
+      "answer": "B2EMO|Би"
+    }
+  ],
+  [
+    {
+      "text": "What are the latest news about Star Wars films?",
+      "answer": "news|not"
+    }
+  ]
+]

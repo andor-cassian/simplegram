@@ -1,7 +1,7 @@
 // Адаптер Workers AI: единственное место, где воркер вызывает модель (ADR-0004, ADR-0005).
 // Один вызов — один вид: ответ (reply), фолд (fold), компактинг (compact) или извлечение фактов
-// (extract, этап 9). Шаг агентного цикла с инструментом (этап 10, ADR-0012) — вид reply со схемой
-// AgentStep (withTool) и тайм-аутом не больше остатка срока цикла (timeoutMs). Сообщения собирает
+// (extract, этап 9). Шаг агентного цикла с инструментами (ADR-0012, ADR-0018) — вид reply с полем
+// tools и тайм-аутом не больше остатка срока цикла (timeoutMs). Сообщения собирает
 // доменный слой; здесь только параметры вида, схема structured output и тайм-аут.
 //
 // Функция «спросить модель» передаётся в Durable Object разговора по RPC, поэтому она не бросает
@@ -44,7 +44,7 @@ function successOf(model, result) {
   };
 }
 
-// Возвращает функцию «спросить модель»: { kind, messages, model?, withTool?, timeoutMs? } →
+// Возвращает функцию «спросить модель»: { kind, messages, model?, tools?, timeoutMs? } →
 //   { ok: true, output, toolCalls?, usage } | { ok: false, reason, errorName?, errorMessage? }.
 // reason: error — ошибка Workers AI или исчерпанная квота; timeout; binding_missing.
 export function createWorkersAiModel(ai, config = MODEL_CONFIG) {
