@@ -54,7 +54,6 @@ describe('replyInConversation: reply', () => {
     expect(askModel).toHaveBeenCalledOnce();
     expect(askModel.mock.calls[0][0]).toEqual({
       kind: 'reply',
-      withTool: false,
       timeoutMs: expect.any(Number),
       messages: [
         { role: 'system', content: 'SYSTEM' },
@@ -129,7 +128,12 @@ describe('replyInConversation: reply', () => {
 
 describe('replyInConversation: memory step after the reply (FR-127, FR-129, FR-133)', () => {
   const kinds = (askModel) => askModel.mock.calls.map(([{ kind }]) => kind);
-  const searchable = { searchHistory: async () => [], toolPrompt: 'TOOL', finalPrompt: 'FINAL' };
+  const searchable = {
+    searchHistory: async () => [],
+    toolDefinitions: { search_history: 'DEFINITION' },
+    toolRules: { search_history: 'TOOL' },
+    finalPrompt: 'FINAL',
+  };
 
   it('asks only for the reply, keeps the window and names the needed fold', async () => {
     const askModel = fakeModel();
@@ -170,7 +174,7 @@ describe('replyInConversation: memory step after the reply (FR-127, FR-129, FR-1
 
     const result = await run({ summary: '', window: pairs(4, 1995) }, 'next', askModel, searchable);
 
-    expect(askModel.mock.calls[0][0].withTool).toBe(true);
+    expect(askModel.mock.calls[0][0].tools).toEqual(['DEFINITION']);
     expect(result.trimmedPairs).toBe(1);
   });
 
@@ -187,7 +191,7 @@ describe('replyInConversation: memory step after the reply (FR-127, FR-129, FR-1
 
     await run({ summary: '', window: pairs(1), ...extra }, 'next', askModel, searchable);
 
-    expect(askModel.mock.calls[0][0].withTool).toBe(offered);
+    expect(askModel.mock.calls[0][0].tools !== undefined).toBe(offered);
   });
 });
 

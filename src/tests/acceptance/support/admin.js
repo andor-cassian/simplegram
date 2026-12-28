@@ -30,6 +30,8 @@ export const DEFAULT_VALUES = Object.freeze({
   pinnedFactsTokens: 300,
   // Этап 10 (добавлено с разрешения инженера 2026-12-22, FR-113); 1 вместо 2 — 2026-12-26, FR-144.
   historySearches: 1,
+  // Спринт 12: documentTokens (docs/specs/document-answers.md, FR-259), добавлено с разрешения инженера.
+  documentTokens: 1500,
 });
 
 export const BOUNDS = Object.freeze({
@@ -47,6 +49,7 @@ export const BOUNDS = Object.freeze({
   compressAtPercent: { min: 50, max: 70 },
   pinnedFactsTokens: { min: 0, max: 1000 },
   historySearches: { min: 0, max: 9 },
+  documentTokens: { min: 0, max: 3000 },
 });
 
 export const readAdmin = () => app.request(ADMIN_SETTINGS, {}, env);

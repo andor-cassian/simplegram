@@ -1,7 +1,6 @@
 // Схемы structured output и общие поля запроса к Workers AI — одинаковые для всех моделей ответа
 // (ADR-0004, ADR-0015).
 
-import agentStepJsonSchema from '../../../../../../../contracts/llm/agent-step.schema.json';
 import chatReplyJsonSchema from '../../../../../../../contracts/llm/chat-reply.schema.json';
 import conversationSummaryJsonSchema from '../../../../../../../contracts/llm/conversation-summary.schema.json';
 import pinnedFactsJsonSchema from '../../../../../../../contracts/llm/pinned-facts.schema.json';
@@ -16,15 +15,14 @@ const SCHEMA_BY_KIND = Object.freeze({
   compact: withoutDialect(conversationSummaryJsonSchema),
   extract: withoutDialect(pinnedFactsJsonSchema),
 });
-const AGENT_STEP_SCHEMA = withoutDialect(agentStepJsonSchema);
 
-// call: { maxTokens, temperature } — параметры вида вызова.
-export const commonInput = ({ kind, messages, withTool }, call) => ({
+// call: { maxTokens, temperature } — параметры вида вызова. tools — инструменты шага (ADR-0018): вместе с
+// response_format модель их не вызывает, поэтому на таком шаге ответ приходит обычным текстом.
+export const commonInput = ({ kind, messages, tools }, call) => ({
   messages,
   max_tokens: call.maxTokens,
   temperature: call.temperature,
-  response_format: {
-    type: 'json_schema',
-    json_schema: withTool ? AGENT_STEP_SCHEMA : SCHEMA_BY_KIND[kind],
-  },
+  ...(tools?.length > 0
+    ? { tools }
+    : { response_format: { type: 'json_schema', json_schema: SCHEMA_BY_KIND[kind] } }),
 });

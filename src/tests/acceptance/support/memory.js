@@ -48,9 +48,9 @@ const blockWith = (tag) => (input) =>
   input.messages.find(({ role, content }) => role === 'user' && content.startsWith(tag));
 
 // Блоки промпта ответа или undefined: закреплённые факты, сводка.
-// Результаты поиска вызова — все сообщения <search_results> по порядку.
+// Результаты поиска вызова — все сообщения tool с тегом <search_results> по порядку (ADR-0018).
 export const searchResults = (input) =>
-  input.messages.filter(({ role, content }) => role === 'user' && content.startsWith(SEARCH_TAG));
+  input.messages.filter(({ role, content }) => role === 'tool' && content.startsWith(SEARCH_TAG));
 export const pinnedBlock = blockWith(PINNED_TAG);
 export const summaryBlock = blockWith(SUMMARY_TAG);
 

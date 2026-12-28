@@ -9,6 +9,7 @@ import {
   chat,
   expectProblem,
   history,
+  isToolStep,
   modelAnswer,
   modelSearch,
   request,
@@ -61,7 +62,7 @@ describe('US-34. Ответ на языке вопроса', () => {
       expect(positions).toEqual([...positions].sort((a, b) => a - b));
       expect(system).toMatch(/never transliterate/i);
       expect(system).not.toMatch(/always answer in English/i);
-      expect(JSON.stringify(input.response_format)).not.toMatch(/английск|English/i);
+      expect(JSON.stringify(input.response_format ?? '')).not.toMatch(/английск|English/i);
     }
   });
 
@@ -108,7 +109,7 @@ describe('US-35. Поиск после смены языка', () => {
     await chat(ai, [QUESTION], id);
 
     const [first, second] = replyInputs(ai);
-    expect(systemOf(first)).toMatch(/several languages/);
+    expect(JSON.stringify(first.tools)).toMatch(/several languages/);
     expect(searchResults(second)[0].content).toContain(`Visitor: ${PROJECT}`);
   });
 
@@ -141,23 +142,23 @@ describe('US-35. Поиск после смены языка', () => {
 });
 
 describe('US-36. Обычные сообщения не вызывают поиск', () => {
-  it('AC-161 модель получает правило, когда искать и когда нет, поля tools в запросе нет', async () => {
+  it('AC-161 модель получает правило, когда искать и когда нет, инструмент — в поле tools', async () => {
     const id = await earlyRussianProject();
     const ai = scriptedAi();
 
     await chat(ai, ['Translate "good morning" into Spanish'], id);
 
     const [input] = replyInputs(ai);
-    const system = systemOf(input);
-    expect(system).toMatch(/only (when|if) the visitor asks about something said earlier/i);
-    expect(system).toMatch(/Do not call it for greetings, general questions/);
-    expect(system).toMatch(/Reply at once/);
-    expect(input).not.toHaveProperty('tools');
+    expect(systemOf(input)).toMatch(/Reply at once/);
+    expect(input.tools.map(({ function: { name } }) => name)).toEqual(['search_history']);
+    const { description } = input.tools[0].function;
+    expect(description).toMatch(/only (when|if) the visitor asks about something said earlier/i);
+    expect(description).toMatch(/Do not call it for greetings, general questions/);
   });
 
   it('AC-162 обычный вопрос, когда искать есть что: один вызов ответа', async () => {
     const id = await earlyRussianProject();
-    const ai = scriptedAi({ replies: [{ response: { action: 'reply', reply: 'Buenos días.' } }] });
+    const ai = scriptedAi({ replies: [{ response: 'Buenos días.', usage: {} }] });
     const log = captureLog();
 
     await chat(ai, ['Translate "good morning" into Spanish'], id);
@@ -196,7 +197,7 @@ describe('US-36. Обычные сообщения не вызывают пои�
 
     expect(response.status).toBe(200);
     const last = replyInputs(ai)[1];
-    expect(last.response_format.json_schema.properties).not.toHaveProperty('action');
+    expect(isToolStep(last)).toBe(false);
     expect(systemOf(last)).toContain('Search is no longer available');
     expect(completedEvent(log)).toMatchObject({ agentSteps: 2, toolCalls: 1 });
   });

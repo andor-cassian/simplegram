@@ -17,8 +17,13 @@ export const gptCompletion = (content) => ({
   usage: { prompt_tokens: 45, completion_tokens: 20 },
 });
 export const gptAnswer = (reply) => gptCompletion(JSON.stringify({ reply }));
-export const gptSearch = (query) =>
-  gptCompletion(JSON.stringify({ action: 'search_history', query }));
+// Запрос инструмента — tool_calls в формате chat.completion (ADR-0018).
+export const gptSearch = (query) => {
+  const completion = gptCompletion(null);
+  const call = { name: 'search_history', arguments: JSON.stringify({ query }) };
+  completion.choices[0].message.tool_calls = [{ id: 'call_1', type: 'function', function: call }];
+  return completion;
+};
 
 // Сохраняет включённую модель и правки настроек gpt-oss-20b поверх текущих.
 export async function saveModel({ activeModel, values = {}, prompts = {} } = {}) {

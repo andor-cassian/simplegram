@@ -8,7 +8,7 @@
 // С этапа 7 — порог driftWarningPercent (FR-81) так же и образцы точности подсчёта токенов
 // отдельным ключом (FR-76, ADR-0009): не входят в версию настроек и журнал изменений.
 // С этапа 9 — бюджет фактов pinnedFactsTokens (FR-102) и промпт extract (FR-103) так же.
-// С этапа 10 — лимит поисков historySearches (FR-122) так же.
+// С этапа 10 — лимит поисков historySearches (FR-122) так же, со спринта 12 — documentTokens (FR-259).
 // ADR-0015: включённая модель ответа и свои настройки моделей — activeModel и models (FR-145, FR-159).
 
 import { DurableObject } from 'cloudflare:workers';
@@ -121,10 +121,9 @@ export class Settings extends DurableObject {
     // Окно после фолда под порогом раннего сжатия — только при сохранении (FR-84, FM-047).
     // С поиском описание инструмента — часть системного промпта ответа (FR-110, ADR-0012).
     const { system } = checked.settings.prompts;
-    const { historySearches } = checked.settings.values;
     const room = checkCompressionRoom(
       checked.settings.values,
-      count(historySearches > 0 ? withToolPrompt(system) : system),
+      count(withToolPrompt(system, checked.settings.values)),
     );
     if (room) return room;
     const models = checkModels(sent, current, checked.settings, count);

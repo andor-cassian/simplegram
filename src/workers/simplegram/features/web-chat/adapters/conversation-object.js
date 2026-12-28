@@ -7,6 +7,7 @@
 // вызовом extractFacts извлекает новые факты из пары, вне очереди сообщений (FM-054).
 // Этап 10 (ADR-0012): модель ответа ищет в памяти разговора инструментом search_history; поиск
 // выполняет этот объект и только по своим таблицам (TM-036). У пары и факта — время (FR-119).
+// Поиск по документам (ADR-0019) выполняет воркер: функцию searchDocuments он передаёт по RPC.
 //
 // ADR-0013: память сжимается в фоне. После ответа, которому нужно сжатие, объект ставит будильник на
 // сейчас, и alarm() вызывает сводку. Тот же будильник удаляет разговор по сроку хранения.
@@ -32,6 +33,7 @@ import { compressMemory } from '../application/compress-memory.js';
 import { extractFacts } from '../application/extract-facts.js';
 import { failureFrom } from '../application/model-errors.js';
 import { replyInConversation } from '../application/reply-in-conversation.js';
+import { findDocuments } from '../application/search-tools.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { compressedState, firstSequence, withoutStep } from '../domain/compression-result.js';
 import { MEMORY_STEP, windowTokens } from '../domain/conversation-context.js';
@@ -44,7 +46,7 @@ import { findCallText, saveCallTexts } from './model-call-texts.js';
 import { MODEL_CONFIG } from './model-config.js';
 import { modelOfConversation, withReplyModel } from './models/all-models/conversation-model.js';
 import { DEFAULT_MODEL } from './models/all-models/model-list.js';
-import { SEARCH_TOOL_NAME, toolPromptsOf } from './tool-prompts.js';
+import { toolPromptsOf } from './tool-prompts.js';
 import { createWorkersAiModel } from './workers-ai-model.js';
 
 const PROMPTS = Object.freeze({
@@ -57,7 +59,7 @@ const PROMPTS = Object.freeze({
 // Шаги поиска в журнал: только числа (FR-124, FM-077).
 function logToolCalls(calls, requestId) {
   for (const { errorName, ...call } of calls) {
-    logEvent('info', 'tool.called', { requestId, tool: SEARCH_TOOL_NAME, ...call });
+    logEvent('info', 'tool.called', { requestId, ...call });
     if (errorName) logEvent('warn', 'tool.failed', { requestId, step: call.step, errorName });
   }
 }
@@ -154,16 +156,25 @@ export class Conversation extends DurableObject {
       this.#tables.search(matchExpression(terms), nextSequence - windowSize);
   }
 
-  async #answer(state, message, askModel) {
-    const { text, model, policy, prompts, requestId } = message;
-    const tokenizer = openTokenizer({ requestId });
-    // summaryTokens нет у разговоров до этапа 5 — тогда сводка досчитывается (FR-47).
-    const conversation = {
+  // Память разговора для ответа. summaryTokens нет у разговоров до этапа 5 — тогда сводка
+  // досчитывается (FR-47).
+  #remembered(state) {
+    return {
       summary: state?.meta.summary ?? '',
       summaryTokens: state?.meta.summaryTokens,
       window: state?.window ?? [],
       hasOlderPairs: Boolean(state) && firstSequence(state) > 0,
       facts: this.#tables.activeFacts(),
+    };
+  }
+
+  async #answer(state, message, { askModel, searchDocuments }) {
+    const { text, model, policy, prompts, requestId } = message;
+    const startedAt = Date.now();
+    const tokenizer = openTokenizer({ requestId });
+    const conversation = {
+      ...this.#remembered(state),
+      documents: await findDocuments(text, policy, searchDocuments),
     };
     const compressionsBefore = this.#compressions;
     const replied = await replyInConversation(conversation, text, {
@@ -172,7 +183,9 @@ export class Conversation extends DurableObject {
       prompts,
       policy,
       attempts: MODEL_CONFIG.attempts,
+      startedAt,
       searchHistory: this.#searchFor(state),
+      searchDocuments,
       ...toolPromptsOf(model),
     });
     const result = this.#compressions === compressionsBefore ? replied : withoutStep(replied);
@@ -205,7 +218,7 @@ export class Conversation extends DurableObject {
     };
   }
 
-  async #reply(message, askModel) {
+  async #reply(message, calls) {
     const state = await this.#load(message.policy, message.requestId);
     if (!state && !message.isNew) return { status: 'not_found' };
     const prepared = withReplyModel(state, message);
@@ -213,7 +226,7 @@ export class Conversation extends DurableObject {
     const replayed = this.#replayed(state, message.idempotencyKey);
     if (replayed) return { ...replayed, model };
     try {
-      return { ...(await this.#answer(state, prepared, askModel)), model };
+      return { ...(await this.#answer(state, prepared, calls)), model };
     } catch (error) {
       return { ...failureFrom(error), model };
     }
@@ -222,9 +235,10 @@ export class Conversation extends DurableObject {
   // RPC: сообщение в разговор. isNew — разговор только что создан воркером (FR-16);
   // для неизвестного разговора без isNew ничего не создаётся (TM-011, TM-012).
   // message: { text, idempotencyKey, isNew, policy?, prompts?, replyModels?, requestId? }.
-  sendMessage(message, askModel) {
+  // searchDocuments(query) → { status, chunks } — поиск по документам (FR-255, FR-256).
+  sendMessage(message, askModel, searchDocuments) {
     const withSettings = { policy: MEMORY_POLICY, prompts: PROMPTS, ...message };
-    return this.#serialize(() => this.#reply(withSettings, askModel));
+    return this.#serialize(() => this.#reply(withSettings, { askModel, searchDocuments }));
   }
 
   // RPC: сохранённый ответ на сообщение с тем же Idempotency-Key или null, без вызова модели (FR-189).

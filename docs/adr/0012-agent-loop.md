@@ -1,6 +1,6 @@
 # 0012. Агентный цикл с инструментом search_history по схеме structured output
 
-- Статус: Accepted
+- Статус: Accepted; способ передачи инструмента заменяет ADR-0018 (спринт 12)
 - Дата: 2026-12-21
 - Решение принял: инженер (andor-cassian), 2026-12-21 — формат шага по пробе, лимит и срок цикла, удаление автоматической подгрузки, принятые риски
 - Связано с: `docs/specs/agent-loop.md` (этап 10), ADR-0004 (п. 1), ADR-0005, ADR-0008 (п. 4–5), ADR-0011, контракт 3.5.0, `src/contracts/llm/agent-step.schema.json`, `src/contracts/tools/search-history.tool.json`, FM-066…FM-078, TM-035…TM-039, PRV-006, AI-05, ARCH-08

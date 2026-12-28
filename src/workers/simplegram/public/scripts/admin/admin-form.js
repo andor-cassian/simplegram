@@ -6,7 +6,7 @@
 // С этапа 7 так же — порог предупреждения о расхождении токенов (FR-81, контракт 3.2.0), с этапа 8 —
 // порог раннего сжатия (FR-82, контракт 3.3.0), с этапа 9 — бюджет закреплённых фактов (FR-102) и
 // четвёртый промпт «Extract facts» (FR-103, контракт 3.4.0), с этапа 10 — лимит поисков
-// search_history (FR-122, контракт 3.5.0). Промпт, которого сервер не прислал, скрывается.
+// search_history (FR-122, контракт 3.5.0), со спринта 12 — documentTokens (FR-259, контракт 4.5.0). Промпт, которого сервер не прислал, скрывается.
 
 import { createFieldHelp } from './field-help.js';
 
@@ -18,6 +18,7 @@ export const FIELD_GROUPS = Object.freeze({
     'summaryLengthTokens',
     'recallTokens',
     'historySearches',
+    'documentTokens',
     'pinnedFactsTokens',
     'driftWarningPercent',
     'compressAtPercent',

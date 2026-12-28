@@ -54,16 +54,13 @@ describe('buildModelInput', () => {
     expect(properties.outdated.items.type).toBe('integer');
   });
 
-  it('asks a step with the tool for the AgentStep schema, with the reply limits (ADR-0012)', () => {
-    const input = buildModelInput({ kind: 'reply', messages: MESSAGES, withTool: true });
+  it('sends a step with tools without a schema, with the reply limits (ADR-0018)', () => {
+    const tools = [{ type: 'function', function: { name: 'search_history' } }];
+    const input = buildModelInput({ kind: 'reply', messages: MESSAGES, tools });
 
     expect(input.max_tokens).toBe(400);
-    expect(input.response_format.json_schema.required).toEqual(['action']);
-    expect(input.response_format.json_schema.properties.action.enum).toEqual([
-      'reply',
-      'search_history',
-    ]);
-    expect(input).not.toHaveProperty('tools');
+    expect(input.tools).toBe(tools);
+    expect(input).not.toHaveProperty('response_format');
   });
 
   it('sends no regex pattern to the model: Workers AI matches it against the whole string', () => {

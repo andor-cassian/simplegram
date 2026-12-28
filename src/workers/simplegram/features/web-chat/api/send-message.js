@@ -11,6 +11,7 @@ import { readJsonBody } from '../../../../../platform/json-body.js';
 import { createProblemResponse } from '../../../../../platform/problem.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { withMessageQuota } from '../../accounts/api/message-quota.js';
+import { openDocumentSearch } from '../../documents/adapters/document-search.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { createConversation, openConversation } from '../adapters/conversation-store.js';
 import { modelOrDefault } from '../adapters/models/all-models/model-list.js';
@@ -67,6 +68,9 @@ function resultLogFields(result) {
     toolCalls: result.toolCalls,
     toolHits: result.toolHits,
     toolTokens: result.toolTokens,
+    // Чанки документов в промпте и токены найденного до ответа (FR-262).
+    documentChunks: result.documentChunks,
+    documentsTokens: result.documentsTokens,
     stepsExhausted: result.stepsExhausted,
     // Почему цикл закончился (FR-226).
     stopReason: result.stopReason,
@@ -153,6 +157,7 @@ export async function sendMessage(c) {
   const startedAt = Date.now();
   const { stub } = conversation;
   const { askModel, recorder } = openRecordedModel(c, conversation, modelConfig);
+  const searchDocuments = openDocumentSearch(c.env, c.get('requestId'), recorder.addSearch);
   const message = {
     text,
     idempotencyKey,
@@ -162,7 +167,7 @@ export async function sendMessage(c) {
     sub: c.get('user').sub,
   };
   const result = await withMessageQuota(c, conversation, {
-    send: () => stub.sendMessage(message, askModel),
+    send: () => stub.sendMessage(message, askModel, searchDocuments),
     findSaved: () => stub.findSavedReply(message),
     discard: () => stub.remove(chat.policy),
   });

@@ -1,7 +1,12 @@
 // Агентный цикл в сценарии ответа (FR-110…FR-117, ADR-0012). Модель и поиск подменяются.
 
 import { describe, expect, it, vi } from 'vitest';
-import { TOKEN_OVERHEAD, messagesTokens } from '../domain/conversation-context.js';
+import {
+  TOKEN_OVERHEAD,
+  definitionsTokens,
+  messageTokens,
+  messagesTokens,
+} from '../domain/conversation-context.js';
 import { MEMORY_POLICY } from '../domain/memory-policy.js';
 import { ANSWER_DEADLINE_MS, SEARCH_DEADLINE_MS } from './agent-loop.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
@@ -30,7 +35,7 @@ function scriptedModel(outputs) {
   const queue = [...outputs];
   return vi.fn(async () => {
     const next = queue.length > 1 ? queue.shift() : queue[0];
-    return typeof next === 'function' ? next() : { ok: true, output: next, usage: USAGE };
+    return typeof next === 'function' ? next() : { ok: true, ...answerOf(next), usage: USAGE };
   });
 }
 
@@ -46,36 +51,35 @@ const run = (askModel, { memory, ...extra } = {}) =>
       attempts: 2,
       policy: POLICY,
       searchHistory: vi.fn(async () => [BLUEBIRD]),
-      toolPrompt: 'TOOL',
+      toolDefinitions: { search_history: 'DEFINITION' },
+      toolRules: { search_history: 'TOOL' },
       finalPrompt: 'FINAL',
       ...extra,
     },
   );
 
 const call = (askModel, index) => askModel.mock.calls[index][0];
-const lastUser = (request) => request.messages.at(-1).content;
-const search = (query) => ({ action: 'search_history', query });
+const lastResult = (request) => request.messages.at(-1).content;
+const search = (query) => ({ toolCalls: [{ name: 'search_history', arguments: { query } }] });
+const answerOf = (step) => (step.toolCalls ? { output: null, ...step } : { output: step });
+const hasTool = (request) => request.tools !== undefined;
 
 describe('agent loop: search and answer (AC-122, AC-123)', () => {
   it('runs the search the model asks for and answers on the next step', async () => {
     const searchHistory = vi.fn(async () => [BLUEBIRD]);
-    const askModel = scriptedModel([
-      search('project name'),
-      { action: 'reply', reply: 'Bluebird.' },
-    ]);
+    const askModel = scriptedModel([search('project name'), { reply: 'Bluebird.' }]);
 
     const result = await run(askModel, { searchHistory });
 
     expect(result.reply).toBe('Bluebird.');
     expect(searchHistory).toHaveBeenCalledWith(['proje', 'name'], { windowSize: 0 });
-    expect(call(askModel, 0)).toMatchObject({ kind: 'reply', withTool: true });
+    expect(call(askModel, 0)).toMatchObject({ kind: 'reply', tools: ['DEFINITION'] });
     expect(call(askModel, 0).messages[0].content).toBe('SYSTEM\n\nTOOL');
     const second = call(askModel, 1).messages;
-    expect(second.at(-2)).toEqual({
-      role: 'assistant',
-      content: '{"action":"search_history","query":"project name"}',
-    });
-    expect(lastUser(call(askModel, 1))).toContain('#2 · 2026-12-20 10:15 UTC');
+    const [{ id, function: request }] = second.at(-2).tool_calls;
+    expect(request).toEqual({ name: 'search_history', arguments: '{"query":"project name"}' });
+    expect(second.at(-1)).toMatchObject({ role: 'tool', tool_call_id: id });
+    expect(lastResult(call(askModel, 1))).toContain('#2 · 2026-12-20 10:15 UTC');
     expect(result.agent).toMatchObject({
       agentSteps: 2,
       toolCalls: 1,
@@ -90,7 +94,7 @@ describe('agent loop: search and answer (AC-122, AC-123)', () => {
 
   it('answers in one call without a search when the model replies at once', async () => {
     const searchHistory = vi.fn();
-    const askModel = scriptedModel([{ action: 'reply', reply: 'Paris.' }]);
+    const askModel = scriptedModel(['Paris.']);
 
     const result = await run(askModel, { searchHistory });
 
@@ -102,7 +106,7 @@ describe('agent loop: search and answer (AC-122, AC-123)', () => {
   it('recognises a call written as JSON text and never shows it (AC-124)', async () => {
     const askModel = scriptedModel([
       '{"name": "search_history", "parameters": {"query": "Bluebird"}}',
-      { action: 'reply', reply: 'Bluebird.' },
+      { reply: 'Bluebird.' },
     ]);
 
     const result = await run(askModel);
@@ -112,7 +116,7 @@ describe('agent loop: search and answer (AC-122, AC-123)', () => {
   });
 });
 
-describe('agent loop: earlier replies follow the schema of the step (AC-194, FR-176)', () => {
+describe('agent loop: earlier replies follow the form of the step (AC-194, FR-176)', () => {
   const memory = {
     summary: 'Ann has a project.',
     window: [{ text: 'Hi', reply: 'He said {"reply":"x"}', tokens: 30 }],
@@ -120,34 +124,31 @@ describe('agent loop: earlier replies follow the schema of the step (AC-194, FR-
     facts: [],
   };
   const PLAIN = '{"reply":"He said {\\"reply\\":\\"x\\"}"}';
-  const WITH_ACTION = '{"action":"reply","reply":"He said {\\"reply\\":\\"x\\"}"}';
+  const TEXT = 'He said {"reply":"x"}';
   const assistants = (request) =>
     request.messages.filter(({ role }) => role === 'assistant').map(({ content }) => content);
 
-  it('AC-194 adds action to earlier replies on the step with the tool, not on the last one', async () => {
+  it('AC-194 shows earlier replies as plain text on the step with the tool, as JSON on the last one', async () => {
     const askModel = scriptedModel([search('project'), { reply: 'Bluebird.' }]);
 
     await run(askModel, { memory, policy: { ...POLICY, historySearches: 1 } });
 
-    expect(call(askModel, 0).withTool).toBe(true);
-    expect(assistants(call(askModel, 0))).toEqual(['Noted.', WITH_ACTION]);
-    expect(call(askModel, 1).withTool).toBe(false);
-    expect(assistants(call(askModel, 1))).toEqual([
-      'Noted.',
-      PLAIN,
-      '{"action":"search_history","query":"project"}',
-    ]);
+    expect(hasTool(call(askModel, 0))).toBe(true);
+    expect(assistants(call(askModel, 0))).toEqual(['Noted.', TEXT]);
+    expect(hasTool(call(askModel, 1))).toBe(false);
+    expect(assistants(call(askModel, 1))).toEqual(['Noted.', PLAIN, '']);
   });
 
-  it('AC-194 counts the action field in the prompt tokens (FR-43)', async () => {
-    const askModel = scriptedModel([{ action: 'reply', reply: 'Hi.' }]);
-    const content = 'Hi'.length + PLAIN.length + 2 * TOKEN_OVERHEAD.message;
-    const window = [{ ...memory.window[0], tokens: content }];
+  it('AC-194 counts the prompt as it is sent, with the tool definitions (FR-43)', async () => {
+    const askModel = scriptedModel(['Hi.']);
+    const tokens = 'Hi{"reply":"Hello"}'.length + 2 * TOKEN_OVERHEAD.message;
+    const window = [{ text: 'Hi', reply: 'Hello', tokens }];
 
     const result = await run(askModel, { memory: { ...memory, window } });
 
     const { messages } = call(askModel, 0);
-    expect(result.promptTokens).toBe(messagesTokens(TOKENIZER.count, messages));
+    const definitions = definitionsTokens(TOKENIZER.count, ['DEFINITION']);
+    expect(result.promptTokens).toBe(messagesTokens(TOKENIZER.count, messages) + definitions);
   });
 
   it('AC-194 keeps earlier replies as they are when the search is off', async () => {
@@ -167,25 +168,27 @@ describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
     await run(askModel, { startedAt, policy: { ...POLICY, historySearches: 1 } });
 
     const [tool, last] = [call(askModel, 0), call(askModel, 1)];
-    expect(tool.withTool).toBe(true);
+    expect(hasTool(tool)).toBe(true);
     // 40 − 20 − 5 (запас последнего вызова) = 15 с; «≈» — часы идут во время теста.
     expect(tool.timeoutMs).toBeLessThanOrEqual(ANSWER_DEADLINE_MS - 20_000 - 5_000);
     expect(tool.timeoutMs).toBeGreaterThan(14_000);
-    expect(last.withTool).toBe(false);
+    expect(hasTool(last)).toBe(false);
     expect(last.timeoutMs).toBeGreaterThan(19_000);
   });
 
   it('stops after historySearches searches and asks for the answer without the tool', async () => {
-    const askModel = vi.fn(async ({ withTool }) => ({
+    const askModel = vi.fn(async (request) => ({
       ok: true,
-      output: withTool ? search(`query ${askModel.mock.calls.length}`) : { reply: 'Done.' },
+      ...answerOf(
+        hasTool(request) ? search(`query ${askModel.mock.calls.length}`) : { reply: 'Done.' },
+      ),
       usage: USAGE,
     }));
 
     const result = await run(askModel);
 
     expect(askModel).toHaveBeenCalledTimes(3);
-    expect(call(askModel, 2)).toMatchObject({ withTool: false });
+    expect(hasTool(call(askModel, 2))).toBe(false);
     expect(call(askModel, 2).messages[0].content).toBe('SYSTEM\n\nFINAL');
     expect(result.reply).toBe('Done.');
     expect(result.agent).toMatchObject({ agentSteps: 3, toolCalls: 2, stepsExhausted: true });
@@ -202,7 +205,7 @@ describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
     const result = await run(askModel, { searchHistory });
 
     expect(searchHistory).toHaveBeenCalledOnce();
-    expect(lastUser(call(askModel, 2))).toContain('Same query already searched.');
+    expect(lastResult(call(askModel, 2))).toContain('Same query already searched.');
     expect(result.toolCalls.map(({ outcome }) => outcome)).toEqual(['ok', 'repeated']);
   });
 
@@ -215,7 +218,7 @@ describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
       startedAt: Date.now() - SEARCH_DEADLINE_MS - 1,
     });
 
-    expect(call(askModel, 0)).toMatchObject({ withTool: false });
+    expect(hasTool(call(askModel, 0))).toBe(false);
     expect(call(askModel, 0).messages[0].content).toBe('SYSTEM');
     expect(result.agent.stepsExhausted).toBe(true);
     expect(searchHistory).not.toHaveBeenCalled();
@@ -228,7 +231,7 @@ describe('agent loop: limits (AC-125, AC-133, FM-066)', () => {
     ]) {
       const askModel = scriptedModel([{ reply: 'Hi.' }]);
       const result = await run(askModel, { policy });
-      expect(call(askModel, 0)).toMatchObject({ withTool: false });
+      expect(hasTool(call(askModel, 0))).toBe(false);
       expect(call(askModel, 0).messages[0].content).toBe('SYSTEM');
       expect(result.agent).toMatchObject({ agentSteps: 1, stepsExhausted: false });
     }
@@ -254,7 +257,7 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
     });
 
     expect(result.reply).toBe('Sorry.');
-    expect(lastUser(call(askModel, 1))).toContain('Search unavailable.');
+    expect(lastResult(call(askModel, 1))).toContain('Search unavailable.');
     expect(result.toolCalls[0]).toMatchObject({ outcome: 'failed', errorName: 'TypeError' });
   });
 
@@ -263,8 +266,8 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
 
     const result = await run(askModel, { searchHistory: async () => [] });
 
-    expect(lastUser(call(askModel, 1))).toContain('No matches.');
-    expect(lastUser(call(askModel, 2))).toContain('No search terms in query.');
+    expect(lastResult(call(askModel, 1))).toContain('No matches.');
+    expect(lastResult(call(askModel, 2))).toContain('No search terms in query.');
     expect(result.toolCalls.map(({ outcome }) => outcome)).toEqual(['ok', 'no_terms']);
   });
 
@@ -278,7 +281,7 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
     const result = await run(askModel, { searchHistory });
 
     expect(searchHistory).not.toHaveBeenCalled();
-    expect(lastUser(call(askModel, 1))).toContain('Invalid call: unknown tool "delete_history"');
+    expect(lastResult(call(askModel, 1))).toContain('Invalid call: unknown tool "delete_history"');
     expect(result.toolCalls[0].outcome).toBe('invalid');
   });
 
@@ -301,7 +304,10 @@ describe('agent loop: search results (AC-126…AC-130)', () => {
     const stepMessages = messages.slice(
       messages.findIndex(({ content }) => content === 'What was my project?') + 1,
     );
-    const used = stepMessages.reduce((total, { content }) => total + content.length + 5, 0);
+    const used = stepMessages.reduce(
+      (total, message) => total + messageTokens(TOKENIZER.count, message),
+      0,
+    );
     expect(used).toBeLessThanOrEqual(300);
     expect(result.agent.toolTokens).toBe(used);
     expect(stepMessages.map(({ content }) => content).join('')).not.toContain('Pinned.');

@@ -29,11 +29,17 @@ export const modelAnswer = (reply) => ({
   response: { reply },
   usage: { prompt_tokens: 40, completion_tokens: 8 },
 });
-// Шаг агентного цикла с запросом search_history (этап 10, схема agent-step).
-export const modelSearch = (query) => ({
-  response: { action: 'search_history', query },
+// Шаг агентного цикла с запросом инструмента: поле tool_calls (ADR-0018, FR-256; было действие схемы
+// AgentStep, изменено с разрешения инженера в спринте 12).
+export const modelToolCall = (name, args) => ({
+  response: null,
+  tool_calls: [{ name, arguments: args }],
   usage: { prompt_tokens: 40, completion_tokens: 8 },
 });
+export const modelSearch = (query) => modelToolCall('search_history', { query });
+export const modelDocumentSearch = (query) => modelToolCall('search_documents', { query });
+// Шаг с инструментами: они переданы полем tools, схемы ответа нет.
+export const isToolStep = (input) => input.tools !== undefined;
 export const modelSummary = (summary) => ({
   response: { summary },
   usage: { prompt_tokens: 300, completion_tokens: 30 },
@@ -53,9 +59,9 @@ export const isExtractCall = (input) =>
   Boolean(input.response_format?.json_schema?.properties?.outdated);
 export const inputsOf = (ai) => ai.run.mock.calls.map(([, input]) => input);
 // Части контекста этапа 9 — сообщения user с тегом в начале (FR-90, FR-91); тексты посетителя — остальные.
-// Этап 10 (добавлено с разрешения инженера 2026-12-21): блока <recalled> нет, результаты
-// search_history — сообщения user в теге <search_results>.
-const CONTEXT_PREFIXES = ['<pinned_facts>', '<conversation_summary>', '<search_results>'];
+// Спринт 12: найденное в документах до ответа — сообщение user в теге <documents> (FR-255), результаты
+// инструментов — сообщения с ролью tool (ADR-0018).
+const CONTEXT_PREFIXES = ['<pinned_facts>', '<conversation_summary>', '<documents>'];
 export const isContextBlock = ({ role, content }) =>
   role === 'user' && CONTEXT_PREFIXES.some((tag) => content.startsWith(tag));
 // Ответ-подтверждение модели после каждой части контекста (FR-90).

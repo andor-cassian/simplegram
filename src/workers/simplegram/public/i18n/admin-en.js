@@ -43,6 +43,7 @@ export const adminEn = {
     summaryLengthTokens: 'Summary length, tokens',
     recallTokens: 'History search, tokens',
     historySearches: 'History searches per message',
+    documentTokens: 'Document tokens',
     pinnedFactsTokens: 'Pinned facts, tokens',
     driftWarningPercent: 'Token drift warning, %',
     compressAtPercent: 'Compress at, % of budget',
@@ -66,7 +67,9 @@ export const adminEn = {
     recallTokens:
       'How much text found in older messages can be added to one reply. 0 turns search off.',
     historySearches:
-      'How many times the model can search older messages before it answers. Every search is one more model call.',
+      'How many times the model can search older messages and documents before it answers. Every search is one more model call.',
+    documentTokens:
+      'How much text from the documents can be added to one reply. More text gives fuller answers but makes every reply more expensive. 0 turns document search off.',
     pinnedFactsTokens:
       'Space for facts about the visitor, such as name or preferences, that the model sees in every reply. 0 hides them from the model.',
     driftWarningPercent:
@@ -85,6 +88,7 @@ export const adminEn = {
   fieldNotes: {
     recallTokens: 'total for all searches of one message',
     historySearches: '0 turns search off',
+    documentTokens: '0 turns document search off',
   },
   // Короткие названия для журнала изменений: «Window: 4000 → 3000». Названия этапа 4
   // (в парах и символах) нужны для старых записей журнала.
@@ -95,6 +99,7 @@ export const adminEn = {
     summaryLengthTokens: 'Summary length',
     recallTokens: 'History search',
     historySearches: 'History searches per message',
+    documentTokens: 'Document tokens',
     pinnedFactsTokens: 'Pinned facts',
     driftWarningPercent: 'Token drift warning',
     compressAtPercent: 'Compress at',
