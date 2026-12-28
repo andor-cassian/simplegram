@@ -158,16 +158,13 @@ legend .field__changed:not(:empty) {
 
 .field__input,
 .field__textarea {
-  min-height: var(--size-target);
-  padding: var(--space-2) var(--space-3);
+  --field-padding-block: var(--space-1);
+
+  min-height: var(--size-control);
+  padding: var(--field-padding-block) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-s);
   background-color: var(--color-bg);
-}
-
-select.field__input {
-  min-height: var(--size-select);
-  padding-block: var(--space-1);
 }
 
 /* Раскрытый список в стиле сайта (FR-230). Это обычный select: клавиатура и диктор работают как
@@ -221,6 +218,8 @@ select.field__input {
 }
 
 .field__textarea {
+  --field-padding-block: var(--space-2);
+
   resize: vertical;
   font-family: inherit;
 }
@@ -229,7 +228,8 @@ select.field__input {
 .field__textarea[data-changed] {
   /* Рамка как сигнальная лента. Отступ меньше на прибавку рамки, чтобы поле не прыгало. */
   --tape-extra: calc(var(--border-width-changed) - var(--border-width));
-  --tape-padding: calc(var(--space-2) - var(--tape-extra)) calc(var(--space-3) - var(--tape-extra));
+  --tape-padding: calc(var(--field-padding-block) - var(--tape-extra))
+    calc(var(--space-3) - var(--tape-extra));
   --tape-inside: linear-gradient(var(--color-bg), var(--color-bg)) padding-box;
   --tape-stripes: repeating-linear-gradient(
       -45deg,
@@ -283,10 +283,10 @@ select.field__input {
 
 .admin__button {
   justify-self: start;
-  min-height: var(--size-target);
+  min-height: var(--size-control);
   padding: 0 var(--space-4);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-s);
   background-color: var(--color-surface);
   color: var(--color-accent);
   font-weight: 600;

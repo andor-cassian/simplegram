@@ -235,3 +235,9 @@ a.message__retry {
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+/* В окне рядом стоят кнопки разных видов: размер у них один (FR-248). */
+.dialog__actions button {
+  min-height: var(--size-control);
+  border-radius: var(--radius-s);
+}

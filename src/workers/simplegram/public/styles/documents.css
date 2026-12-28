@@ -18,11 +18,11 @@
 }
 
 .documents__files::file-selector-button {
-  min-height: var(--size-target);
+  min-height: var(--size-control);
   margin-inline-end: var(--space-3);
   padding: 0 var(--space-4);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-s);
   background-color: var(--color-bg);
   color: var(--color-accent);
   font-family: inherit;
