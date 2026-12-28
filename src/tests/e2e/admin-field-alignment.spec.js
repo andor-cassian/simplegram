@@ -41,6 +41,6 @@ test('поля одного ряда стоят на одном уровне и 
   for (const { row, top, height } of fields) {
     const first = fields.find((field) => field.row === row);
     expect(top).toBeCloseTo(first.top, 0);
-    expect(height).toBeCloseTo(fields[0].height, 0);
+    expect(height).toBeCloseTo(first.height, 0);
   }
 });

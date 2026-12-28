@@ -66,7 +66,7 @@ describe('US-38. Разговор ведёт одна модель', () => {
     const response = await request(ai, { text: 'Hello' });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ reply: 'Hi!', model: 'gpt-oss-20b' });
+    expect(await response.json()).toMatchObject({ reply: 'Hi!', model: 'OpenAI GPT-OSS 20B' });
     expect(modelsOf(ai)).toEqual([GPT_ID]);
   });
 
@@ -111,7 +111,7 @@ describe('US-38. Разговор ведёт одна модель', () => {
     await useGpt();
     const id = await chat(scriptedAi({ replies: [gptAnswer('Hi!')] }), ['Hello']);
 
-    expect(await (await history(id)).json()).toMatchObject({ model: 'gpt-oss-20b' });
+    expect(await (await history(id)).json()).toMatchObject({ model: 'OpenAI GPT-OSS 20B' });
   });
 
   it('AC-176 сжатие и факты разговора на gpt-oss-20b выполняет Llama 4 Scout', async () => {

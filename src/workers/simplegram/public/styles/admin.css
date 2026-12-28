@@ -85,9 +85,61 @@
 }
 
 .field__head {
+  position: relative;
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Подсказка настройки (FR-229): над полем, во всю его ширину, поэтому не выходит за край экрана. */
+.help {
+  display: inline-flex;
+  align-items: center;
+}
+
+.help__button {
+  position: relative;
+  width: var(--size-icon-s);
+  height: var(--size-icon-s);
+  padding: 0;
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-xs);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+}
+
+/* Знак маленький, область нажатия — 24 на 24 (T-TARGET). */
+.help__button::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--size-icon-s) - var(--size-target-min)) / 2 - var(--border-width));
+}
+
+.help__button:hover,
+.help__button:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.help__text {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-popup);
+  font-size: var(--font-size-s);
+}
+
+.help__text[hidden] {
+  display: none;
 }
 
 .field__changed:not(:empty) {
@@ -111,6 +163,61 @@ legend .field__changed:not(:empty) {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-s);
   background-color: var(--color-bg);
+}
+
+select.field__input {
+  min-height: var(--size-select);
+  padding-block: var(--space-1);
+}
+
+/* Раскрытый список в стиле сайта (FR-230). Это обычный select: клавиатура и диктор работают как
+   раньше, а браузер без base-select показывает свой список. */
+@supports (appearance: base-select) {
+  select.field__input,
+  select.field__input::picker(select) {
+    appearance: base-select;
+  }
+
+  select.field__input {
+    align-items: center;
+    cursor: pointer;
+  }
+
+  select.field__input:hover {
+    border-color: var(--color-accent);
+  }
+
+  select.field__input::picker-icon {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  select.field__input::picker(select) {
+    margin-block: var(--space-1);
+    padding: var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-s);
+    background-color: var(--color-surface);
+    box-shadow: var(--shadow-popup);
+    color: var(--color-text);
+  }
+
+  select.field__input option {
+    min-height: var(--size-option);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-xs);
+  }
+
+  select.field__input option:hover,
+  select.field__input option:focus-visible {
+    outline: none;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  select.field__input option:checked {
+    font-weight: 600;
+  }
 }
 
 .field__textarea {

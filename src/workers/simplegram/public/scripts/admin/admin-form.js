@@ -8,6 +8,8 @@
 // четвёртый промпт «Extract facts» (FR-103, контракт 3.4.0), с этапа 10 — лимит поисков
 // search_history (FR-122, контракт 3.5.0). Промпт, которого сервер не прислал, скрывается.
 
+import { createFieldHelp } from './field-help.js';
+
 export const FIELD_GROUPS = Object.freeze({
   memory: [
     'promptBudgetTokens',
@@ -62,7 +64,11 @@ function createValueField(name, texts) {
   const range = createElement('span', 'field__range');
   range.id = `${name}-range`;
   const head = createElement('div', 'field__head');
-  head.append(label, createChangedMark(name, `values.${name}`, input.id));
+  const help = createFieldHelp(name, {
+    label: texts.helpLabel(texts.fields[name]),
+    text: texts.fieldHelp[name],
+  });
+  head.append(label, help, createChangedMark(name, `values.${name}`, input.id));
   wrapper.append(head, input, range, createError(`${name}-error`));
   return wrapper;
 }

@@ -97,7 +97,9 @@ describe('US-40. Настройки моделей независимы', () => 
 
     const problem = await expectProblem(response, 400, 'VALIDATION_ERROR');
     expect(problem.field).toBe('models.gpt-oss-20b.values.promptBudgetTokens');
-    expect(problem.detail).toMatch(/^gpt-oss-20b: Prompt budget must be at least \d+ tokens/);
+    expect(problem.detail).toMatch(
+      /^OpenAI GPT-OSS 20B: Prompt budget must be at least \d+ tokens/,
+    );
     expect(await adminState()).toMatchObject({ version, activeModel: 'llama-4-scout' });
   });
 
