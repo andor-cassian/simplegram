@@ -15,17 +15,18 @@
   min-width: 0;
   max-width: 100%;
   color: var(--color-text);
+  font: inherit;
 }
 
 .documents__files::file-selector-button {
   min-height: var(--size-control);
   margin-inline-end: var(--space-3);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-4) var(--space-text-lift);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-s);
   background-color: var(--color-bg);
   color: var(--color-accent);
-  font-family: inherit;
+  font: inherit;
   font-weight: 600;
   cursor: pointer;
 }

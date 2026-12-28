@@ -110,6 +110,8 @@
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
+  /* По центру стоит сам знак, а не строка с местом под хвостики букв. */
+  text-box: trim-both cap alphabetic;
   cursor: help;
 }
 
@@ -284,7 +286,7 @@ legend .field__changed:not(:empty) {
 .admin__button {
   justify-self: start;
   min-height: var(--size-control);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-4) var(--space-text-lift);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-s);
   background-color: var(--color-surface);
