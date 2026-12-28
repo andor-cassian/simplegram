@@ -11,7 +11,7 @@ binding = "ASSETS"
 not_found_handling = "none"
 # Запросы к API всегда идут в воркер, даже если в public/ появится файл с похожим путём. Вход, чат и
 # админка — тоже: какую страницу отдать, зависит от сессии (FR-177, FR-187).
-run_worker_first = ["/", "/admin", "/admin/chats", "/admin/statistics", "/api/*", "/auth/*"]
+run_worker_first = ["/", "/admin", "/admin/chats", "/admin/statistics", "/admin/documents", "/api/*", "/auth/*"]
 
 [observability]
 enabled = true
@@ -108,3 +108,24 @@ class_name = "Statistics"
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["Statistics"]
+
+# Документы для поиска (ADR-0019): тексты и чанки — в D1, векторы — в Vectorize. Таблицы создаёт
+# deploy.yml из migrations/. database_id — номер базы внутри аккаунта, не секрет.
+[[d1_databases]]
+binding = "DOCUMENTS"
+database_name = "stellargram-documents"
+database_id = "e0e17e9a-2402-48bb-9e15-f0f3c590ad40"
+migrations_dir = "migrations"
+
+[[vectorize]]
+binding = "DOCUMENT_VECTORS"
+index_name = "stellargram-documents"
+
+# Обработка документов в фоне — один Durable Object на версию документа.
+[[durable_objects.bindings]]
+name = "DOCUMENT_PROCESSORS"
+class_name = "DocumentProcessor"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["DocumentProcessor"]

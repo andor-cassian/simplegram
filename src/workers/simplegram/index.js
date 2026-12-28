@@ -10,6 +10,14 @@ import { finishGoogleLogin, loginFailed, startGoogleLogin } from './features/acc
 import { showAdminPage, showHome } from './features/accounts/api/pages.js';
 import { ROLE } from './features/accounts/domain/account-rules.js';
 import {
+  deleteDocument,
+  getDocument,
+  getDocuments,
+  processDocument,
+  updateChunking,
+  uploadDocument,
+} from './features/documents/api/documents.js';
+import {
   deleteConversation,
   getConversationMessages,
 } from './features/web-chat/api/conversations.js';
@@ -36,11 +44,12 @@ import {
 } from './features/statistics/api/statistics.js';
 
 // Классы Durable Object экспортируются из точки входа: так их находят привязки в wrangler.toml
-// (ADR-0005, ADR-0006, ADR-0016).
+// (ADR-0005, ADR-0006, ADR-0016, ADR-0019).
 export { Conversation } from './features/web-chat/adapters/conversation-object.js';
 export { Settings } from './features/settings/adapters/settings-object.js';
 export { Accounts } from './features/accounts/adapters/accounts-object.js';
 export { Statistics } from './features/statistics/adapters/statistics-object.js';
+export { DocumentProcessor } from './features/documents/adapters/document-processor.js';
 
 export const app = new Hono();
 
@@ -51,6 +60,7 @@ app.get('/', showHome);
 app.get('/admin', showAdminPage('/admin'));
 app.get('/admin/chats', showAdminPage('/admin/chats'));
 app.get('/admin/statistics', showAdminPage('/admin/statistics'));
+app.get('/admin/documents', showAdminPage('/admin/documents'));
 app.get('/auth/google/login', startGoogleLogin);
 app.get(
   '/auth/google/callback',
@@ -113,6 +123,13 @@ app.get('/api/v1/admin/statistics/days', getStatisticsDays);
 app.get('/api/v1/admin/statistics/days/:day', getStatisticsDay);
 app.get('/api/v1/admin/statistics/days/:day/calls', getStatisticsCalls);
 app.get('/api/v1/admin/statistics/calls/:callId', getStatisticsCall);
+// Документы для поиска (docs/specs/manage-documents.md): только админу, обработка идёт в фоне.
+app.get('/api/v1/admin/documents', getDocuments);
+app.post('/api/v1/admin/documents', uploadDocument);
+app.put('/api/v1/admin/documents/chunking', updateChunking);
+app.get('/api/v1/admin/documents/:documentId', getDocument);
+app.delete('/api/v1/admin/documents/:documentId', deleteDocument);
+app.post('/api/v1/admin/documents/:documentId/process', processDocument);
 app.onError(handleUnexpectedError);
 
 export default app;

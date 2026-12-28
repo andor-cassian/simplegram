@@ -92,6 +92,160 @@ export const userConversationsSchema = z
   })
   .strict();
 
+export const documentIdSchema = z.string().regex(new RegExp('^[0-9a-f]{32}$'));
+
+export const chunkingSchema = z
+  .object({
+    chunkSize: z.number().int().gte(100).lte(800).describe('Токенов в чанке.'),
+    overlap: z.number().int().gte(0).lte(200).describe('Токенов из прошлого чанка.'),
+  })
+  .strict()
+  .describe('Перекрытие — не больше половины размера чанка, это проверяет сервер.');
+
+export const documentSchema = z
+  .object({
+    id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
+    name: z.string(),
+    sizeBytes: z.number().int().gte(1),
+    uploadedAt: z.string().datetime({ offset: true }),
+    status: z.enum(['processing', 'ready', 'failed']),
+    chunkCount: z
+      .union([
+        z.number().int().describe('null, пока текст не нарезан.'),
+        z.null().describe('null, пока текст не нарезан.'),
+      ])
+      .describe('null, пока текст не нарезан.'),
+    vectorCount: z.number().int().gte(0).describe('Сколько чанков уже в Vectorize.'),
+    processingMs: z
+      .union([
+        z.number().int().describe('Время обработки без пауз; null, пока не готов.'),
+        z.null().describe('Время обработки без пауз; null, пока не готов.'),
+      ])
+      .describe('Время обработки без пауз; null, пока не готов.'),
+    neurons: z
+      .union([
+        z.number().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+        z.null().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+      ])
+      .describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+    failure: z
+      .union([z.literal('neuronLimit'), z.literal('model'), z.literal('storage'), z.literal(null)])
+      .describe(
+        'Причина состояния failed: дневной лимит нейронов, модель не ответила, база не ответила.',
+      ),
+    chunkSize: z.number().int().describe('С какими параметрами нарезана эта версия.'),
+    overlap: z.number().int(),
+    hasPreviousVersion: z.boolean().describe('Прежняя готовая версия ещё работает.'),
+  })
+  .strict();
+
+export const documentListSchema = z
+  .object({
+    documents: z.array(
+      z
+        .object({
+          id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
+          name: z.string(),
+          sizeBytes: z.number().int().gte(1),
+          uploadedAt: z.string().datetime({ offset: true }),
+          status: z.enum(['processing', 'ready', 'failed']),
+          chunkCount: z
+            .union([
+              z.number().int().describe('null, пока текст не нарезан.'),
+              z.null().describe('null, пока текст не нарезан.'),
+            ])
+            .describe('null, пока текст не нарезан.'),
+          vectorCount: z.number().int().gte(0).describe('Сколько чанков уже в Vectorize.'),
+          processingMs: z
+            .union([
+              z.number().int().describe('Время обработки без пауз; null, пока не готов.'),
+              z.null().describe('Время обработки без пауз; null, пока не готов.'),
+            ])
+            .describe('Время обработки без пауз; null, пока не готов.'),
+          neurons: z
+            .union([
+              z.number().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+              z.null().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+            ])
+            .describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+          failure: z
+            .union([
+              z.literal('neuronLimit'),
+              z.literal('model'),
+              z.literal('storage'),
+              z.literal(null),
+            ])
+            .describe(
+              'Причина состояния failed: дневной лимит нейронов, модель не ответила, база не ответила.',
+            ),
+          chunkSize: z.number().int().describe('С какими параметрами нарезана эта версия.'),
+          overlap: z.number().int(),
+          hasPreviousVersion: z.boolean().describe('Прежняя готовая версия ещё работает.'),
+        })
+        .strict(),
+    ),
+    chunking: z.object({ chunkSize: z.number().int(), overlap: z.number().int() }).strict(),
+  })
+  .strict();
+
+export const documentDetailsSchema = z
+  .object({
+    document: z
+      .object({
+        id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
+        name: z.string(),
+        sizeBytes: z.number().int().gte(1),
+        uploadedAt: z.string().datetime({ offset: true }),
+        status: z.enum(['processing', 'ready', 'failed']),
+        chunkCount: z
+          .union([
+            z.number().int().describe('null, пока текст не нарезан.'),
+            z.null().describe('null, пока текст не нарезан.'),
+          ])
+          .describe('null, пока текст не нарезан.'),
+        vectorCount: z.number().int().gte(0).describe('Сколько чанков уже в Vectorize.'),
+        processingMs: z
+          .union([
+            z.number().int().describe('Время обработки без пауз; null, пока не готов.'),
+            z.null().describe('Время обработки без пауз; null, пока не готов.'),
+          ])
+          .describe('Время обработки без пауз; null, пока не готов.'),
+        neurons: z
+          .union([
+            z.number().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+            z.null().describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+          ])
+          .describe('Расчёт по нашему числу токенов (FR-246); null, пока не готов.'),
+        failure: z
+          .union([
+            z.literal('neuronLimit'),
+            z.literal('model'),
+            z.literal('storage'),
+            z.literal(null),
+          ])
+          .describe(
+            'Причина состояния failed: дневной лимит нейронов, модель не ответила, база не ответила.',
+          ),
+        chunkSize: z.number().int().describe('С какими параметрами нарезана эта версия.'),
+        overlap: z.number().int(),
+        hasPreviousVersion: z.boolean().describe('Прежняя готовая версия ещё работает.'),
+      })
+      .strict(),
+    text: z.string(),
+    chunks: z.array(
+      z
+        .object({
+          position: z.number().int().gte(1),
+          section: z.string().describe('Название раздела; пусто у текста без разделов.'),
+          text: z.string(),
+          tokens: z.number().int().gte(0).describe('По токенизатору Llama 4.'),
+          keywords: z.array(z.string()),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 export const statisticsDayIdSchema = z
   .string()
   .regex(new RegExp('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'));
@@ -134,7 +288,7 @@ export const statisticsDaySchema = z
     kinds: z.array(
       z
         .object({
-          kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+          kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
           calls: z.number().int().gte(1),
           neurons: z.number().gte(0),
         })
@@ -167,7 +321,7 @@ export const statisticsCallsSchema = z
           .object({
             id: z.string().regex(new RegExp('^[0-9a-f]{32}$')),
             at: z.string().datetime({ offset: true }),
-            kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+            kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
             model: z.string().describe('Название модели.'),
             outcome: z.enum(['ok', 'timeout', 'error', 'binding_missing']),
             inputTokens: z
@@ -194,7 +348,7 @@ export const statisticsCallsSchema = z
 
 export const statisticsCallSchema = z
   .object({
-    kind: z.enum(['reply', 'extract', 'fold', 'compact']),
+    kind: z.enum(['reply', 'extract', 'fold', 'compact', 'embed']),
     parts: z
       .array(
         z
@@ -1069,6 +1223,8 @@ export const problemSchema = z
       'CONVERSATION_NOT_FOUND',
       'USER_NOT_FOUND',
       'CALL_NOT_FOUND',
+      'DOCUMENT_NOT_FOUND',
+      'DOCUMENT_EXISTS',
       'CANNOT_DELETE_SELF',
       'UNAUTHENTICATED',
       'FORBIDDEN',

@@ -1,5 +1,8 @@
 import { defineConfig } from 'vitest/config';
-import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+
+// Таблицы документов создаёт сам тест: applyD1Migrations (src/tests/acceptance/support/documents.js).
+const migrations = await readD1Migrations('./src/workers/simplegram/migrations');
 
 export default defineConfig({
   plugins: [
@@ -14,6 +17,7 @@ export default defineConfig({
           CHECK_TOKEN: 'test-check-key',
           GOOGLE_CLIENT_ID: 'test-client',
           GOOGLE_CLIENT_SECRET: 'test-client-value',
+          DOCUMENT_MIGRATIONS: migrations,
         },
       },
     }),

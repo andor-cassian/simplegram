@@ -11,6 +11,7 @@ import { createProblemResponse } from '../../../../../platform/problem.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { accountsStub } from '../../accounts/adapters/accounts-store.js';
 import { SERVICE_OWNER } from '../../accounts/domain/account-rules.js';
+import { EMBEDDING_MODEL } from '../../documents/adapters/embedding-model.js';
 import { readChatSettings } from '../../settings/adapters/settings-store.js';
 import { openConversation } from '../../web-chat/adapters/conversation-store.js';
 import { modelOrDefault } from '../../web-chat/adapters/models/all-models/model-list.js';
@@ -51,6 +52,9 @@ function mergeDeleted(people) {
   );
 }
 
+const modelName = (id) =>
+  id === EMBEDDING_MODEL.id ? EMBEDDING_MODEL.name : modelOrDefault(id).name;
+
 const withRounded = (row) => ({ ...row, neurons: roundNeurons(row.neurons) });
 
 export async function getStatisticsDays(c) {
@@ -89,7 +93,7 @@ export async function getStatisticsCalls(c) {
       return {
         ...call,
         at: new Date(at).toISOString(),
-        model: modelOrDefault(model).name,
+        model: modelName(model),
         neurons: neurons === null ? null : roundNeurons(neurons),
         who,
         name,
