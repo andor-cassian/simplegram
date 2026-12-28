@@ -68,6 +68,8 @@ function resultLogFields(result) {
     toolHits: result.toolHits,
     toolTokens: result.toolTokens,
     stepsExhausted: result.stepsExhausted,
+    // Почему цикл закончился (FR-226).
+    stopReason: result.stopReason,
     // Блок закреплённых фактов (FR-105): число фактов и токены, без текстов.
     pinnedFacts: result.pinnedFacts,
     pinnedFactsTokens: result.pinnedFactsTokens,

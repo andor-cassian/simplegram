@@ -69,6 +69,7 @@ export function toReplyModels({ activeModel, models }) {
         policy: {
           promptBudgetTokens: values.promptBudgetTokens,
           historySearches: values.historySearches,
+          replyMaxTokens: values.replyMaxTokens + (findModel(id)?.reasoningTokens ?? 0),
         },
         system: prompts.system,
       },

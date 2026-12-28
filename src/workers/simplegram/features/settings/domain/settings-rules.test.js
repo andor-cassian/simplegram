@@ -314,11 +314,11 @@ describe('history searches per message (FR-113, FR-122)', () => {
     expect(withOptionalValues({ ...values, historySearches: 0 }, values).historySearches).toBe(0);
   });
 
-  it('accepts 0–3 and rejects other values (AC-135)', () => {
-    for (const historySearches of [0, 3]) {
+  it('accepts 0–9 and rejects other values (AC-135)', () => {
+    for (const historySearches of [0, 9]) {
       expect(check({ values: { historySearches } }).ok).toBe(true);
     }
-    for (const historySearches of [-1, 4, 1.5]) {
+    for (const historySearches of [-1, 10, 1.5]) {
       expect(check({ values: { historySearches } })).toMatchObject({
         ok: false,
         field: 'values.historySearches',

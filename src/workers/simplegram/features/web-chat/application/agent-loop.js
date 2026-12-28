@@ -1,13 +1,15 @@
 // Агентный цикл ответа (FR-111…FR-117, ADR-0012). Шаг — вызов модели ответа. Пока инструмент
 // доступен, шаг идёт по схеме AgentStep с описанием search_history в системном промпте; запрос
 // инструмента выполняется, запрос и результат добавляются в контекст, и модель вызывается снова.
-// Последний шаг — по схеме ChatReply без инструмента: после historySearches поисков, по сроку
-// цикла или когда бюджет результатов исчерпан (FR-113, FR-114). Шаги цикла не сохраняются (FR-117).
+// Последний шаг — по схеме ChatReply без инструмента: после historySearches поисков, повтора
+// запроса, по сроку цикла, когда исчерпан бюджет результатов или бюджет токенов сообщения
+// (FR-113, FR-114, FR-224, FR-225). Шаги цикла не сохраняются (FR-117).
 
 import {
   CONTEXT_WRAPPER_TOKENS,
   TOKEN_OVERHEAD,
   messageTokens,
+  messagesTokens,
   withStepReplies,
 } from '../domain/conversation-context.js';
 import {
@@ -17,6 +19,7 @@ import {
   searchTerms,
   selectRecords,
 } from '../domain/memory-recall.js';
+import { REPLY_TOKEN_BUDGET } from '../domain/reply-token-budget.js';
 import { SEARCH_TOOL, STEP, parseStep } from './agent-step.js';
 import { ModelBadOutputError, ModelUnavailableError } from './model-errors.js';
 
@@ -28,6 +31,17 @@ export const ANSWER_DEADLINE_MS = 40_000;
 const MIN_CALL_TIMEOUT_MS = 5_000;
 // Меньше этого остатка бюджета результат поиска не поместит ни одной записи.
 const MIN_SEARCH_TOKENS = 40;
+
+// Почему цикл закончился (FR-226): модель ответила сама или инструмент выключен.
+const STOP = Object.freeze({
+  reply: 'reply',
+  searches: 'searches',
+  repeated: 'repeated',
+  deadline: 'deadline',
+  resultBudget: 'result_budget',
+  tokenBudget: 'token_budget',
+});
+const REPEATED = 'repeated';
 
 export const joinPrompts = (...parts) => parts.filter(Boolean).join('\n\n');
 
@@ -96,7 +110,7 @@ async function runTool(step, { seen, budgetLeft, windowSize, excludeFactIds }, d
   const terms = searchTerms(step.query);
   if (terms.length === 0) return special(SEARCH_RESULT.noTerms, 'no_terms');
   const key = [...terms].sort().join(' ');
-  if (seen.has(key)) return special(SEARCH_RESULT.repeated, 'repeated', terms.length);
+  if (seen.has(key)) return special(SEARCH_RESULT.repeated, REPEATED, terms.length);
   seen.add(key);
   let hits;
   try {
@@ -141,14 +155,30 @@ function createLoop(messages, context, deps) {
     seen: new Set(),
     budgetLeft: toolEnabled ? deps.policy.recallTokens : 0,
     hits: { facts: 0, pairs: 0 },
+    // Наибольшая длина ответа с рассуждениями и вход следующего вызова — для бюджета (FR-224).
+    replyMaxTokens: deps.policy.replyMaxTokens ?? 0,
+    nextInputTokens: 0,
   };
 }
 
-const toolAllowedNow = (loop, elapsedMs) =>
-  loop.toolEnabled &&
-  loop.calls.length < loop.limit &&
-  elapsedMs <= SEARCH_DEADLINE_MS &&
-  loop.budgetLeft >= MIN_SEARCH_TOKENS;
+// Хватит ли бюджета на шаг с инструментом и последний шаг, у которого в промпте будет ещё и
+// новый результат (FR-224). До первого вызова не проверяется: он помещается всегда.
+const withinTokenBudget = (loop, usage) =>
+  loop.calls.length === 0 ||
+  usage.inputTokens +
+    usage.outputTokens +
+    2 * (loop.nextInputTokens + loop.replyMaxTokens) +
+    loop.budgetLeft <=
+    REPLY_TOKEN_BUDGET;
+
+// Почему следующий шаг идёт без инструмента (FR-226); null — инструмент доступен.
+function stopReason(loop, elapsedMs, usage) {
+  if (loop.calls.length >= loop.limit) return STOP.searches;
+  if (loop.calls.at(-1)?.outcome === REPEATED) return STOP.repeated;
+  if (elapsedMs > SEARCH_DEADLINE_MS) return STOP.deadline;
+  if (loop.budgetLeft < MIN_SEARCH_TOKENS) return STOP.resultBudget;
+  return withinTokenBudget(loop, usage) ? null : STOP.tokenBudget;
+}
 
 // Сообщения шага: системный промпт с описанием инструмента или с указанием последнего шага;
 // прежние ответы — в форме схемы этого шага (FR-176).
@@ -162,12 +192,13 @@ function stepMessages(loop, toolAllowed, deps) {
 }
 
 // Итог цикла для журнала (FR-124).
-const loopReport = (loop, toolAllowed, deps) => ({
+const loopReport = (loop, stopped, deps) => ({
   agentSteps: loop.calls.length + 1,
   toolCalls: loop.calls.length,
   toolHits: loop.hits,
   toolTokens: loop.toolEnabled ? deps.policy.recallTokens - loop.budgetLeft : 0,
-  stepsExhausted: loop.toolEnabled && !toolAllowed,
+  stepsExhausted: stopped !== null,
+  stopReason: stopped ?? STOP.reply,
 });
 
 function record(loop, result) {
@@ -186,14 +217,15 @@ function record(loop, result) {
 }
 
 // messages — промпт ответа (system первым). context: { windowSize, excludeFactIds: Set }.
-// deps: { askModel, attempts, tokenizer: { count }, policy: { historySearches, recallTokens },
+// deps: { askModel, attempts, tokenizer: { count }, policy: { historySearches, recallTokens, replyMaxTokens },
 //   searchHistory?, toolPrompt?, finalPrompt?, startedAt? }.
 // → { reply, attempts, inputTokens, messages (последнего шага), agent: { … для журнала }, calls }.
 export async function answerWithTools(messages, context, deps, usage) {
   const loop = createLoop(messages, context, deps);
   const elapsed = () => Date.now() - loop.startedAt;
   for (;;) {
-    const toolAllowed = toolAllowedNow(loop, elapsed());
+    const stopped = loop.toolEnabled ? stopReason(loop, elapsed(), usage) : null;
+    const toolAllowed = loop.toolEnabled && stopped === null;
     const prompt = stepMessages(loop, toolAllowed, deps);
     const { step, attempts, inputTokens } = await askStep(
       { messages: prompt, toolAllowed },
@@ -202,7 +234,7 @@ export async function answerWithTools(messages, context, deps, usage) {
       elapsed,
     );
     if (step.kind === STEP.reply) {
-      const agent = loopReport(loop, toolAllowed, deps);
+      const agent = loopReport(loop, stopped, deps);
       return {
         reply: step.reply,
         attempts,
@@ -212,9 +244,11 @@ export async function answerWithTools(messages, context, deps, usage) {
         agent,
       };
     }
-    record(
-      loop,
-      await runTool(step, { ...loop.context, seen: loop.seen, budgetLeft: loop.budgetLeft }, deps),
-    );
+    const { seen, budgetLeft } = loop;
+    const result = await runTool(step, { ...loop.context, seen, budgetLeft }, deps);
+    record(loop, result);
+    // Точное число токенов сообщает модель; подсчёт нужен, только если она его не вернула.
+    loop.nextInputTokens =
+      (inputTokens ?? messagesTokens(deps.tokenizer.count, prompt)) + result.tokens;
   }
 }

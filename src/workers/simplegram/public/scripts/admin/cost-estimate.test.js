@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { estimateCost } from './cost-estimate.js';
+import { REPLY_TOKEN_BUDGET } from '../../../features/web-chat/domain/reply-token-budget.js';
+import { REPLY_TOKENS_PER_MESSAGE, estimateCost } from './cost-estimate.js';
 
 const defaults = {
   promptBudgetTokens: 8000,
@@ -25,6 +26,29 @@ describe('estimateCost (FR-34, FR-51, NFR-19)', () => {
       messagesPerDay: 10,
     });
     expect(estimateCost({ ...defaults, historySearches: 0 }, promptTokens).neurons).toBe(541);
+  });
+
+  it('AC-250 counts reply calls for at most 30,000 tokens a message (FR-227)', () => {
+    expect(REPLY_TOKENS_PER_MESSAGE).toBe(REPLY_TOKEN_BUDGET);
+    // 30 000 / 8 400 ≈ 3,57 вызова по 227,3 вместо десяти: 811,7 + 242,7 + 70,2 ≈ 1 125.
+    const nine = estimateCost({ ...defaults, historySearches: 9 }, promptTokens);
+    expect(nine.neurons).toBe(1125);
+    // Маленький промпт: все десять вызовов помещаются в бюджет и считаются полностью.
+    const small = { ...defaults, promptBudgetTokens: 2000 };
+    const one = estimateCost({ ...small, historySearches: 0 }, promptTokens).neurons;
+    const ten = estimateCost({ ...small, historySearches: 9 }, promptTokens).neurons;
+    expect(ten - one).toBeCloseTo(9 * 80, -1);
+  });
+
+  it('AC-250 never counts less than one full reply call', () => {
+    const thinking = {
+      inputNeuronsPerMillion: 24_545,
+      outputNeuronsPerMillion: 77_273,
+      reasoningTokens: 30_000,
+    };
+    const off = estimateCost({ ...defaults, historySearches: 0 }, promptTokens, thinking);
+    const on = estimateCost({ ...defaults, historySearches: 9 }, promptTokens, thinking);
+    expect(on.neurons).toBe(off.neurons);
   });
 
   it('leaves extraction out when the server sent no extraction prompt (before contract 3.4.0)', () => {

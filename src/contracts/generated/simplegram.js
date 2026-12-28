@@ -423,7 +423,7 @@ export const settingsValuesSchema = z
       .number()
       .int()
       .gte(0)
-      .lte(3)
+      .lte(9)
       .describe(
         'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
       )
@@ -462,7 +462,7 @@ export const modelSettingsSchema = z
         promptBudgetTokens: z.number().int().gte(2000).lte(12000),
         replyMaxTokens: z.number().int().gte(100).lte(800),
         replyTemperature: z.number().gte(0).lte(1),
-        historySearches: z.number().int().gte(0).lte(3),
+        historySearches: z.number().int().gte(0).lte(9),
       })
       .strict(),
     prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
@@ -481,7 +481,7 @@ export const modelSettingsByIdSchema = z
             promptBudgetTokens: z.number().int().gte(2000).lte(12000),
             replyMaxTokens: z.number().int().gte(100).lte(800),
             replyTemperature: z.number().gte(0).lte(1),
-            historySearches: z.number().int().gte(0).lte(3),
+            historySearches: z.number().int().gte(0).lte(9),
           })
           .strict(),
         prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
@@ -583,7 +583,7 @@ export const updateSettingsRequestSchema = z
           .number()
           .int()
           .gte(0)
-          .lte(3)
+          .lte(9)
           .describe(
             'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
           )
@@ -624,7 +624,7 @@ export const updateSettingsRequestSchema = z
                 promptBudgetTokens: z.number().int().gte(2000).lte(12000),
                 replyMaxTokens: z.number().int().gte(100).lte(800),
                 replyTemperature: z.number().gte(0).lte(1),
-                historySearches: z.number().int().gte(0).lte(3),
+                historySearches: z.number().int().gte(0).lte(9),
               })
               .strict(),
             prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
@@ -738,7 +738,7 @@ export const adminSettingsSchema = z
           .number()
           .int()
           .gte(0)
-          .lte(3)
+          .lte(9)
           .describe(
             'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
           )
@@ -778,7 +778,7 @@ export const adminSettingsSchema = z
                 promptBudgetTokens: z.number().int().gte(2000).lte(12000),
                 replyMaxTokens: z.number().int().gte(100).lte(800),
                 replyTemperature: z.number().gte(0).lte(1),
-                historySearches: z.number().int().gte(0).lte(3),
+                historySearches: z.number().int().gte(0).lte(9),
               })
               .strict(),
             prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
@@ -823,7 +823,7 @@ export const adminSettingsSchema = z
                     promptBudgetTokens: z.number().int().gte(2000).lte(12000),
                     replyMaxTokens: z.number().int().gte(100).lte(800),
                     replyTemperature: z.number().gte(0).lte(1),
-                    historySearches: z.number().int().gte(0).lte(3),
+                    historySearches: z.number().int().gte(0).lte(9),
                   })
                   .strict(),
                 prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
@@ -936,7 +936,7 @@ export const adminSettingsSchema = z
               .number()
               .int()
               .gte(0)
-              .lte(3)
+              .lte(9)
               .describe(
                 'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
               )

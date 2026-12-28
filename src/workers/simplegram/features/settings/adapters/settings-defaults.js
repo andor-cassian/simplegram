@@ -77,6 +77,7 @@ export function toChatSettings({ values, prompts }) {
       compressAtPercent: values.compressAtPercent,
       pinnedFactsTokens: values.pinnedFactsTokens,
       historySearches: values.historySearches,
+      replyMaxTokens: values.replyMaxTokens + DEFAULT_MODEL.reasoningTokens,
     },
     prompts,
     modelConfig: {

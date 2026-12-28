@@ -3,7 +3,8 @@
 // Изменять только по явному запросу инженера (DEV-03). AC-134 и AC-137 — в Playwright
 // (admin-history-search.spec.js). AC-127, AC-128: инструмент есть, только когда есть что искать
 // (FR-133), изменено с разрешения инженера 2026-12-25. AC-125, AC-136, AC-139: по умолчанию один
-// поиск (FR-144), изменено с разрешения инженера 2026-12-26. AC-138 — eval на настоящей модели (scripts/eval-agent.js).
+// поиск (FR-144), изменено с разрешения инженера 2026-12-26. AC-135: граница 9 (FR-223),
+// изменено с разрешения инженера 2026-12-28. AC-138 — eval на настоящей модели (scripts/eval-agent.js).
 
 import { env } from 'cloudflare:workers';
 import { reset, runInDurableObject } from 'cloudflare:test';
@@ -285,7 +286,7 @@ describe('US-31. Время у сообщений и фактов', () => {
 });
 
 describe('US-30. Лимит поисков в админке', () => {
-  it.each([-1, 4])(
+  it.each([-1, 10])(
     'AC-135 historySearches %i отклоняется, настройки не меняются',
     async (value) => {
       const before = await adminState();
