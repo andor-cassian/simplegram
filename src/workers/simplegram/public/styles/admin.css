@@ -295,6 +295,12 @@ legend .field__changed:not(:empty) {
   cursor: pointer;
 }
 
+.admin__button--small {
+  min-height: var(--size-control-s);
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-s);
+}
+
 .admin__button--primary {
   border-color: var(--color-accent);
   background-color: var(--color-accent);

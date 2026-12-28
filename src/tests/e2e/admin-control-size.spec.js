@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { documentOf, stubServer } from '../acceptance/support/documents-page.js';
 import { ADMIN_PATH, field, stubAdmin } from '../acceptance/support/admin-page.js';
 
-const CONTROLS = 'main .field__input, main .admin__button';
+const CONTROLS = 'main .field__input, main .admin__button:not(.admin__button--small)';
 
 const sizesOf = (page, selector = CONTROLS) =>
   page.locator(selector).evaluateAll((elements) => {
@@ -30,6 +30,7 @@ test('FR-248 документы и окно подтверждения: разм
   await page.getByRole('button', { name: 'Delete: ships.md' }).click();
 
   expect(await sizesOf(page)).toEqual(['36px 8px']);
+  expect(await sizesOf(page, '#documents-list .admin__button')).toEqual(['28px 8px']);
   expect(await sizesOf(page, '.dialog__actions button')).toEqual(['36px 8px']);
 });
 

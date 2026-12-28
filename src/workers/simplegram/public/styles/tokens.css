@@ -39,6 +39,8 @@
   --size-target: 44px;
   /* Поля и кнопки админки, кнопки окон: одна высота и радиус --radius-s (FR-248). */
   --size-control: 36px;
+  /* Кнопки в строке списка: их много, и они не главные. */
+  --size-control-s: 28px;
   --size-option: 32px;
   --size-target-min: 24px;
   --size-icon: 22px;

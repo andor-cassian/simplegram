@@ -59,7 +59,11 @@ function createNotes(item, chunking, texts) {
 
 // action — имя кнопки: по нему фокус возвращается после обновления строки.
 function createAction({ action, text, name, className = '', onClick }, texts) {
-  const button = createElement('button', `admin__button ${className}`.trim(), text);
+  const button = createElement(
+    'button',
+    `admin__button admin__button--small ${className}`.trim(),
+    text,
+  );
   button.type = 'button';
   button.dataset.action = action;
   button.setAttribute('aria-label', texts.actionFor(text, name));
