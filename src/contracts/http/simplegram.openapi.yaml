@@ -2388,7 +2388,7 @@ components:
           }
     ReplyModelId: &replyModelId
       type: string
-      enum: [llama-4-scout, gpt-oss-20b]
+      enum: [llama-4-scout, gpt-oss-20b, gemma-4-26b]
       description: Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.
     ModelSettings: &modelSettings
       type: object
@@ -2418,8 +2418,11 @@ components:
       description: |
         Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.
         В запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).
+        gemma-4-26b в ответе есть всегда, а в запросе может отсутствовать: страница, открытая до
+        релиза этой модели, её не присылает (FR-264).
       properties:
         gpt-oss-20b: *modelSettings
+        gemma-4-26b: *modelSettings
     UpdateSettingsRequest:
       type: object
       additionalProperties: false

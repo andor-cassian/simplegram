@@ -15,7 +15,7 @@ flowchart TB
   visitor(["<b>Посетитель</b><br/>[Человек]<br/>пишет сообщения в чат"]):::person
   engineer(["<b>Инженер</b><br/>[Человек]<br/>меняет настройки, мержит изменения"]):::person
   sg["<b>simplegram</b><br/>[Система]<br/>веб-чат с ИИ на Cloudflare Workers"]:::system
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b,<br/>10 000 нейронов в сутки бесплатно"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b, Gemma 4 26B,<br/>10 000 нейронов в сутки бесплатно"]:::ext
   google["<b>Google</b><br/>[Внешняя система]<br/>вход, OpenID Connect"]:::ext
   gh["<b>GitHub</b><br/>[Внешняя система]<br/>репозиторий, pull request, GitHub Actions"]:::ext
 
@@ -54,7 +54,7 @@ flowchart TB
     limiter[("<b>Счётчики частоты</b><br/>[Workers Rate Limiting]<br/>сообщения — по пользователю;<br/>вход и настройки — по IP")]:::box
   end
 
-  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b,<br/>bge-m3, bge-reranker-base"]:::ext
+  ai["<b>Workers AI</b><br/>[Внешняя система]<br/>Llama 4 Scout, gpt-oss-20b, Gemma 4 26B,<br/>bge-m3, bge-reranker-base"]:::ext
   google["<b>Google</b><br/>[Внешняя система]<br/>вход"]:::ext
 
   visitor --> page

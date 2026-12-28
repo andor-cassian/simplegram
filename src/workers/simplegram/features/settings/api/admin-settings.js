@@ -12,7 +12,8 @@ import { summarizeAccuracy } from '../domain/token-accuracy.js';
 import { DEFAULT_SETTINGS, READ_ONLY } from '../adapters/settings-defaults.js';
 import { settingsStub } from '../adapters/settings-store.js';
 
-const MAX_BODY_BYTES = 16_384;
+// Шесть промптов по 3 000 знаков, у каждой модели свой System (FR-266).
+const MAX_BODY_BYTES = 32_768;
 const CONTRACT_DETAIL = 'Settings must match the API contract.';
 
 function adminView(state) {

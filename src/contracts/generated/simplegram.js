@@ -667,7 +667,7 @@ export const promptsSchema = z
   );
 
 export const replyModelIdSchema = z
-  .enum(['llama-4-scout', 'gpt-oss-20b'])
+  .enum(['llama-4-scout', 'gpt-oss-20b', 'gemma-4-26b'])
   .describe('Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.');
 
 export const modelSettingsSchema = z
@@ -705,10 +705,27 @@ export const modelSettingsByIdSchema = z
       .describe(
         'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
       ),
+    'gemma-4-26b': z
+      .object({
+        values: z
+          .object({
+            promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+            replyMaxTokens: z.number().int().gte(100).lte(800),
+            replyTemperature: z.number().gte(0).lte(1),
+            historySearches: z.number().int().gte(0).lte(9),
+          })
+          .strict(),
+        prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+      })
+      .strict()
+      .describe(
+        'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+      )
+      .optional(),
   })
   .strict()
   .describe(
-    'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+    'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\ngemma-4-26b в ответе есть всегда, а в запросе может отсутствовать: страница, открытая до\nрелиза этой модели, её не присылает (FR-264).\n',
   );
 
 export const updateSettingsRequestSchema = z
@@ -834,7 +851,7 @@ export const updateSettingsRequestSchema = z
         'Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.\n`extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующий текст. В ответах сервера он есть всегда.\n',
       ),
     activeModel: z
-      .enum(['llama-4-scout', 'gpt-oss-20b'])
+      .enum(['llama-4-scout', 'gpt-oss-20b', 'gemma-4-26b'])
       .describe(
         'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
       )
@@ -857,10 +874,27 @@ export const updateSettingsRequestSchema = z
           .describe(
             'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
           ),
+        'gemma-4-26b': z
+          .object({
+            values: z
+              .object({
+                promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+                replyMaxTokens: z.number().int().gte(100).lte(800),
+                replyTemperature: z.number().gte(0).lte(1),
+                historySearches: z.number().int().gte(0).lte(9),
+              })
+              .strict(),
+            prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+          })
+          .strict()
+          .describe(
+            'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\ngemma-4-26b в ответе есть всегда, а в запросе может отсутствовать: страница, открытая до\nрелиза этой модели, её не присылает (FR-264).\n',
       )
       .optional(),
   })
@@ -998,7 +1032,7 @@ export const adminSettingsSchema = z
         'Тексты промптов (FR-32). Пробелы по краям удаляются сервером до проверки длины.\n`extract` (этап 9, FR-103) необязателен в запросе для совместимости: если его нет, сохраняется\nдействующий текст. В ответах сервера он есть всегда.\n',
       ),
     activeModel: z
-      .enum(['llama-4-scout', 'gpt-oss-20b'])
+      .enum(['llama-4-scout', 'gpt-oss-20b', 'gemma-4-26b'])
       .describe(
         'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
       ),
@@ -1020,17 +1054,34 @@ export const adminSettingsSchema = z
           .describe(
             'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
           ),
+        'gemma-4-26b': z
+          .object({
+            values: z
+              .object({
+                promptBudgetTokens: z.number().int().gte(2000).lte(12000),
+                replyMaxTokens: z.number().int().gte(100).lte(800),
+                replyTemperature: z.number().gte(0).lte(1),
+                historySearches: z.number().int().gte(0).lte(9),
+              })
+              .strict(),
+            prompts: z.object({ system: z.string().min(1).max(3000) }).strict(),
+          })
+          .strict()
+          .describe(
+            'Свои настройки ответа одной модели (FR-159). Остальные параметры общие и лежат в `values` и `prompts`.',
+          )
+          .optional(),
       })
       .strict()
       .describe(
-        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\n',
+        'Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.\nВ запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).\ngemma-4-26b в ответе есть всегда, а в запросе может отсутствовать: страница, открытая до\nрелиза этой модели, её не присылает (FR-264).\n',
       ),
     replyModels: z
       .array(
         z
           .object({
             id: z
-              .enum(['llama-4-scout', 'gpt-oss-20b'])
+              .enum(['llama-4-scout', 'gpt-oss-20b', 'gemma-4-26b'])
               .describe(
                 'Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.',
               ),

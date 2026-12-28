@@ -24,6 +24,7 @@ import {
   sleep,
   startEvalServer,
 } from './eval-server.js';
+import { PRICE as GEMMA_PRICE } from '../src/workers/simplegram/features/web-chat/adapters/models/gemma-4-26b/price.js';
 import { PRICE as GPT_OSS_PRICE } from '../src/workers/simplegram/features/web-chat/adapters/models/gpt-oss-20b/price.js';
 import { isReplyIn } from './reply-language.js';
 
@@ -139,7 +140,10 @@ const p95 = (values) => {
 };
 
 // Ответы — по цене выбранной модели, память — по цене Llama 4 Scout.
-const PRICES = { '@cf/openai/gpt-oss-20b': GPT_OSS_PRICE };
+const PRICES = {
+  '@cf/openai/gpt-oss-20b': GPT_OSS_PRICE,
+  '@cf/google/gemma-4-26b-a4b-it': GEMMA_PRICE,
+};
 const neuronsSpent = (logs) =>
   Math.round(
     logs

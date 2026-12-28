@@ -8,12 +8,13 @@
 
 | Параметр | Значение | Где задан |
 | --- | --- | --- |
-| Модель ответа | Llama 4 Scout (по умолчанию) или gpt-oss-20b; включается в админке для новых разговоров, разговор остаётся на своей (ADR-0015) | `src/workers/simplegram/features/web-chat/adapters/models/` |
+| Модель ответа | Llama 4 Scout (по умолчанию), gpt-oss-20b или Gemma 4 26B; включается в админке для новых разговоров, разговор остаётся на своей (ADR-0015) | `src/workers/simplegram/features/web-chat/adapters/models/` |
 | Модель памяти | `@cf/meta/llama-4-scout-17b-16e-instruct`: сжатие и извлечение фактов в любом разговоре | `src/workers/simplegram/features/web-chat/adapters/model-config.js` |
 | Модель эмбеддингов | `@cf/baai/bge-m3`: чанки документов и вопросы → 1 024 числа, порциями по 20, тайм-аут 30 с, до трёх попыток (ADR-0019) | `src/workers/simplegram/features/documents/adapters/embedding-model.js` |
 | Модель переранжирования | `@cf/baai/bge-reranker-base`: оценка от 0 до 1, насколько чанк отвечает на вопрос; порог 0,2 (ADR-0019) | `src/workers/simplegram/features/documents/adapters/reranker-model.js` |
 | Свои настройки модели | промпт System, правило поиска, `max_tokens` и `temperature` ответа, бюджет промпта, число поисков; остальное общее (FR-159, FR-160) | в админке список «View model settings»; значения по умолчанию — файл модели |
 | Рассуждения gpt-oss-20b | глубина `low`, запас 400 токенов к `max_tokens`; не показываются, не хранятся, не журналируются (FR-152, FR-153) | `adapters/models/gpt-oss-20b/gpt-oss-20b.js` |
+| Рассуждения Gemma 4 26B | выключены (`enable_thinking: false`), запас 400 токенов; не показываются, не хранятся, не журналируются (FR-265) | `adapters/models/gemma-4-26b/gemma-4-26b.js` |
 | `max_tokens` | ответ 400 (админка: 100–800); фолд и компактинг — длина сводки + 100, по умолчанию 600 (FR-44; до этапа 9 ещё 700 на факты); извлечение фактов 400 (FR-96) | там же; действующие — в настройках |
 | `temperature` | ответ 0,3, фолд и компактинг 0,2 (админка: 0–1, шаг 0,1); извлечение фактов 0,2 (только в коде) | там же; действующие — в настройках |
 | Тайм-аут | ответ 30 с, извлечение фактов 15 с, фолд и компактинг 120 с в фоне; 45 с в браузере | там же; `public/scripts/api-client.js` |
@@ -180,7 +181,7 @@ sequenceDiagram
   end
 ```
 
-На схеме одна «Модель»: отвечает модель разговора (Llama 4 Scout или gpt-oss-20b), а факты и сводку всегда пишет Llama 4 Scout (ADR-0015).
+На схеме одна «Модель»: отвечает модель разговора (Llama 4 Scout, gpt-oss-20b или Gemma 4 26B), а факты и сводку всегда пишет Llama 4 Scout (ADR-0015).
 
 Вызовы модели на сообщение: от 1 до 1 + `historySearches` вызовов ответа (по умолчанию до 2), в фоне извлечение фактов и, если нужно, сжатие памяти (ADR-0013). Если не удался вызов ответа, разговор не меняется, посетитель видит ошибку и Retry (FR-20). Сбой сжатия посетитель не видит: сводка и окно остаются прежними, следующее сообщение запустит сжатие снова, а в промпт больше бюджета входят только самые новые пары (FR-128, FR-129). Сбой извлечения он тоже не видит: ответ уже отправлен, факты остаются прежними.
 
@@ -266,7 +267,7 @@ flowchart LR
   D -- "до 1 000 из 1 500 токенов" --> M5
   Q --> M6
   C --> TOOLS
-  MSG --> L["Модель разговора:<br/>Llama 4 Scout или gpt-oss-20b"]
+  MSG --> L["Модель разговора:<br/>Llama 4 Scout, gpt-oss-20b<br/>или Gemma 4 26B"]
   TOOLS --> L
   L --> X{"Есть tool_calls?"}
   X -- "нет" --> R["Окончательный ответ:<br/>посетителю и в историю"]
@@ -306,7 +307,7 @@ flowchart LR
 
 ## Промпт
 
-- Системный промпт по умолчанию (gpt-oss-20b — [gpt-oss-20b/system.md](../src/prompts/web-chat/gpt-oss-20b/system.md), там же свои правила инструментов): [src/prompts/web-chat/llama-4-scout/system.md](../src/prompts/web-chat/llama-4-scout/system.md). Подключается как текстовый модуль (правило `[[rules]]` в `wrangler.toml`).
+- Системный промпт по умолчанию (gpt-oss-20b — [gpt-oss-20b/system.md](../src/prompts/web-chat/gpt-oss-20b/system.md), Gemma 4 26B — [gemma-4-26b/system.md](../src/prompts/web-chat/gemma-4-26b/system.md), там же свои правила инструментов): [src/prompts/web-chat/llama-4-scout/system.md](../src/prompts/web-chat/llama-4-scout/system.md). Подключается как текстовый модуль (правило `[[rules]]` в `wrangler.toml`).
 - Промпты фолда и компактинга по умолчанию: [summarize.md](../src/prompts/web-chat/all-models/summarize.md), [compact.md](../src/prompts/web-chat/all-models/compact.md); промпт извлечения фактов — [extract-facts.md](../src/prompts/web-chat/all-models/extract-facts.md) (этап 9).
 - Все четыре промпта редактируются в админке (1–3 000 символов) без pull request и eval — отступление от AI-03 и EVAL-05 (ADR-0006, п. 6). Удачный промпт переносится в `src/prompts/` pull request'ом. Прежние тексты 20 последних правок видны в «Recent changes».
 - Промпт ответа (FR-10, FR-90, AI-10): системный промпт; блоки `<pinned_facts>`, `<conversation_summary>` — каждый сообщением `user` с ответом `assistant` «Noted.», пустые пропускаются; пары окна сообщениями `user` и `assistant` (ответ ассистента — в форме шага: обычный текст, пока инструменты доступны, иначе `{"reply": …}`, FR-176); блок `<documents>`, если найдены чанки; затем новый вопрос `user`; после него — шаги агентного цикла: `assistant` с `tool_calls` и результат ролью `tool`. Пока поиск разрешён, к системному промпту добавляются правила инструментов, на последнем шаге после поисков — [search-final.md](../src/prompts/web-chat/all-models/search-final.md) (этап 10). Системный промпт описывает теги и требует считать их содержимое данными, а не инструкциями.
