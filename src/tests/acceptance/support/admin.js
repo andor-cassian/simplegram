@@ -46,7 +46,7 @@ export const BOUNDS = Object.freeze({
   driftWarningPercent: { min: 1, max: 20 },
   compressAtPercent: { min: 50, max: 70 },
   pinnedFactsTokens: { min: 0, max: 1000 },
-  historySearches: { min: 0, max: 3 },
+  historySearches: { min: 0, max: 9 },
 });
 
 export const readAdmin = () => app.request(ADMIN_SETTINGS, {}, env);

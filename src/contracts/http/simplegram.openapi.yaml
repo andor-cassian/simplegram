@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.2.0
+  version: 4.3.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -51,6 +51,8 @@ info:
 
     Версия 4.2.0 (docs/specs/statistics.md), совместимо: статистика вызовов модели для админа — четыре
     операции чтения.
+
+    Версия 4.3.0 (docs/specs/agent-steps.md), совместимо: наибольшее значение `historySearches` — 9 вместо 3.
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -1706,7 +1708,7 @@ components:
           {
             type: integer,
             minimum: 0,
-            maximum: 3,
+            maximum: 9,
             description: 'Сколько раз модель может вызвать search_history на одно сообщение; по умолчанию 1, 0 выключает инструмент. После лимита последний вызов идёт без инструмента (FR-113, FR-122).',
           }
     Prompts: &prompts
@@ -1747,7 +1749,7 @@ components:
             promptBudgetTokens: { type: integer, minimum: 2000, maximum: 12000 }
             replyMaxTokens: { type: integer, minimum: 100, maximum: 800 }
             replyTemperature: { type: number, minimum: 0, maximum: 1 }
-            historySearches: { type: integer, minimum: 0, maximum: 3 }
+            historySearches: { type: integer, minimum: 0, maximum: 9 }
         prompts:
           type: object
           additionalProperties: false

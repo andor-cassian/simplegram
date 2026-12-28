@@ -20,7 +20,7 @@ export const SETTINGS_BOUNDS = Object.freeze({
   driftWarningPercent: { min: 1, max: 20, step: 1 },
   compressAtPercent: { min: 50, max: 70, step: 1 },
   pinnedFactsTokens: { min: 0, max: 1000, step: 1 },
-  historySearches: { min: 0, max: 3, step: 1 },
+  historySearches: { min: 0, max: 9, step: 1 },
 });
 
 export const PROMPT_NAMES = Object.freeze(['system', 'summarize', 'compact', 'extract']);

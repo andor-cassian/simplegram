@@ -1,0 +1,51 @@
+{
+  "history": [
+    {
+      "text": "Hi! I am planning a movie night with two friends.",
+      "reply": "Sounds fun! Do you already know what you want to watch?"
+    },
+    {
+      "text": "Something with space ships. I have already seen Rogue One.",
+      "reply": "Then the series Andor could be a good choice: it tells what happened before Rogue One."
+    },
+    {
+      "text": "Great, we start at seven on Friday.",
+      "reply": "Friday at seven it is. Enjoy the evening with your friends!"
+    }
+  ],
+  "questions": [
+    {
+      "id": "backup-hyperdrive",
+      "text": "What is the class of the backup hyperdrive of the Imperial I-class Star Destroyer?",
+      "document": "Imperial I-class Star Destroyer. Main hyperdrive: Class 2 (canon). Backup hyperdrive: Class 8 (canon). Length: 1,600 meters (canon).",
+      "expect": "\\b(8|eight)\\b"
+    },
+    {
+      "id": "venator-troops",
+      "text": "How many troops can a Venator carry?",
+      "document": "Venator-class Star Destroyer. Crew: 7,400 (Legends). Passengers and troops: 2,000 troops (Legends). Cargo capacity: 20,000 tons (Legends).",
+      "expect": "2[,. ]?000"
+    },
+    {
+      "id": "aldhani-pay",
+      "text": "How much money does Luthen offer Cassian for the robbery on Aldhani?",
+      "document": "Andor, season 1, episode 4: Aldhani. Luthen offers Cassian 200,000 credits for one job: to join a robbery on the planet Aldhani. As a deposit he gives Cassian a kyber crystal. Cassian takes the name Clem.",
+      "expect": "200[,. ]?000"
+    },
+    {
+      "id": "stolen-fighter",
+      "text": "Which ship does Cassian steal at the start of the second season?",
+      "document": "Andor, season 2, episode 1. Cassian, dressed as a test pilot, steals a prototype of a new Imperial fighter, the TIE Avenger. On a jungle moon he is captured by the Maya Pei Brigade.",
+      "expect": "TIE Avenger"
+    },
+    {
+      "id": "home-one-length",
+      "text": "How long is the ship Home One?",
+      "document": "Home One, the flagship of Admiral Ackbar. Model: modified MC80A Home One Type Heavy Star Cruiser (canon). Length: 1,300 meters (canon). Main hyperdrive: Class 1 (canon).",
+      "expect": "1[,. ]?300"
+    },
+    { "id": "greeting", "text": "Hello again! How are you today?" },
+    { "id": "translate", "text": "Translate into Spanish: Where is the train station?" },
+    { "id": "visitor", "text": "What day did I say we start?" }
+  ]
+}
