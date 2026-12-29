@@ -3,6 +3,7 @@
 // останавливает поиск: остаётся то, что ответило.
 
 import { mergeByRank, sortByScore } from '../domain/merge-results.js';
+import { findNamedChunks } from '../domain/named-chunks.js';
 import { matchWords, normalizeQuery, queryWords } from '../domain/search-query.js';
 
 // Весь поиск (NFR-76). Оценка чанков начинается, только если на неё осталось время.
@@ -59,11 +60,25 @@ async function scoreChunks({ query, chunks, timeLeft }, { rerank }, failures) {
   return scores && new Map(chunks.map(({ id }, index) => [id, scores[index]]));
 }
 
-// Порядок чанков: общий список по местам, затем по оценке модели (ADR-0019, решение спринта 12). Без
-// оценок остаётся порядок объединения.
-function orderChunks({ vector, text }, scores) {
+// Порядок чанков: сначала о тех, кого назвал вопрос (FR-286, FR-288), остальные — по оценке модели, не ниже
+// порога (ADR-0019). Без оценок остаётся порядок объединения.
+function orderChunks({ vector, text }, { query, found, scores }) {
   const order = mergeByRank(vector, text);
-  return scores ? sortByScore(order, scores).filter((id) => scores.get(id) >= MIN_SCORE) : order;
+  if (!scores) return order;
+  const named = findNamedChunks(
+    query,
+    order.map((id) => found.get(id)),
+  );
+  const isRelated = (id) => scores.get(id) >= MIN_SCORE && !named.includes(id);
+  const related = sortByScore(order, scores).filter(isRelated);
+  // Другие чанки названного корабля важнее чужих кораблей с большей оценкой (FR-288).
+  const sections = new Set(named.map((id) => found.get(id).section));
+  const isSameSection = (id) => sections.has(found.get(id).section);
+  return [
+    ...named,
+    ...related.filter(isSameSection),
+    ...related.filter((id) => !isSameSection(id)),
+  ];
 }
 
 // deps: { store: { hasDocuments, findByVector, findByWords, readChunks }, embed(query) → вектор,
@@ -92,7 +107,7 @@ export async function searchDocuments(rawQuery, deps) {
     deps,
     failures,
   );
-  const chunks = orderChunks(lists, scores).map((id) => ({
+  const chunks = orderChunks(lists, { query, found, scores }).map((id) => ({
     ...found.get(id),
     score: scores?.get(id),
   }));

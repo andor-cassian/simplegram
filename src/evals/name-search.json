@@ -1,0 +1,14 @@
+{
+  "questions": [
+    { "text": "Who is Kleya?", "chunk": "\\*\\*Kleya Marki\\*\\* is" },
+    { "text": "Who is Luthen Rael?", "chunk": "\\*\\*Luthen Rael\\*\\* runs" },
+    { "text": "How long is the Acclamator?", "section": "Acclamator", "chunk": "Length: 752" },
+    { "text": "Who hires Cassian for the robbery on Aldhani?", "chunk": "Luthen offers Cassian" },
+    { "text": "Who is Cinta?", "chunk": "\\*\\*Cinta Kaz\\*\\* is" },
+    { "text": "Who is Vel?", "chunk": "\\*\\*Vel Sartha\\*\\* leads" },
+    { "text": "What is B2EMO?", "chunk": "\\*\\*B2EMO\\*\\*" },
+    { "text": "What is the crew of the Acclamator?", "section": "Acclamator", "chunk": "Crew: " },
+    { "text": "How long is the CR90?", "section": "CR90", "chunk": "Length: " }
+  ],
+  "unrelated": ["What is the capital of France?", "My cat is called Pixel", "Who is Napoleon?"]
+}

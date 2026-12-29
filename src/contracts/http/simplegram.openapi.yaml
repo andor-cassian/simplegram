@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: simplegram API
-  version: 4.6.0
+  version: 4.7.0
   description: |
     API веб-чата simplegram, этап 3: ответ модели Llama 4 Scout с памятью разговора (ADR-0004, ADR-0005).
     Спецификация: docs/specs/web-chat.md.
@@ -63,6 +63,8 @@ info:
 
     Версия 4.6.0 (docs/specs/chat-tabs.md), совместимо: вкладки чатов. Новые операции `GET /api/v1/conversations`
     и `POST /api/v1/conversations/{conversationId}/close`; код 409 CHAT_LIMIT_REACHED у отправки сообщения.
+
+    Версия 4.7.0 (docs/specs/reply-model.md), совместимо: третья модель ответа `gemma-4-26b` (FR-263, FR-264).
 servers:
   - url: /
     description: Тот же воркер, что отдаёт страницу.
@@ -2388,7 +2390,7 @@ components:
           }
     ReplyModelId: &replyModelId
       type: string
-      enum: [llama-4-scout, gpt-oss-20b]
+      enum: [llama-4-scout, gpt-oss-20b, gemma-4-26b]
       description: Короткое имя модели ответа (FR-145). Список моделей — `AdminSettings.replyModels`.
     ModelSettings: &modelSettings
       type: object
@@ -2418,8 +2420,11 @@ components:
       description: |
         Настройки моделей, кроме Llama 4 Scout: её настройки лежат в `values` и `prompts.system`.
         В запросе сохранения необязательны: если поля нет, сохраняются действующие (FR-161).
+        gemma-4-26b в ответе есть всегда, а в запросе может отсутствовать: страница, открытая до
+        релиза этой модели, её не присылает (FR-264).
       properties:
         gpt-oss-20b: *modelSettings
+        gemma-4-26b: *modelSettings
     UpdateSettingsRequest:
       type: object
       additionalProperties: false

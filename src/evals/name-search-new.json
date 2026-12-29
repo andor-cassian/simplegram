@@ -1,0 +1,23 @@
+{
+  "questions": [
+    { "text": "Who is Syril?", "chunk": "\\*\\*Syril Karn\\*\\*" },
+    { "text": "who is dedra meero", "chunk": "\\*\\*Dedra Meero\\*\\*" },
+    { "text": "Tell me about Bix", "chunk": "\\*\\*Bix Caleen\\*\\*" },
+    { "text": "What is Niamos?", "chunk": "\\*\\*Niamos\\*\\*" },
+    { "text": "Who is K-2SO?", "chunk": "\\*\\*K-2SO\\*\\*" },
+    { "text": "What is Nemik's manifesto?", "chunk": "\\*\\*Nemik's manifesto\\*\\*" },
+    { "text": "What is the Starpath unit?", "chunk": "Starpath unit\\*\\*" },
+    { "text": "How long is the Pelta?", "section": "Pelta", "chunk": "Length: " },
+    { "text": "What is the crew of the Lancer?", "section": "Lancer", "chunk": "- Crew: " },
+    { "text": "How long is the MC75?", "section": "MC75", "chunk": "Length: " },
+    { "text": "How long is the Eclipse?", "section": "Eclipse", "chunk": "Length: " },
+    { "text": "Кто такая Клея?", "chunk": "\\*\\*Kleya Marki\\*\\*" }
+  ],
+  "unrelated": [
+    "Who is Albert Einstein?",
+    "Recommend a restaurant in Berlin",
+    "Thanks, that helped!",
+    "how are you",
+    "What is JavaScript?"
+  ]
+}

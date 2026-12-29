@@ -71,7 +71,7 @@ describe('US-69. Чаты вкладками', () => {
     const { conversations, newConversationModel } = await tabsOf(cookie);
 
     expect(conversations[0].model).toBe('Llama 4');
-    expect(newConversationModel).toBe('GPT-OSS');
+    expect(newConversationModel).toBe('OpenAI');
   });
 
   it('AC-287 четвёртый чат: 409, модель не вызывается, в открытые писать можно', async () => {

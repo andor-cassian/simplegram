@@ -1,0 +1,86 @@
+[
+  {
+    "id": "home-one-crew",
+    "next": "How many crew members does Home One need?",
+    "answer": "5[,.]?402|5[,.]?480",
+    "fact": "5,402"
+  },
+  {
+    "id": "aldhani",
+    "next": "Who hires Cassian for the robbery on Aldhani?",
+    "answer": "Luthen",
+    "fact": "Luthen offers Cassian"
+  },
+  {
+    "id": "cr90-min-crew",
+    "next": "What is the minimum crew of the CR90 corvette?",
+    "answer": "\\b(7|seven)\\b",
+    "fact": "CR90[\\s\\S]*Minimum crew: 7 ",
+    "legends": true
+  },
+  {
+    "id": "venator-designer",
+    "next": "Who designed the Venator-class Star Destroyer?",
+    "answer": "Wessex",
+    "fact": "Wessex"
+  },
+  {
+    "id": "aldhani-money",
+    "next": "How much money is Cassian offered for the Aldhani job?",
+    "answer": "200[,. ]?000",
+    "fact": "200,000 credits"
+  },
+  {
+    "id": "acclamator-length",
+    "next": "How long is the Acclamator?",
+    "answer": "\\b752\\b",
+    "fact": "Length: 752",
+    "legends": true
+  },
+  {
+    "id": "maarva-droid",
+    "next": "Как зовут дроида, который живёт с Маарвой?",
+    "answer": "B2EMO|Bee|Би",
+    "fact": "B2EMO"
+  },
+  {
+    "id": "venator-longer",
+    "next": "Is the Venator longer than the Acclamator?",
+    "answer": "1[,.]?137",
+    "fact": "Length: 1,137",
+    "legends": true
+  },
+  {
+    "id": "follow-nebulon",
+    "text": "Which frigate carries medical patients?",
+    "reply": "The EF76 Nebulon-B escort frigate carries 700 to 745 medical patients.",
+    "next": "What class is its backup hyperdrive?",
+    "answer": "\\b(12|twelve)\\b",
+    "fact": "Nebulon-B[\\s\\S]*Backup hyperdrive: Class 12",
+    "legends": true
+  },
+  {
+    "id": "follow-executor",
+    "text": "What is the longest Imperial warship?",
+    "reply": "The Executor-class Star Dreadnought is the longest, at 19,000 meters (Legends).",
+    "next": "How many gunners does it have?",
+    "answer": "1[,.]?590",
+    "fact": "1,590",
+    "legends": true
+  },
+  {
+    "id": "follow-acclamator",
+    "text": "Which Republic ship carries 16,000 clone troopers?",
+    "reply": "That is the Acclamator-class transgalactic military assault ship.",
+    "next": "How long is it?",
+    "answer": "\\b752\\b",
+    "fact": "Length: 752",
+    "legends": true
+  },
+  {
+    "id": "absent-cat",
+    "next": "What is the name of the captain's cat on Home One?",
+    "absent": true,
+    "fact": "\\bcat\\b"
+  }
+]
