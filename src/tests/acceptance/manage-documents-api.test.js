@@ -223,7 +223,9 @@ describe('US-61. Ход и итог', () => {
   it('AC-261 итог: чанки, векторы, время, нейроны; расход виден в Statistics без текста', async () => {
     const document = await ready('ships.md', SHIPS);
     const { chunks } = await client.read(document.id);
-    const tokens = chunks.reduce((total, chunk) => total + chunk.tokens, 0);
+    // Все тексты вызова оплачиваются по самому длинному, 1,13 — поправка на словарь bge-m3 (FR-246).
+    const longest = Math.max(...chunks.map((chunk) => chunk.tokens));
+    const tokens = Math.ceil(chunks.length * longest * 1.13);
 
     expect(document.neurons).toBeCloseTo((tokens * 1075) / 1_000_000, 2);
     expect(document.processingMs).toBeGreaterThanOrEqual(0);

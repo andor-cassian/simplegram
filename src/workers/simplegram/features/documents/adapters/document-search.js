@@ -4,13 +4,14 @@
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { searchDocuments } from '../application/search-documents.js';
+import { billedTokens } from '../domain/billed-tokens.js';
 import { EMBEDDING_MODEL, embedTexts } from './embedding-model.js';
 import { RERANKER_MODEL, rerankTexts } from './reranker-model.js';
 import { createSearchStore } from './search-store.js';
 
-// Токены вызова: переранжирование читает вопрос вместе с каждым чанком.
+// Переранжирование читает вопрос вместе с каждым чанком.
 const rerankTokens = (questionTokens, chunks) =>
-  chunks.reduce((total, { tokens }) => total + tokens + questionTokens, 0);
+  billedTokens(chunks.map(({ tokens }) => tokens + questionTokens));
 
 // onCall({ model, startedAt, durationMs, inputTokens | null, outcome }) — учёт вызова модели.
 export function openDocumentSearch(env, requestId, onCall) {
@@ -37,7 +38,7 @@ export function openDocumentSearch(env, requestId, onCall) {
   }
 
   const embed = (query) =>
-    measured(EMBEDDING_MODEL, tokenizer.count(query), async () => {
+    measured(EMBEDDING_MODEL, billedTokens([tokenizer.count(query)]), async () => {
       const result = await embedTexts(env.AI, [query]);
       if (!result.ok) throw new Error(result.errorMessage ?? result.outcome);
       return result.vectors[0];
