@@ -5,9 +5,11 @@
 // none   — прежние чанки забыты, поиск по вопросу (как в спринте 12);
 // all    — то же, и прежние чанки стоят в контексте перед прежним вопросом;
 // server — номера прежних чанков добавлены к найденным до оценки моделью;
-// reply  — чанки забыты, но вопрос без имени ищется вместе с прежним вопросом и ответом чата.
+// reply  — чанки забыты, текст поиска собирает код сайта: вопрос без имени ищется вместе с прежним
+//          вопросом и ответом чата (docs/specs/follow-up-search.md).
 //
-// Запуск: node scripts/eval-found-chunks.js [--limit 900] [--port 8795] [--search-only 1]
+// Запуск: node scripts/eval-found-chunks.js [--variants reply] [--runs 2] [--limit 900] [--port 8795]
+//         [--search-only 1]
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,8 @@ import { argument, neuronsOf, root, sleep } from './eval-server.js';
 const limit = Number(argument('--limit', '900'));
 const port = Number(argument('--port', '8795'));
 const searchOnly = argument('--search-only', '') !== '';
-const VARIANTS = ['none', 'all', 'server', 'reply'];
+const variants = argument('--variants', 'none,all,server,reply').split(',');
+const runs = Number(argument('--runs', '1'));
 const read = (...path) => readFileSync(join(root, 'src', ...path), 'utf8');
 const cases = JSON.parse(read('evals', 'found-chunks.json'));
 const source = join(root, 'src').replaceAll('\\', '/');
@@ -53,16 +56,17 @@ async function search(env, query, extraIds = []) {
   return { chunks, failures: result.failures, rerankTokens };
 }
 
-async function find(env, { text, reply, next }) {
+async function find(env, { text, reply, next }, variants) {
   const window = [{ text, reply }];
-  const before = await search(env, text);
-  const plain = searchText(next, window);
-  // Вопрос с именем ищется сам: прежний ответ только мешал бы.
-  const withReply = plain === next ? next : text + ' ' + reply + ' ' + next;
+  const site = searchText(next, window);
+  // Прежний способ (спринт 12): без ответа чата.
+  const plain = site === next ? next : text + ' ' + next;
+  const isAsked = (...names) => names.some((name) => variants.includes(name));
+  const before = isAsked('all', 'server') ? await search(env, text) : { chunks: [], failures: [] };
   const [none, server, byReply] = await Promise.all([
-    search(env, plain),
-    search(env, plain, before.chunks.map(({ id }) => id)),
-    search(env, withReply),
+    isAsked('none', 'all') && search(env, plain),
+    isAsked('server') && search(env, plain, before.chunks.map(({ id }) => id)),
+    isAsked('reply') && search(env, site),
   ]);
   return { before, none, all: none, server, reply: byReply };
 }
@@ -79,8 +83,8 @@ function promptFor({ text, reply, next }, before, chunks) {
 export default { async fetch(request, env) {
   if (request.method !== 'POST') return new Response('ok');
   try {
-    const { action, item, before, chunks } = await request.json();
-    if (action === 'find') return Response.json(await find(env, item));
+    const { action, item, before, chunks, variants } = await request.json();
+    if (action === 'find') return Response.json(await find(env, item, variants));
     const input = LLAMA_4_SCOUT.buildInput(
       { kind: 'reply', messages: promptFor(item, before, chunks) }, { maxTokens: 200, temperature: 0.3 });
     return Response.json(await env.AI.run(LLAMA_4_SCOUT.address, input));
@@ -143,17 +147,18 @@ async function call(base, body) {
 const SEARCH_NEURONS = 3;
 const idsOf = (chunks) => chunks.map(({ id }) => id).join();
 
-async function compare(base, item) {
-  const found = await call(base, { action: 'find', item });
-  spent += 4 * SEARCH_NEURONS;
+async function compare(base, item, run) {
+  const found = await call(base, { action: 'find', item, variants });
+  spent += variants.length * SEARCH_NEURONS;
   const answers = new Map();
-  for (const variant of VARIANTS) {
+  for (const variant of variants) {
     const { chunks, failures } = found[variant];
     const before = variant === 'all' ? found.before.chunks : [];
     const seen = [...before, ...chunks];
     const row = {
       next: item.next,
       variant,
+      run,
       hasFact: item.fact ? seen.some(({ text }) => new RegExp(item.fact).test(text)) : null,
       chunks: chunks.length,
       documentTokens: seen.reduce((sum, { tokens }) => sum + tokens, 0),
@@ -183,7 +188,9 @@ async function compare(base, item) {
 const dir = mkdtempSync(join(tmpdir(), 'simplegram-found-'));
 const { server, base } = await startWorker(dir);
 try {
-  for (const item of cases) await compare(base, item);
+  for (let run = 1; run <= runs; run += 1) {
+    for (const item of cases) await compare(base, item, run);
+  }
 } catch (error) {
   console.error(`Stopped: ${error.message}`);
   process.exitCode = 1;

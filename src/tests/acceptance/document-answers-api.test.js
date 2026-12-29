@@ -70,7 +70,7 @@ describe('US-64. Ответ по документам', () => {
     expect(input.messages.at(-3)).toEqual(documentsBlock(input));
   });
 
-  it('AC-265 уточнение без имени ищется вместе с прежним вопросом', async () => {
+  it('AC-265 уточнение без имени ищется вместе с прежним вопросом и ответом чата', async () => {
     await uploadReady(admin, vectors, { 'ships.md': SHIPS });
     const ann = await signIn(ANN);
     const ai = searchAi({ relevant: ['Imperial I'] });
@@ -81,7 +81,7 @@ describe('US-64. Ответ по документам', () => {
     await sendFully(ann, { text: 'And what does it carry?', conversationId }, ai, bindings);
 
     const [[, { query }]] = callsOf(ai, RERANKER_ID);
-    expect(query).toBe(`${QUESTION} And what does it carry?`);
+    expect(query).toBe(`${QUESTION} ok And what does it carry?`);
     const { messages } = replyInputs(ai.chat).findLast((input) => !isExtractCall(input));
     expect(messages.at(-1).content).toBe('And what does it carry?');
   });
