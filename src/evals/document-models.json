@@ -51,28 +51,31 @@
     "legends": true
   },
   {
-    "id": "absent-nebulon",
+    "id": "follow-nebulon",
     "text": "Which frigate carries medical patients?",
     "reply": "The EF76 Nebulon-B escort frigate carries 700 to 745 medical patients.",
     "next": "What class is its backup hyperdrive?",
-    "absent": true,
-    "fact": "Nebulon-B[\\s\\S]*Backup hyperdrive: Class 12"
+    "answer": "\\b(12|twelve)\\b",
+    "fact": "Nebulon-B[\\s\\S]*Backup hyperdrive: Class 12",
+    "legends": true
   },
   {
-    "id": "absent-executor",
+    "id": "follow-executor",
     "text": "What is the longest Imperial warship?",
     "reply": "The Executor-class Star Dreadnought is the longest, at 19,000 meters (Legends).",
     "next": "How many gunners does it have?",
-    "absent": true,
-    "fact": "1,590"
+    "answer": "1[,.]?590",
+    "fact": "1,590",
+    "legends": true
   },
   {
-    "id": "absent-acclamator",
+    "id": "follow-acclamator",
     "text": "Which Republic ship carries 16,000 clone troopers?",
     "reply": "That is the Acclamator-class transgalactic military assault ship.",
     "next": "How long is it?",
-    "absent": true,
-    "fact": "Length: 752"
+    "answer": "\\b752\\b",
+    "fact": "Length: 752",
+    "legends": true
   },
   {
     "id": "absent-cat",

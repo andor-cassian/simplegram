@@ -70,6 +70,8 @@ const fakeRun = (input) => input.tools
   ? { response: '', tool_calls: [{ name: 'search_documents', arguments: { query: 'test ship' } }], usage: { prompt_tokens: 1000, completion_tokens: 10 } }
   : { response: { reply: 'Fake reply.' }, usage: { prompt_tokens: 1000, completion_tokens: 10 } };
 
+const tokensOf = (usage) => ({ input: usage.prompt_tokens, output: usage.completion_tokens });
+
 // Ответ тем же сценарием, что на сайте. Первый поиск — сохранённый, поиск инструментом — настоящий.
 async function answerAsSite(env, item, chunks, modelId, isFake) {
   const model = isFake ? LLAMA_4_SCOUT : findModel(modelId);
@@ -92,11 +94,11 @@ async function answerAsSite(env, item, chunks, modelId, isFake) {
       { askModel, tokenizer: { count, exact: true }, prompts: { system: model.systemPrompt }, attempts: MODEL_CONFIG.attempts,
         policy: { ...MEMORY_POLICY, replyMaxTokens: model.replyCall.maxTokens }, ...toolPromptsOf(model),
         searchDocuments: async (query) => { queries.push(query); return isFake ? { status: 'ok', chunks: [] } : searchBase(env, query); } });
-    return { output: { reply }, calls: outputs.length, queries, stopReason: agent.stopReason, neurons: neurons(), ms: Date.now() - startedAt };
+    return { output: { reply }, calls: outputs.length, queries, stopReason: agent.stopReason, tokens: tokensOf(usage), neurons: neurons(), ms: Date.now() - startedAt };
   } catch (error) {
     // Ответа нет и на сайте: посетитель увидел бы ошибку. Квота — не ответ модели.
     if (error.name !== 'ModelBadOutputError') throw error;
-    return { output: null, outputs, calls: outputs.length, queries, neurons: neurons(), ms: Date.now() - startedAt };
+    return { output: null, outputs, calls: outputs.length, queries, tokens: tokensOf(usage), neurons: neurons(), ms: Date.now() - startedAt };
   }
 }
 
@@ -110,7 +112,7 @@ async function ask(env, { text, reply, next }, chunks, modelId) {
   const { output, usage } = model.readResult(
     await env.AI.run(model.address, model.buildInput({ kind: 'reply', messages }, model.replyCall)));
   const { input, output: price } = model.neurons;
-  return { output, ms: Date.now() - startedAt,
+  return { output, ms: Date.now() - startedAt, tokens: tokensOf(usage),
     neurons: (usage.prompt_tokens * input + usage.completion_tokens * price) / 1e6 };
 }
 
