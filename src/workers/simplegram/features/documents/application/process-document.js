@@ -3,6 +3,7 @@
 //
 // Порты: store, vectors, embed(chunks) → { ok, vectors } | { ok: false, isLimitReached }, tokenizer, now.
 
+import { billedTokens } from '../domain/billed-tokens.js';
 import { chunkDocument } from '../domain/chunk-document.js';
 import { FAILURE, STATUS, chunkIds } from '../domain/document-rules.js';
 
@@ -33,7 +34,11 @@ async function embedPortion(document, chunks, { store, vectors, embed, now }) {
   }
   const ids = chunks.map(({ id }) => id);
   await vectors.save(document.id, ids, result.vectors);
-  const isStored = await store.markVectors(document.id, ids, now() - startedAt);
+  const isStored = await store.markVectors(document.id, {
+    ids,
+    tokens: billedTokens(chunks.map((chunk) => chunk.tokens)),
+    durationMs: now() - startedAt,
+  });
   // Документ удалили, пока отвечала модель: его векторы никому не нужны.
   if (!isStored) await vectors.remove(ids);
   return isStored;

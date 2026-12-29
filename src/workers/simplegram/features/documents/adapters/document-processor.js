@@ -6,6 +6,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from '../../../../../platform/logger.js';
 import { openTokenizer } from '../../../../../platform/tokenizer/open-tokenizer.js';
 import { processStep } from '../application/process-document.js';
+import { billedTokens } from '../domain/billed-tokens.js';
 import { FAILURE, STATUS, isFinalFailure, retryDelayMs } from '../domain/document-rules.js';
 import { createDocumentsStore } from './documents-store.js';
 import { recordEmbedding } from './embedding-log.js';
@@ -36,12 +37,11 @@ export class DocumentProcessor extends DurableObject {
           this.env.AI,
           chunks.map(({ text }) => text),
         );
-        const tokens = chunks.reduce((total, chunk) => total + chunk.tokens, 0);
         await recordEmbedding(this.env.STATISTICS, {
           documentId,
           sub,
           texts: chunks.length,
-          tokens,
+          tokens: billedTokens(chunks.map((chunk) => chunk.tokens)),
           startedAt,
           result,
         });

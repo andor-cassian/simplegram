@@ -146,19 +146,19 @@ const trackVectors = (db) => ({
     return results;
   },
   // Отмечает записанные векторы → есть ли ещё документ: его могли удалить, пока отвечала модель.
-  async markVectors(documentId, ids, durationMs) {
+  // tokens — оплаченные токены порции, у документа копится их сумма (FR-246).
+  async markVectors(documentId, { ids, tokens, durationMs }) {
     const [, result] = await db.batch([
       db
         .prepare('UPDATE chunks SET has_vector = 1 WHERE id IN (SELECT value FROM json_each(?))')
         .bind(JSON.stringify(ids)),
       db
         .prepare(
-          `UPDATE documents SET processing_ms = processing_ms + ?2,
-             (vector_count, tokens) = (SELECT COUNT(*), COALESCE(SUM(tokens), 0)
-               FROM chunks WHERE document_id = ?1 AND has_vector = 1)
+          `UPDATE documents SET processing_ms = processing_ms + ?2, tokens = tokens + ?3,
+             vector_count = (SELECT COUNT(*) FROM chunks WHERE document_id = ?1 AND has_vector = 1)
            WHERE id = ?1`,
         )
-        .bind(documentId, durationMs),
+        .bind(documentId, durationMs, tokens),
     ]);
     return result.meta.changes > 0;
   },
