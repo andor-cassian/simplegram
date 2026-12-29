@@ -37,14 +37,29 @@ export const firstSearchLimit = (documentTokens, hasTool) =>
 // Имя или обозначение: слово с большой буквы не в начале предложения или слово с цифрой (MC80A).
 const NAME =
   /(?<![.!?]\s*|^\s*)(?<![\p{L}\p{N}])(?!I\b)\p{Lu}[\p{L}\p{N}]+|\p{L}+\p{N}|\p{N}+\p{L}/u;
-const hasName = (text) => NAME.test(text);
+// С большой буквы, но не имена: пометки источника, класс гипердвигателя, единицы и летосчисление.
+const NOT_NAMES = /\b(?:canon|legends|class|MGLT|SBD|RU|DPF|KTU|BBY|ABY)\b/giu;
+const hasName = (text) => NAME.test(text.replace(NOT_NAMES, ''));
+const MARKS = /\s*\((?:canon|legends)\)/giu;
+
 // Дальше этого числа пар вопрос, скорее всего, уже о другом.
 const FOLLOW_UP_PAIRS = 3;
+// Длинный ответ увёл бы поиск от самого вопроса (FR-283).
+const REPLY_CHARACTERS = 300;
+
+function replyStart(reply) {
+  const text = reply.replace(MARKS, '').trim();
+  if (text.length <= REPLY_CHARACTERS) return text;
+  const start = text.slice(0, REPLY_CHARACTERS + 1);
+  return start.replace(/\s+\S*$/u, '').slice(0, REPLY_CHARACTERS);
+}
 
 // Текст для поиска до ответа. Уточнение «And its crew?» не называет, о ком речь, поэтому ищется вместе с
-// последним вопросом, где имя есть, а без такого — с предыдущим (FM-102).
+// ближайшей парой «вопрос и ответ чата», где имя есть: корабль мог назвать только чат (FM-102, ADR-0020).
 export function searchText(question, window) {
   if (hasName(question) || window.length === 0) return question;
-  const earlier = window.slice(-FOLLOW_UP_PAIRS).map(({ text }) => text);
-  return `${earlier.findLast(hasName) ?? earlier.at(-1)} ${question}`;
+  const pairs = window
+    .slice(-FOLLOW_UP_PAIRS)
+    .map(({ text, reply }) => `${text} ${replyStart(reply)}`);
+  return `${pairs.findLast(hasName) ?? pairs.at(-1)} ${question}`;
 }

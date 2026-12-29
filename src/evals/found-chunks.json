@@ -1,0 +1,58 @@
+[
+  {
+    "text": "Which Republic ship carries 16,000 clone troopers?",
+    "reply": "That is the Acclamator-class transgalactic military assault ship.",
+    "next": "How long is it?",
+    "answer": "\\b752\\b",
+    "fact": "Acclamator[\\s\\S]*Length: 752"
+  },
+  {
+    "text": "Which Rebel corvette can carry diplomats?",
+    "reply": "The CR90 corvette can carry diplomats.",
+    "next": "And what is its minimum crew?",
+    "answer": "\\b(7|seven)\\b",
+    "fact": "CR90[\\s\\S]*Minimum crew: 7 "
+  },
+  {
+    "text": "Which frigate carries medical patients?",
+    "reply": "The EF76 Nebulon-B escort frigate carries 700 to 745 medical patients.",
+    "next": "What class is its backup hyperdrive?",
+    "answer": "\\b12\\b",
+    "fact": "Nebulon-B[\\s\\S]*Backup hyperdrive: Class 12"
+  },
+  {
+    "text": "What is the longest Imperial warship?",
+    "reply": "The Executor-class Star Dreadnought is the longest, at 19,000 meters (Legends).",
+    "next": "How many gunners does it have?",
+    "answer": "1[,.]?590",
+    "fact": "Executor[\\s\\S]*Gunners \\(1,590\\)"
+  },
+  {
+    "text": "What is the crew of Home One?",
+    "reply": "The crew is 5,402 to 5,480.",
+    "next": "And the minimum?",
+    "answer": "1[,.]?230",
+    "fact": "(MC80A|Home One)[\\s\\S]*1,230"
+  },
+  {
+    "text": "How long is the Acclamator?",
+    "reply": "The Acclamator is 752 meters long (Legends).",
+    "next": "Is the Venator longer?",
+    "answer": "1[,.]?137",
+    "fact": "Venator[\\s\\S]*Length: 1,137"
+  },
+  {
+    "text": "How long is the Acclamator?",
+    "reply": "The Acclamator is 752 meters long (Legends).",
+    "next": "Who is Luthen Rael?",
+    "answer": "antiq|rebel",
+    "fact": "Luthen"
+  },
+  {
+    "text": "How long is the Acclamator?",
+    "reply": "The Acclamator is 752 meters long (Legends).",
+    "next": "Thanks, that helped!",
+    "answer": "",
+    "fact": ""
+  }
+]
