@@ -44,6 +44,31 @@ describe('searchDocuments', () => {
     expect(result).toMatchObject({ status: 'ok', chunks: [] });
   });
 
+  it('AC-308 keeps the chunk about the named ship first, whatever its score', async () => {
+    const sections = { other: 'MC80A Star Cruiser' };
+    const readChunks = async (ids) =>
+      new Map(ids.map((id) => [id, { ...chunk(id), section: sections[id] ?? id }]));
+    expect(idsOf(await search({ store: { readChunks } }))).toEqual([
+      'other',
+      'both',
+      'word',
+      'meaning',
+    ]);
+  });
+
+  it('AC-314 puts other chunks of the named ship before better scored strangers', async () => {
+    const sections = { other: 'MC80A Star Cruiser', meaning: 'MC80A Star Cruiser' };
+    const readChunks = async (ids) =>
+      new Map(ids.map((id) => [id, { ...chunk(id), section: sections[id] ?? id }]));
+    const findByWords = vi.fn(async () => ['other', 'word']);
+    expect(idsOf(await search({ store: { readChunks, findByWords } }))).toEqual([
+      'other',
+      'meaning',
+      'both',
+      'word',
+    ]);
+  });
+
   it('AC-270 works on words when the embedding or Vectorize is down', async () => {
     for (const options of [{ embed: down }, { store: { findByVector: down } }]) {
       const result = await search(options);

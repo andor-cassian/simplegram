@@ -229,11 +229,15 @@ async function askOnce(base, item, model, run) {
   console.log(JSON.stringify(row));
 }
 
-// Все модели сразу; при сбое одной ответ другой всё равно сохраняется.
-async function askBoth(base, item, run) {
-  const results = await Promise.allSettled(MODELS.map((m) => askOnce(base, item, m, run)));
-  const failed = results.find(({ status }) => status === 'rejected');
-  if (failed) throw failed.reason;
+// Модели отвечают по одной: одновременные запросы идут через один процесс и искажают время друг друга.
+// Первой каждый раз начинает следующая. При сбое одной ответы других всё равно сохраняются.
+async function askInTurn(base, item, run, turn) {
+  const failures = [];
+  for (let index = 0; index < MODELS.length; index += 1) {
+    const model = MODELS[(turn + index) % MODELS.length];
+    await askOnce(base, item, model, run).catch((error) => failures.push(error));
+  }
+  if (failures.length > 0) throw failures[0];
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'simplegram-models-'));
@@ -241,7 +245,7 @@ const { server, base } = await startWorker(dir);
 try {
   for (const item of cases) await findOnce(base, item);
   for (let run = 1; run <= runs; run += 1) {
-    for (const item of cases) await askBoth(base, item, run);
+    for (const [index, item] of cases.entries()) await askInTurn(base, item, run, index + run);
   }
 } catch (error) {
   console.error(`Stopped: ${error.message}`);

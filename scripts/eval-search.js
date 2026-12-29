@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Проверка поиска по документам на настоящей базе (docs/specs/document-answers.md, NFR-75…NFR-77).
 // Только читает: D1, Vectorize и модели поиска. Сравнивает два порядка: переранжирование векторного
-// списка до объединения (как в задании) и общего списка после него (ADR-0019). Запускается вручную,
+// списка до объединения (как в задании) и общего списка после него (ADR-0019); site — порядок, который
+// отдаёт сайт, вместе с порогом и правилом имён (docs/specs/name-search.md). Запускается вручную,
 // в npm run check не входит: тратит нейроны, около 2 на вопрос.
 //
-// Запуск: node scripts/eval-search.js [--port 8797] [--out файл.json]
+// Запуск: node scripts/eval-search.js [--questions name-search] [--port 8797] [--out файл.json]
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,10 +19,11 @@ import {
 
 const port = Number(argument('--port', '8797'));
 const out = argument('--out', join(tmpdir(), 'simplegram-eval-search.json'));
+const questionsName = argument('--questions', 'document-search');
 const TOP = 5;
 const features = join(root, 'src/workers/simplegram/features').replaceAll('\\', '/');
 const { questions, unrelated } = JSON.parse(
-  readFileSync(join(root, 'src', 'evals', 'document-search.json'), 'utf8'),
+  readFileSync(join(root, 'src', 'evals', `${questionsName}.json`), 'utf8'),
 );
 
 // Каждый шаг берётся из кода сайта, наружу отдаются и промежуточные списки.
@@ -52,7 +54,7 @@ export default { async fetch(request, env) {
       return scores;
     },
   });
-  return Response.json({ ...seen, status: result.status, failures: result.failures, ms: Date.now() - startedAt });
+  return Response.json({ ...seen, result: result.chunks.map(({ id }) => id), status: result.status, failures: result.failures, ms: Date.now() - startedAt });
 } };`;
 
 const CONFIG = `name = "search-eval"
@@ -93,13 +95,14 @@ async function startWorker(dir) {
 
 const search = async (base, text) => (await fetch(base, { method: 'POST', body: text })).json();
 
-function orders({ vector, text, scores }) {
+function orders({ vector, text, scores, result }) {
   const byId = new Map(scores.map((chunk) => [chunk.id, chunk.score]));
   const merged = mergeByRank(vector, text);
   return {
     rerankFirst: mergeByRank(sortByScore(vector, byId), text),
     rerankLast: sortByScore(merged, byId),
     noRerank: merged,
+    site: result,
   };
 }
 
@@ -148,9 +151,10 @@ try {
     const found = await search(base, text);
     const best = Math.max(0, ...found.scores.map(({ score }) => score));
     rows.push({ text, best, found });
-    console.log(JSON.stringify({ text, best: round(best), failures: found.failures }));
+    const chunks = found.result.length;
+    console.log(JSON.stringify({ text, best: round(best), chunks, failures: found.failures }));
   });
-  for (const name of ['rerankFirst', 'rerankLast', 'noRerank']) {
+  for (const name of ['rerankFirst', 'rerankLast', 'noRerank', 'site']) {
     const hits = rows.filter((row) => row[name] && row[name] <= TOP).length;
     console.log(`${name}: ${hits} of ${questions.length} in the first ${TOP}`);
   }
