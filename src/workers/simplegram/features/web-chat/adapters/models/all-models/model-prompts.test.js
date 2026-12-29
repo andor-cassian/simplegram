@@ -15,6 +15,12 @@ const REQUIRED = {
   'facts from documents': /only from the documents, never from memory/,
 };
 
+// Без отдельного правила с примером gpt-oss-20b ставила пометку в 2 ответах из 12 (ADR-0015).
+it('gpt-oss-20b has its own rule about source marks', () => {
+  const { toolRules } = REPLY_MODELS.find(({ id }) => id === 'gpt-oss-20b');
+  expect(toolRules.search_documents).toMatch(/Always write the source mark/);
+});
+
 describe.each(REPLY_MODELS)('prompts of $name', (model) => {
   it.each(Object.entries(REQUIRED))('has the rule: %s', (_, rule) => {
     expect(model.systemPrompt).toMatch(rule);
